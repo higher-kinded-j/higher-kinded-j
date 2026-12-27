@@ -340,8 +340,8 @@ Both variants:
 ~~~admonish note title="Design Decision: Why ordered for risk?"
 Risk assessment feeds into `windowByTime()`, which puts each tick in a window by its own
 timestamp. Order never decides *which* window a tick belongs to. It decides whether the tick
-gets there in time, since a window closes at the first tick timed the lateness or more after its
-end.
+gets there in time, since a window closes once a tick arrives whose time is past the window's end
+by the lateness or more.
 
 `parEvalMap` keeps the assessments in arrival order, so the lateness has to cover only the
 exchanges running ahead of one another. The unordered variant emits in completion order, so a
@@ -359,8 +359,9 @@ the ticks of each five seconds and compute summary statistics like VWAP (Volume-
 Average Price). The exchanges run at their own pace, so ticks arrive out of order.
 
 **HKJ features:**
-- `VStream.windowByTime(size, timeOf, watermark)`: groups elements by their own time, and gives each window once the watermark says it is complete
+- `VStream.windowByTime(size, timeOf, watermark)`: groups elements by their own time, and gives each window once the watermark says it is complete. [Windows over time](../monads/vstream_parallel.md#windows-over-time) says more
 - `Windowed`: a sealed type, so a `switch` handles a `Window` and a `Late` tick, and the compiler checks that it handles both
+- `VStream.mapTask(f)`: runs a task for each element, so reporting a late tick is an effect in its place in the stream
 - `VStream.flatMap(f)`: expands per-symbol groups into individual views
 
 <!-- verify -->
@@ -375,14 +376,15 @@ static VStream<AggregatedView> aggregate(
             size,
             assessment -> assessment.tick().tick().timestamp(),
             watermark)
-        .flatMap(windowed -> switch (windowed) {
+        .mapTask(windowed -> switch (windowed) {
             case Windowed.Window<RiskAssessment> window ->
-                VStream.fromList(computeViewsBySymbol(window));
-            case Windowed.Late<RiskAssessment> late -> {
-                onLateTick.accept(staleData(late.element().tick().tick()));
-                yield VStream.empty();
-            }
-        });
+                VTask.succeed(computeViewsBySymbol(window));
+            case Windowed.Late<RiskAssessment> late ->
+                VTask.exec(() -> onLateTick.accept(
+                        staleData(late.element().tick().tick())))
+                    .map(_ -> List.<AggregatedView>of());
+        })
+        .flatMap(VStream::fromList);
 }
 ```
 
@@ -417,25 +419,25 @@ The `computeView` function computes:
 - **Total Volume**: sum of volumes
 - **Max Risk Score**: highest risk score in window
 
-A window holds however many ticks its five seconds had, and five seconds without any give no
-window. Each `Window` carries its `start` and `end`, which the view keeps, so a reader can tell
-which five seconds a VWAP is for.
+Five seconds with no ticks give no window. Each view keeps its window's `start` and `end`, so a
+reader can tell which five seconds a VWAP is for.
 
 ~~~admonish note title="Design Decision: Why windows by time, not chunks?"
 `chunk(5)` also groups ticks, and needs no lateness. But five ticks can span a second in a busy
 market and an hour in a quiet one, so a VWAP over five ticks is for no set period. It also
-depends on the order the ticks arrive in, which differs from run to run once feeds are merged.
+depends on the order the ticks arrive in, which differs between runs once feeds are merged.
 
 `windowByTime` reads no clock. It works from the ticks' own timestamps, so the same ticks in the
 same order give the same windows in a test as in production. In another order, only a tick later
-than the lateness allows can change them. Use `chunk` for a bulk call, where the number is the point.
+than the lateness allows can change which ticks a window holds. Use `chunk` for a bulk call, where
+the number is the point.
 ~~~
 
 ~~~admonish note title="Design Decision: How much lateness?"
 A longer lateness waits for slower feeds, and gives each window later. The simulated feeds run as
 fast as they are read, so one can be all its ticks ahead of another, and
-`PipelineConfig.defaults()` allows a minute. For a live feed, choose it from how far behind its
-ticks arrive, and watch the `StaleData` errors `onLateTick` reports.
+`PipelineConfig.defaults()` allows a minute. For a live feed, choose it from how far out of
+order the ticks are, and watch the `StaleData` errors `onLateTick` reports.
 ~~~
 
 ---
@@ -462,7 +464,7 @@ ticks arrive, and watch the `StaleData` errors `onLateTick` reports.
 
 ~~~admonish tip title="See Also"
 - [VStream](../monads/vstream.md): core pull-based streaming type
-- [VStream Parallel Operations](../monads/vstream_parallel.md): deep dive on `parEvalMap` and `merge`
+- [VStream Parallel Operations](../monads/vstream_parallel.md): deep dive on `parEvalMap`, `windowByTime` and `merge`
 - [VTask](../monads/vtask_monad.md): virtual thread effect type
 - [Structured Concurrency](../monads/vtask_scope.md): `Scope` and `Par`
 ~~~

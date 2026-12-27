@@ -343,24 +343,38 @@ class VStreamWindowByTimeTest {
               late(5000, 10000, 6000),
               window(3_600_000, 3_605_000, 3_600_000));
     }
+
+    @Test
+    @DisplayName("is late still after one out of order, which does not move the watermark back")
+    void afterOneOutOfOrder() {
+      // 5600 closes the first window, and 5000 comes after it, 600 earlier
+      assertThatVStream(fiveSeconds(readings(100, 5600, 5000, 4990), HALF_A_SECOND))
+          .producesElements(
+              window(0, 5000, 100), late(0, 5000, 4990), window(5000, 10000, 5600, 5000));
+    }
   }
 
   @Nested
   @DisplayName("A held tail")
   class HeldTails {
 
-    /** The tails of a run, from the head on. */
-    private static <A> List<VStream<A>> tails(VStream<A> stream) {
+    /** A run of a stream: its tails, from the head on, and what the step from each one gave. */
+    private record Run<A>(List<VStream<A>> tails, List<String> steps) {}
+
+    private static <A> Run<A> run(VStream<A> stream) {
       List<VStream<A>> tails = new ArrayList<>();
+      List<String> steps = new ArrayList<>();
       VStream<A> current = stream;
       while (true) {
         tails.add(current);
-        switch (current.pull().run()) {
+        Step<A> step = current.pull().run();
+        steps.add(given(step));
+        switch (step) {
           case Step.Emit<A> e -> current = e.tail();
           case Step.Skip<A> s -> current = s.tail();
           case Step.Fail<A> failed -> current = failed.tail();
           case Step.Done<A> _ -> {
-            return tails;
+            return new Run<>(tails, steps);
           }
         }
       }
@@ -377,7 +391,7 @@ class VStreamWindowByTimeTest {
     }
 
     @Test
-    @DisplayName("gives the same step each time it is pulled, and the same stream after it")
+    @DisplayName("gives the steps of the run it came from, each time it is read on from")
     void sameStepEachTime() {
       VStream<Windowed<Reading>> windows =
           fiveSeconds(
@@ -390,20 +404,15 @@ class VStreamWindowByTimeTest {
                               : VTask.succeed(reading)),
               HALF_A_SECOND);
 
-      List<VStream<Windowed<Reading>>> held = tails(windows);
+      Run<Windowed<Reading>> first = run(windows);
 
-      assertThat(held).hasSizeGreaterThan(8);
-      for (VStream<Windowed<Reading>> tail : held) {
-        String first = given(tail.pull().run());
-        List<String> after = steps(tail);
-        // The runs above read on from this tail, which must not show in it
-        assertThat(given(tail.pull().run())).isEqualTo(first);
-        assertThat(steps(tail)).isEqualTo(after).startsWith(first);
+      assertThat(first.tails()).hasSizeGreaterThan(8);
+      for (int i = 0; i < first.tails().size(); i++) {
+        // Later runs would agree with each other on state the first had changed, so not with those
+        List<String> rest = first.steps().subList(i, first.steps().size());
+        assertThat(run(first.tails().get(i)).steps()).isEqualTo(rest);
+        assertThat(run(first.tails().get(i)).steps()).isEqualTo(rest);
       }
-    }
-
-    private static List<String> steps(VStream<?> tail) {
-      return tails(tail).stream().map(held -> given(held.pull().run())).toList();
     }
 
     @Test
@@ -442,6 +451,29 @@ class VStreamWindowByTimeTest {
               fiveSeconds(lostAt(200, readings(100, 200, 300, 6000)), HALF_A_SECOND)
                   .recover(_ -> standIn))
           .producesElements(standIn, window(0, 5000, 100, 300), window(5000, 10000, 6000));
+    }
+
+    @Test
+    @DisplayName("of an element can be recovered from with every open window kept")
+    void ofAnElementRecovered() {
+      VStream<Reading> source = lostAt(200, readings(100, 200, 300, 6000));
+
+      assertThatVStream(
+              fiveSeconds(source, HALF_A_SECOND)
+                  .map(windowed -> windowed.start().toString())
+                  .recover(Throwable::getMessage))
+          .producesElements("lost @200", "1970-01-01T00:00:00Z", "1970-01-01T00:00:05Z");
+      assertThatVStream(fiveSeconds(source.recoverWith(_ -> readings(400, 7000)), HALF_A_SECOND))
+          .producesElements(window(0, 5000, 100, 400), window(5000, 10000, 7000));
+    }
+
+    @Test
+    @DisplayName("of an element loses the open windows to a recoverWith after them")
+    void ofAnElementReplaced() {
+      assertThatVStream(
+              fiveSeconds(lostAt(200, readings(100, 200, 300)), HALF_A_SECOND)
+                  .recoverWith(_ -> VStream.empty()))
+          .producesElements();
     }
 
     @Test
@@ -625,6 +657,24 @@ class VStreamWindowByTimeTest {
     }
 
     @Test
+    @DisplayName(
+        "after flatMap, needs the lateness by which any one element's stream is out of order")
+    void afterFlatMapOfStreamsOutOfOrder() {
+      // No page reaches past the start of the next, but each gives its later reading first
+      VStream<Reading> pages =
+          VStream.of(0L, 20_000L).flatMap(from -> readings(from + 9000, from + 1000));
+
+      assertThatVStream(fiveSeconds(pages, Watermark.boundedLateness(Duration.ofSeconds(8))))
+          .producesElements(
+              window(0, 5000, 1000),
+              window(5000, 10000, 9000),
+              window(20000, 25000, 21000),
+              window(25000, 30000, 29000));
+      assertThat(fiveSeconds(pages, IN_ORDER).filter(Late.class::isInstance).toList().run())
+          .containsExactly(late(0, 5000, 1000), late(20000, 25000, 21000));
+    }
+
+    @Test
     @DisplayName("before parEvalMap and flatMap, gives them the windows in time order")
     void beforeParEvalMapAndFlatMap() {
       VStream<Windowed<Reading>> windows =
@@ -733,6 +783,20 @@ class VStreamWindowByTimeTest {
       assertThatNullPointerException()
           .isThrownBy(() -> new Late<>(start, end, null))
           .withMessage("element must not be null");
+    }
+
+    @Test
+    @DisplayName("of a window or a late element have the start before the end")
+    void startBeforeEnd() {
+      Instant start = Instant.EPOCH;
+      Instant end = Instant.ofEpochSecond(5);
+
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> new Window<>(end, start, NonEmptyList.of(1)))
+          .withMessage("start must be before end, got: 1970-01-01T00:00:05Z, 1970-01-01T00:00:00Z");
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> new Late<>(start, start, 1))
+          .withMessage("start must be before end, got: 1970-01-01T00:00:00Z, 1970-01-01T00:00:00Z");
     }
   }
 }

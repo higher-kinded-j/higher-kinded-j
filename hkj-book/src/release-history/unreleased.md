@@ -72,7 +72,7 @@ Traversals cover a tree nested in a record or flat in a table's rows, and a fold
 <div class="hkj-spotlight-card">
 <span class="hkj-spotlight-chip">Streams</span>
 
-**[`windowByTime` groups a stream by when things happened](../monads/vstream_parallel.md#windows-over-time)**
+**[`VStream.windowByTime` groups elements by when they happened](../monads/vstream_parallel.md#windows-over-time)**
 
 An element out of order still lands in its own window, up to a lateness you choose. One that arrives after its window has closed is given as `Late`, so your `switch` says what becomes of it.
 

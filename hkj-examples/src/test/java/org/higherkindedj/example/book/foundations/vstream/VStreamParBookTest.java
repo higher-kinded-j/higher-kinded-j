@@ -14,6 +14,7 @@ import static org.higherkindedj.example.book.foundations.vstream.VStreamParBook.
 import static org.higherkindedj.example.book.foundations.vstream.VStreamParBook.WAREHOUSE;
 import static org.higherkindedj.example.book.foundations.vstream.VStreamParBook.ZONED_COURIER;
 import static org.higherkindedj.example.book.foundations.vstream.VStreamParBook.byMinute;
+import static org.higherkindedj.example.book.foundations.vstream.VStreamParBook.correctedCounts;
 import static org.higherkindedj.example.book.foundations.vstream.VStreamParBook.ordersPerMinute;
 import static org.higherkindedj.example.book.foundations.vstream.VStreamParBook.paidOrders;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
@@ -24,6 +25,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -489,6 +491,19 @@ class VStreamParBookTest {
     void perMinute() {
       assertThat(ordersPerMinute(orders(new PagedFeed(AS_THEY_ARRIVE))).toList().run())
           .containsExactly(3, 2);
+    }
+
+    @Test
+    @DisplayName("corrects a minute's count with a late order, even the first for its minute")
+    void correctedPerMinute() {
+      Instant nine = Instant.parse("2026-11-03T09:00:00Z");
+      Instant next = nine.plusSeconds(60);
+
+      assertThat(correctedCounts(orders(new PagedFeed(AS_THEY_ARRIVE))))
+          .containsExactly(Map.entry(nine, 4), Map.entry(next, 2));
+      // Barbara's order comes first, so Ken's is the first for the minute before
+      assertThat(correctedCounts(VStream.of(AS_THEY_ARRIVE.get(4), AS_THEY_ARRIVE.get(5))))
+          .containsExactly(Map.entry(nine, 1), Map.entry(next, 1));
     }
 
     @Test

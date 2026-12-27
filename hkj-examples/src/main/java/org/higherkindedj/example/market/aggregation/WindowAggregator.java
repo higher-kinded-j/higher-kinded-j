@@ -22,6 +22,7 @@ import org.higherkindedj.example.market.model.value.Volume;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vstream.Watermark;
 import org.higherkindedj.hkt.vstream.Windowed;
+import org.higherkindedj.hkt.vtask.VTask;
 
 /**
  * Aggregates risk-assessed ticks into windowed views, by when each tick happened.
@@ -31,6 +32,7 @@ import org.higherkindedj.hkt.vstream.Windowed;
  * <ul>
  *   <li>{@link VStream#windowByTime} - Groups ticks into windows by their own timestamps
  *   <li>{@link Windowed} - A {@code switch} decides what a window gives, and what a late tick does
+ *   <li>{@link VStream#mapTask} - Reports a late tick as a task, in its place in the stream
  *   <li>{@link VStream#flatMap} - Expands per-symbol groups into individual views
  * </ul>
  *
@@ -63,8 +65,10 @@ public interface WindowAggregator {
    * @param assessed the stream of risk assessments
    * @param size how long each window is
    * @param watermark how far a tick may be behind the latest one, and still be sure of its window
-   * @param onLateTick invoked, on each run of the stream, with a {@link MarketError.StaleData} for
-   *     each tick left out because its window had already closed
+   * @param onLateTick invoked with a {@link MarketError.StaleData} for each tick left out because
+   *     its window had already closed, as the stream reads that tick: once in a run, and again if
+   *     the stream is run again or a tail of it is pulled again. If it throws, the stream fails in
+   *     that tick's place, and a {@link VStream#recover} after this goes on with the next window
    * @return a stream of aggregated views, one per symbol per window
    */
   static VStream<AggregatedView> aggregate(
@@ -75,16 +79,16 @@ public interface WindowAggregator {
     Objects.requireNonNull(onLateTick, "onLateTick must not be null");
     return assessed
         .windowByTime(size, assessment -> assessment.tick().tick().timestamp(), watermark)
-        .flatMap(
+        .mapTask(
             windowed ->
                 switch (windowed) {
                   case Windowed.Window<RiskAssessment> window ->
-                      VStream.fromList(computeViewsBySymbol(window));
-                  case Windowed.Late<RiskAssessment> late -> {
-                    onLateTick.accept(staleData(late.element().tick().tick()));
-                    yield VStream.empty();
-                  }
-                });
+                      VTask.succeed(computeViewsBySymbol(window));
+                  case Windowed.Late<RiskAssessment> late ->
+                      VTask.exec(() -> onLateTick.accept(staleData(late.element().tick().tick())))
+                          .map(_ -> List.<AggregatedView>of());
+                })
+        .flatMap(VStream::fromList);
   }
 
   private static MarketError staleData(PriceTick tick) {

@@ -245,7 +245,7 @@ Every HKJ feature used in the pipeline, mapped to the stage where it appears:
 | **Enrich** | `VStreamPar.parEvalMap` | Bounded parallel map, order preserved | [Building](market_building.md#step-3) |
 | **Risk** | `parEvalMap` | Bounded parallel map, order preserved | [Building](market_building.md#step-4) |
 | **Window** | `VStream.windowByTime` | Group elements by their own time, and hand on the late ones | [Building](market_building.md#step-5) |
-| **Aggregate** | `VStream.flatMap` | Turn each window into a summary for each symbol | [Building](market_building.md#step-5) |
+| **Aggregate** | `VStream.mapTask`, then `flatMap` | Turn each window into a summary for each symbol, and report a late tick | [Building](market_building.md#step-5) |
 | **Detect** | `VStream.flatMap` | Each element produces zero or more results | [Alerts](market_alerts.md#step-6) |
 | **Dispatch** | `VStream.mapTask` | Apply effectful function per element | [Alerts](market_alerts.md#step-6) |
 | **Dispatch** | `Scope.allSucceed` | Fork/join, all channels must succeed | [Alerts](market_alerts.md#step-6) |

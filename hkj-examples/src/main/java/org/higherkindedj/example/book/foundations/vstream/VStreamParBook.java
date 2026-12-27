@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import org.higherkindedj.example.book.foundations.vstream.VStreamBook.Courier;
 import org.higherkindedj.example.book.foundations.vstream.VStreamBook.PagedFeed;
 import org.higherkindedj.example.book.optics.cast.Order;
@@ -122,6 +123,25 @@ public final class VStreamParBook {
 
   // ANCHOR_END: per_minute
 
+  // ANCHOR: corrected
+  // How many orders each minute had, with a late one added to the minute it missed
+  static Map<Instant, Integer> correctedCounts(VStream<Order> orders) {
+    Map<Instant, Integer> counts = new TreeMap<>();
+    byMinute(orders)
+        .forEach(windowed -> counts.merge(windowed.start(), added(windowed), Integer::sum))
+        .run();
+    return counts;
+  }
+
+  static int added(Windowed<Order> windowed) {
+    return switch (windowed) {
+      case Windowed.Window<Order> window -> window.elements().size();
+      case Windowed.Late<Order> _ -> 1;
+    };
+  }
+
+  // ANCHOR_END: corrected
+
   public static void main(String[] args) {
     // ANCHOR: in_order
     // At most four quotes asked for at once, and given in the orders' order
@@ -192,9 +212,12 @@ public final class VStreamParBook {
     // [[Ada, Grace, Edsger], late: Ken, [Alan, Barbara]]
     List<Integer> counts = ordersPerMinute(outOfOrder).toList().run();
     // [3, 2]
+    Map<Instant, Integer> corrected = correctedCounts(outOfOrder);
+    // {2026-11-03T09:00:00Z=4, 2026-11-03T09:01:00Z=2}
     // ANCHOR_END: windows
     System.out.println(minutes);
     System.out.println(counts);
+    System.out.println(corrected);
 
     // ANCHOR: merged
     VStream<String> london = orders(new PagedFeed(ORDERS.subList(0, 3))).map(VStreamBook::customer);

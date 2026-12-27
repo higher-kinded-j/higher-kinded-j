@@ -352,6 +352,49 @@ class MarketDataPipelineTest {
     }
 
     @Test
+    @DisplayName("goes on with the next window after a handler that throws, once recovered")
+    void lateTickHandlerThatThrows() {
+      List<Integer> ticks =
+          WindowAggregator.aggregate(
+                  VStream.of(
+                      tick("AAPL", 6, "100", 1),
+                      tick("AAPL", 3, "100", 1),
+                      tick("AAPL", 12, "100", 1)),
+                  FIVE_SECONDS,
+                  Watermark.boundedLateness(Duration.ZERO),
+                  _ -> {
+                    throw new IllegalStateException("no room for another");
+                  })
+              .map(AggregatedView::tickCount)
+              .recover(_ -> -1)
+              .toList()
+              .run();
+
+      assertThat(ticks).containsExactly(-1, 1, 1);
+    }
+
+    @Test
+    @DisplayName("keeps a view's window start before its end")
+    void viewWindow() {
+      Price price = new Price(new BigDecimal("100"));
+
+      assertThatIllegalArgumentException()
+          .isThrownBy(
+              () ->
+                  new AggregatedView(
+                      new Symbol("AAPL"),
+                      TEN.plusSeconds(5),
+                      TEN,
+                      price,
+                      price,
+                      price,
+                      Volume.of(1),
+                      1,
+                      0.0))
+          .withMessageStartingWith("windowStart must be before windowEnd");
+    }
+
+    @Test
     @DisplayName("windows a simulated feed's own time, a tick a second")
     void simulatedFeed() {
       SimulatedExchangeFeed feed =

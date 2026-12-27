@@ -4,13 +4,21 @@ package org.higherkindedj.hkt.vstream;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 
 /**
- * The {@link Watermark} that {@link Watermark#boundedLateness} gives, which checks the lateness.
+ * The {@link Watermark} that {@link Watermark#boundedLateness} gives.
  *
  * @param lateness how far the watermark stays behind the latest time seen; never negative
  */
 record BoundedLateness(Duration lateness) implements Watermark {
+
+  BoundedLateness {
+    Objects.requireNonNull(lateness, "lateness must not be null");
+    if (lateness.isNegative()) {
+      throw new IllegalArgumentException("lateness must not be negative, got: " + lateness);
+    }
+  }
 
   /**
    * Whether the watermark is at or past a time, once {@code latest} is the latest time seen. It

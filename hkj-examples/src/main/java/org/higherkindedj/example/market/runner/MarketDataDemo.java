@@ -459,10 +459,17 @@ public class MarketDataDemo {
         new PipelineConfig(
             8, 4, Duration.ofSeconds(5), Watermark.boundedLateness(Duration.ofSeconds(30)), 30);
 
-    // Build the pipeline
+    // Build the pipeline, counting any tick too late for its window
+    AtomicInteger lateTicks = new AtomicInteger();
     MarketDataPipeline pipeline =
         new MarketDataPipeline(
-            List.of(nyse, lse, tse), enricher, riskPipeline, detector, dispatcher, config);
+            List.of(nyse, lse, tse),
+            enricher,
+            riskPipeline,
+            detector,
+            dispatcher,
+            config,
+            _ -> lateTicks.incrementAndGet());
 
     // Everything is lazy until now — execute!
     long start = System.currentTimeMillis();
@@ -472,6 +479,7 @@ public class MarketDataDemo {
     System.out.println("  Pipeline completed in " + elapsed + "ms");
     System.out.println("  Alerts generated: " + alerts.size());
     System.out.println("  Alert dispatches: " + alertsDispatched.get());
+    System.out.println("  Late ticks left out: " + lateTicks.get());
 
     for (Alert alert : alerts) {
       System.out.printf("    [%s] %s — %s%n", alert.severity(), alert.symbol(), alert.message());

@@ -77,7 +77,8 @@ public class MarketDataPipeline {
    * @param alertDispatcher the dispatch stage
    * @param config the pipeline's settings
    * @param onLateTick invoked with a {@link MarketError.StaleData} for each tick too late for its
-   *     window
+   *     window, as the stream reads that tick, so again each time a stream is run. If it throws,
+   *     the stream fails in that tick's place, as {@link WindowAggregator} describes
    */
   public MarketDataPipeline(
       List<ExchangeFeed> feeds,

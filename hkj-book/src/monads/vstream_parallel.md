@@ -148,15 +148,15 @@ A batch suits a call that takes several elements at once, such as a warehouse th
 
 ## Windows over time {#windows-over-time}
 
-A batch answers "how many at once". For a question about a period, such as the orders placed in each minute, group the elements by when each happened. `windowByTime(size, timeOf, watermark)` does so, reading each element's own time with `timeOf`. Other streaming libraries call these tumbling windows over event time:
+For a question about a period, such as the orders placed in each minute, `windowByTime(size, timeOf, watermark)` groups the elements by when each happened, which `timeOf` gives. Other streaming libraries call these tumbling windows over event time:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vstream/VStreamParBook.java:by_minute}}
 ```
 
-`Watermark.boundedLateness` says how far out of order the orders may be. With ten seconds, the minute from 09:00 is given once an order placed at 09:01:10 or later arrives. An order for that minute arriving after that is late.
+The watermark is a time: every order placed up to it is taken to have arrived, so a window closes when it reaches the window's end. `Watermark.boundedLateness` keeps the watermark ten seconds behind the latest order seen, so the minute from 09:00 is given once an order placed at 09:01:10 or later arrives. Any order for that minute after that is late.
 
-Each result is a `Windowed`, either a `Window` or a `Late` element. The type is sealed, so a `switch` has to say what becomes of a late element. Show it, count it, or use the `start()` and `end()` it carries to correct the window it missed:
+Each result is a `Windowed`, either a `Window` or a `Late` element. The type is sealed, so a `switch` has to handle both:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vstream/VStreamParBook.java:window_or_late}}
@@ -168,13 +168,19 @@ To leave late elements out, give nothing for them:
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vstream/VStreamParBook.java:per_minute}}
 ```
 
+To correct a count already given, add a late element to it by its `start()`, even if it is the first for that window:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vstream/VStreamParBook.java:corrected}}
+```
+
 Here six orders reach the feed. Edsger's was placed at 09:00:58 and arrives after Alan's, placed at 09:01:04. Ken's was placed at 09:00:20 and arrives last:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vstream/VStreamParBook.java:windows}}
 ```
 
-Edsger's order is in its own minute, though it arrived after one from the next. Barbara's, placed at 09:01:30, closes the first minute, so Ken's is given as `Late`.
+Edsger's order is in its own minute, though it arrived after one from the next. Barbara's, placed at 09:01:30, closes the first minute, so Ken's is `Late`, and only the corrected count has it.
 
 | Question | Answer |
 |---|---|
@@ -185,11 +191,13 @@ Edsger's order is in its own minute, though it arrived after one from the next. 
 | In what order are windows given? | In time order, each with its elements in the order they arrived |
 | What happens when the stream ends? | The windows still open are given |
 | What happens when the source goes quiet? | The open windows wait for the next element, since no clock closes them |
-| What happens when an element has failed? | It passes through in its place. A `recover` after it goes on with the open windows; without one, the run fails there and they are not given |
+| What happens when an element has failed? | It passes through in its place, and the windows stay open for the elements after it |
+
+To go on after a failed element, put a `recover` after the step that turns each `Windowed` into a result. A `recoverWith` goes before `windowByTime`. It replaces the rest of the stream, so after `windowByTime` it loses the open windows, with no error.
 
 ### Choosing the lateness {#choosing-the-lateness}
 
-A longer lateness makes fewer elements late, gives each window later, and holds more in memory. With 100 elements to each second of their own time, five-second windows hold about 550 elements with a lateness of 500 milliseconds, and 6,500 with a minute. Only a later time closes a window. While the times do not move on, no window is given, and what is held grows without a limit.
+A longer lateness makes fewer elements late, gives each window later, and holds more in memory. With 100 elements to each second of their own time, five-second windows hold about 550 elements with a lateness of 500 milliseconds, and 6,500 with a minute. While the times do not move on, no window closes, and what is held grows without a limit. Closing a window takes time in proportion to the windows left open, so a lateness thousands of times the size is slow.
 
 The lateness is measured in the elements' own times, not in how long they take to arrive. A feed replayed from a log can give an hour of orders in a second. The operations before `windowByTime` decide how much you need:
 
@@ -197,13 +205,13 @@ The lateness is measured in the elements' own times, not in how long they take t
 |---|---|
 | `map`, `mapTask`, `parEvalMap` | How far out of order the source is, since these keep the order |
 | `parEvalMapUnordered` | That, and how far the times of other elements run on while a slow task holds one back |
-| `flatMap` | How far one element's stream reaches past the earliest time in any later one, since it reads them one after another |
+| `flatMap` | How far out of order any one element's stream is, or how far one reaches past the earliest time in any later one, whichever is more |
 | `merge` | How far out of order each source is, and how far one can run ahead of another |
 
 After it, `flatMap`, `mapTask` and `parEvalMap` keep the windows in time order, and `parEvalMapUnordered` does not. `parEvalMap` waits for a batch of windows before it gives the first, so on a live feed use `mapTask` to act on each window as it closes.
 
 ~~~admonish warning title="One wrong clock makes the rest late"
-An element with a time far ahead of the others moves the watermark there, which closes every window that ends by then. The elements after it are late until their times reach a window that is not closed, and code that leaves late elements out then gives nothing, without an error. Refuse such an element first: `filter(order -> order.placedAt().isBefore(clock.instant().plusSeconds(60)))`, with a `java.time.Clock`, allows a clock a minute fast. Count the late ones too, so that you notice.
+An element with a time far ahead of the others moves the watermark there, which closes every window that ends by then. The elements after it are late until their times reach an open window, and code that leaves late ones out gives nothing, with no error. Refuse it first: `filter(order -> order.placedAt().isBefore(clock.instant().plusSeconds(60)))`, with a `java.time.Clock`, allows a clock a minute fast. Count the late ones too, so that you notice.
 ~~~
 
 ## Merging streams {#merge-concurrent-multi-source-consumption}
@@ -232,7 +240,7 @@ A `VStream` is read by pulling, so a consumer that stops pulling stops the readi
 | `windowByTime(size, timeOf, watermark)` | Every element up to the next that is late or closes a window |
 | `merge` of several streams | Every element its sources give, without a limit |
 
-Those bounds are why a `VStream` needs no backpressure protocol, the signal by which a consumer tells a producer how much it can take, of the kind Project Reactor's streams use. When the consumer is slow, the operation waits, and a waiting virtual thread holds no platform thread. A merge of several streams is the exception, as its warning says.
+Those bounds are why a `VStream` needs no backpressure protocol, the signal by which a consumer tells a producer how much it can take, of the kind Project Reactor's streams use. When the consumer is slow, the operation waits, and a waiting virtual thread holds no platform thread. There are two exceptions. A merge of several streams reads without waiting, as its warning says. What `windowByTime` holds depends on the elements' times, as [Choosing the lateness](#choosing-the-lateness) says.
 
 ## On a `VStreamPath` {#on-a-vstreampath}
 

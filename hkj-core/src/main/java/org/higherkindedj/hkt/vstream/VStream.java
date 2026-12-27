@@ -906,7 +906,8 @@ public interface VStream<A> extends VStreamKind<A> {
    * elements. An empty stream gives no chunks.
    *
    * <p>If an element fails, or reading fails, part-way through a chunk, the chunk so far is handed
-   * on first, as {@link #chunk(int)} describes.
+   * on first, as {@link #chunk(int)} describes. If {@code sameChunk} throws, the stream fails
+   * there, and the chunk so far is not given.
    *
    * @param sameChunk A predicate testing whether two adjacent elements belong in the same chunk.
    *     Must not be null.
@@ -1016,17 +1017,19 @@ public interface VStream<A> extends VStreamKind<A> {
    *
    * <p><b>Order:</b> The lateness has to cover how far out of order the elements arrive here. It is
    * measured in the elements' own times, not in how long they take to arrive: a source replayed
-   * from a log can give an hour of elements in a second. So it has to be:
+   * from a log can give an hour of elements in a second. How far that is depends on what comes
+   * before this:
    *
    * <ul>
-   *   <li>after {@link #map}, {@link #mapTask} or {@link VStreamPar#parEvalMap}, which keep the
-   *       order, as far as at the source;
-   *   <li>after {@link VStreamPar#parEvalMapUnordered}, further by as far as the times of the
-   *       elements that pass one held back by a slow task run on;
-   *   <li>after {@link #flatMap}, which reads each element's stream to its end before the next, as
-   *       far as the times of one stream reach past the earliest time in any later one;
-   *   <li>after {@link VStreamPar#merge}, as far as at each source, and further by as far as one
-   *       source can run ahead of another.
+   *   <li>{@link #map}, {@link #mapTask} and {@link VStreamPar#parEvalMap} keep the order, so it is
+   *       how far out of order the source is.
+   *   <li>{@link VStreamPar#parEvalMapUnordered} adds to that how far the times of other elements
+   *       run on while a slow task holds one back.
+   *   <li>{@link #flatMap} reads each element's stream to its end before the next. So it is how far
+   *       out of order any one of those streams is, or how far one reaches past the earliest time
+   *       in any later one, whichever is more.
+   *   <li>{@link VStreamPar#merge} adds how far one source can run ahead of another to how far out
+   *       of order each one is.
    * </ul>
    *
    * <p>After this, {@code flatMap} and {@code parEvalMap} keep the windows in time order, and
@@ -1039,14 +1042,21 @@ public interface VStream<A> extends VStreamKind<A> {
    * their own time and windows of five seconds, about 550 elements with a lateness of 500
    * milliseconds, and 6,500 with a minute. Only a later time closes a window, so while the times do
    * not move on, what is held grows without a limit. A stream whose times span less than the
-   * lateness is held whole, until its end.
+   * lateness is held whole, until its end. Windows that close together are given one after another,
+   * and are all held until the last is. Closing one takes time in proportion to the windows left
+   * open, so a lateness thousands of times the size is slow.
    *
    * <p><b>Failures:</b> A failed element, such as one whose {@link #mapTask} task failed, is passed
-   * on in its place, and the open windows are kept, so a {@link #recover} after this goes on with
-   * them. Without one, the terminal operation fails there, and the open windows are not given. If
-   * reading fails, {@code timeOf} throws or returns null, or an {@link Instant} cannot hold the
-   * window's start or end, the windows still open are given first, then the failure, which ends the
-   * stream.
+   * on in its place, and the open windows are kept for the elements after it. A {@link #recover}
+   * goes on with them. Put it after the step that turns each {@code Windowed} into a result, since
+   * directly after this it would have to give a {@code Windowed}. With no recovery the run fails
+   * there, and the open windows are not given. A {@link #recoverWith} belongs before this: it
+   * replaces the rest of the stream, so after this it loses the open windows, and nothing fails to
+   * say so.
+   *
+   * <p>If reading fails, {@code timeOf} throws or returns null, or an {@link Instant} cannot hold
+   * the window's start or end, the windows still open are given first, then the failure, which ends
+   * the stream. An interrupt stops the stream without giving them.
    *
    * @param size How long each window is. Must be positive.
    * @param timeOf Gives the time an element happened. It is called again if a tail is pulled again,

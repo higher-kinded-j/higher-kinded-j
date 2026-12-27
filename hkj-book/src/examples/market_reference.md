@@ -18,7 +18,7 @@ file without scrolling through three chapters.
 | **Enrich** | `VStreamPar.parEvalMap` | Bounded parallel map preserving order |
 | **Risk** | `VStreamPar.parEvalMap` | Bounded parallel map preserving order, so few ticks miss their window |
 | **Window** | `VStream.windowByTime` | Group elements by their own time, and hand on the late ones |
-| **Aggregate** | `VStream.flatMap` | Turn each window into a summary for each symbol |
+| **Aggregate** | `VStream.mapTask`, then `flatMap` | Turn each window into a summary for each symbol, and report a late tick |
 | **Detect** | `VStream.flatMap` | Each element produces zero or more results |
 | **Dispatch** | `VStream.mapTask` | Apply effectful function per element |
 | **Dispatch** | `Scope.allSucceed` | Fork/join with all-must-succeed semantics |
@@ -165,7 +165,7 @@ starting the second.
 | Topic | Link |
 |-------|------|
 | **VStream** | [Core pull-based streaming type](../monads/vstream.md) |
-| **VStream Parallel** | [parEvalMap, merge, and concurrency](../monads/vstream_parallel.md) |
+| **VStream Parallel** | [parEvalMap, windowByTime, merge, and concurrency](../monads/vstream_parallel.md) |
 | **VStream failures and cleanup** | [recoverWith and recover](../monads/vstream.md#when-an-element-fails), [onFinalize](../monads/vstream_resources.md#onfinalize-lightweight-cleanup) |
 | **VTask** | [Virtual thread effect type](../monads/vtask_monad.md) |
 | **Structured Concurrency** | [Scope and Par](../monads/vtask_scope.md) |

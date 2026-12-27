@@ -9,7 +9,7 @@ import org.higherkindedj.example.market.model.value.Symbol;
 import org.higherkindedj.example.market.model.value.Volume;
 
 /**
- * An aggregated market view computed over a window of ticks.
+ * An aggregated market view computed over a window of ticks, whose start must be before its end.
  *
  * @param symbol the instrument symbol
  * @param windowStart the start of the window, which it includes
@@ -39,6 +39,10 @@ public record AggregatedView(
     Objects.requireNonNull(bestBid, "bestBid must not be null");
     Objects.requireNonNull(bestAsk, "bestAsk must not be null");
     Objects.requireNonNull(totalVolume, "totalVolume must not be null");
+    if (!windowStart.isBefore(windowEnd)) {
+      throw new IllegalArgumentException(
+          "windowStart must be before windowEnd, got: " + windowStart + ", " + windowEnd);
+    }
   }
 
   /** The effective spread between best ask and best bid. */

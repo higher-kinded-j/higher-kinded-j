@@ -24,6 +24,8 @@ import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
  *             });
  * }</pre>
  *
+ * <p>Nothing then says how many were left out, so count or log them if that matters.
+ *
  * @param <A> The type of the elements.
  * @see VStream#windowByTime
  */
@@ -43,10 +45,20 @@ public sealed interface Windowed<A> permits Windowed.Window, Windowed.Late {
    */
   Instant end();
 
+  /** Checks that a start and an end make a window, which holds at least one instant. */
+  private static void requireSpan(Instant start, Instant end) {
+    Objects.requireNonNull(start, "start must not be null");
+    Objects.requireNonNull(end, "end must not be null");
+    if (!start.isBefore(end)) {
+      throw new IllegalArgumentException("start must be before end, got: " + start + ", " + end);
+    }
+  }
+
   /**
    * A window that has closed, with every element that arrived for it in time. A window that no
    * element arrived for is not given, so there is always at least one. The constructor throws
-   * {@code NullPointerException} if a component is null.
+   * {@code NullPointerException} if a component is null, and {@code IllegalArgumentException} if
+   * the start is not before the end.
    *
    * @param start The window's start, which it includes. Must not be null.
    * @param end The window's end, which it does not include. Must not be null.
@@ -55,8 +67,7 @@ public sealed interface Windowed<A> permits Windowed.Window, Windowed.Late {
    */
   record Window<A>(Instant start, Instant end, NonEmptyList<A> elements) implements Windowed<A> {
     public Window {
-      Objects.requireNonNull(start, "start must not be null");
-      Objects.requireNonNull(end, "end must not be null");
+      requireSpan(start, end);
       Objects.requireNonNull(elements, "elements must not be null");
     }
   }
@@ -64,7 +75,8 @@ public sealed interface Windowed<A> permits Windowed.Window, Windowed.Late {
   /**
    * An element that arrived after its window had closed, with the window it was too late for. That
    * window has already been given without it, or was not given, if no element arrived for it in
-   * time. The constructor throws {@code NullPointerException} if a component is null.
+   * time. The constructor throws {@code NullPointerException} if a component is null, and {@code
+   * IllegalArgumentException} if the start is not before the end.
    *
    * @param start The start of the window the element belongs to. Must not be null.
    * @param end The end of the window the element belongs to. Must not be null.
@@ -73,8 +85,7 @@ public sealed interface Windowed<A> permits Windowed.Window, Windowed.Late {
    */
   record Late<A>(Instant start, Instant end, A element) implements Windowed<A> {
     public Late {
-      Objects.requireNonNull(start, "start must not be null");
-      Objects.requireNonNull(end, "end must not be null");
+      requireSpan(start, end);
       Objects.requireNonNull(element, "element must not be null");
     }
   }

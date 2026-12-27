@@ -3,7 +3,6 @@
 package org.higherkindedj.hkt.vstream;
 
 import java.time.Duration;
-import java.util.Objects;
 
 /**
  * How {@link VStream#windowByTime} decides that a window is complete. Elements can arrive out of
@@ -28,7 +27,7 @@ public sealed interface Watermark permits BoundedLateness {
 
   /**
    * A watermark that stays {@code lateness} behind the latest time seen, so an element whose time
-   * is less than that much earlier is still in its window, however long it took to arrive. With
+   * is no more than that much earlier is still in its window, however long it took to arrive. With
    * {@link Duration#ZERO}, a window closes at the first element from its end or later, which suits
    * a source whose elements are in time order.
    *
@@ -42,10 +41,6 @@ public sealed interface Watermark permits BoundedLateness {
    * @throws IllegalArgumentException if {@code lateness} is negative.
    */
   static Watermark boundedLateness(Duration lateness) {
-    Objects.requireNonNull(lateness, "lateness must not be null");
-    if (lateness.isNegative()) {
-      throw new IllegalArgumentException("lateness must not be negative, got: " + lateness);
-    }
     return new BoundedLateness(lateness);
   }
 }
