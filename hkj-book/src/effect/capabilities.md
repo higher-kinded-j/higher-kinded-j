@@ -556,8 +556,8 @@ is a type parameter of the enclosing class or interface, such as `VTask.run()`,
 `AtomicReference.getAndSet` return one too, so a task built in the call that
 stores it is not reported. Because it checks only declared return
 types, a `Supplier.get()` or `Function.apply()` call can still construct a task
-and go unreported, and so can a task handed to a call that does not keep it, as
-in `optional.orElse(task())`. By contrast, `VTaskPath.run()` directly declares `VTask` as
+and go unreported. So can a task handed to a call that does not keep it, as in
+`optional.orElse(task())`. By contrast, `VTaskPath.run()` directly declares `VTask` as
 its return type, so dropping its result is still detected. A test helper of your
 own that takes a `Runnable`, such as `assertRefused(() -> ref.set(null))`, is
 reported, because the check cannot tell it from `CompletableFuture.runAsync`.
