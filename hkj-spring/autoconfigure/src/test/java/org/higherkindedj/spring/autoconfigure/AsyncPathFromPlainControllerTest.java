@@ -15,7 +15,9 @@ import org.higherkindedj.hkt.effect.VStreamPath;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,7 +52,10 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 @DisplayName("A VTaskPath, VStreamPath or CompletableFuturePath is answered once")
 class AsyncPathFromPlainControllerTest {
 
-  /** An element Spring would name a view after, where a number has no handler at all. */
+  /**
+   * An element Spring takes for a model attribute, so it looks for a view named after the request
+   * path, where a number has no handler at all.
+   */
   public record Item(String name) {}
 
   @Configuration(proxyBeanMethods = false)
@@ -127,6 +132,11 @@ class AsyncPathFromPlainControllerTest {
   @Autowired private MockMvc mockMvc;
   @Autowired private CountingAdvice advice;
 
+  @BeforeEach
+  void countFromZero() {
+    advice.bodies.set(0);
+  }
+
   @ParameterizedTest(name = "{0}")
   @DisplayName("with the body the handler wrote, and no view")
   @CsvSource(
@@ -137,14 +147,14 @@ class AsyncPathFromPlainControllerTest {
           /plain/task-item     | {"name":"x"}
           /plain/future-number | 42
           /plain/future-item   | {"name":"x"}
-          /plain/stream-number | event: complete
-          /plain/stream-item   | event: complete
+          /plain/stream-number | data:
+          /plain/stream-item   | data:
           /body/task-number    | 42
           /body/task-item      | {"name":"x"}
           /body/future-number  | 42
           /body/future-item    | {"name":"x"}
-          /body/stream-number  | event: complete
-          /body/stream-item    | event: complete
+          /body/stream-number  | data:
+          /body/stream-item    | data:
           """)
   void answeredOnce(String path, String body) throws Exception {
     MvcResult started = mockMvc.perform(get(path)).andReturn();
@@ -160,5 +170,18 @@ class AsyncPathFromPlainControllerTest {
     assertThat(advice.bodies)
         .as("bodies Spring was asked to write after the handler's")
         .hasValue(0);
+  }
+
+  @Test
+  @DisplayName("and a stream ends with its last element and then its complete event")
+  void streamEndsWhole() throws Exception {
+    MvcResult started = mockMvc.perform(get("/plain/stream-number")).andReturn();
+    started.getAsyncResult(5000);
+
+    String events =
+        mockMvc.perform(asyncDispatch(started)).andReturn().getResponse().getContentAsString();
+
+    assertThat(events).containsSubsequence("data: 1", "data: 2", "event: complete");
+    assertThat(events.strip()).endsWith("data: {\"done\":true}");
   }
 }
