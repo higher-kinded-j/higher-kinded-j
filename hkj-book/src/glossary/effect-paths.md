@@ -849,7 +849,7 @@ VTask<Either<OrderError, OrderResult>> carrier = process(req).run();    // run i
 
 **Factories:** `Path.vstream(vstream)`, `Path.vstreamOf(a, b, ...)`, `Path.vstreamFromList(list)`, `Path.vstreamRange(from, to)` and `Path.vstreamIterate(seed, f)`.
 
-**Operations:** `map`, `via`, `filter`, `take`, `parEvalMap(n, f)`, `chunk(size)` and `toList()`.
+**Operations:** `map`, `via`, `filter`, `take`, `parEvalMap(n, f)`, `chunk(size)`, `windowByTime(size, timeOf, watermark)` and `toList()`.
 
 **Related:** [VStreamPath documentation](../effect/path_vstream.md), [Path](#path), [StreamPath](#streampath), [VTaskPath](#vtaskpath), [VStream](../monads/vstream.md)
 

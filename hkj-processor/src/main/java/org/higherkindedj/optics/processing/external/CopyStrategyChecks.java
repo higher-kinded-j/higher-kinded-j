@@ -537,7 +537,7 @@ final class CopyStrategyChecks {
           && readsUnchecked(
               method, tag, sourceType, getter, getterName, read, focusType, bound, namesItsGetter);
     }
-    if (typeUtils.isAssignable(read, focus)) {
+    if (ProcessorUtils.assignableAsWritten(typeUtils, read, focus)) {
       return readsUnchecked(
           method, tag, sourceType, getter, getterName, read, focusType, focus, namesItsGetter);
     }

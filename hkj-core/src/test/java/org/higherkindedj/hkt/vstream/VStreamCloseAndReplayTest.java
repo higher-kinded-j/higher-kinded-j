@@ -10,6 +10,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -39,6 +40,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 @DisplayName("VStream close() forwarding and replay")
 class VStreamCloseAndReplayTest {
+
+  private static final Duration ONE_SECOND = Duration.ofSeconds(1);
+  private static final Watermark IN_ORDER = Watermark.boundedLateness(Duration.ZERO);
 
   /** A four-element stream that counts how often its finaliser runs. */
   private static VStream<Integer> finalised(AtomicInteger runs) {
@@ -301,6 +305,7 @@ class VStreamCloseAndReplayTest {
         operator("chunk", s -> s.chunk(2)),
         operator("chunkWhile", s -> s.chunkWhile((a, b) -> false)),
         operator("mapChunked", s -> s.mapChunked(2, NonEmptyList::toJavaList)),
+        operator("windowByTime", s -> s.windowByTime(ONE_SECOND, Instant::ofEpochSecond, IN_ORDER)),
         operator("concat", s -> s.concat(VStream.of(9))),
         operator("append", s -> s.append(9)),
         operator("zipWith", s -> s.zipWith(VStream.of(1, 2, 3, 4), Integer::sum)),
@@ -358,7 +363,8 @@ class VStreamCloseAndReplayTest {
         operator("peek", s -> s.peek(x -> boom())),
         operator("flatMap", s -> s.flatMap(x -> boom())),
         operator("zipWith", s -> s.zipWith(VStream.of(1, 2, 3, 4), (a, b) -> boom())),
-        operator("chunkWhile", s -> s.chunkWhile((a, b) -> boom())));
+        operator("chunkWhile", s -> s.chunkWhile((a, b) -> boom())),
+        operator("windowByTime", s -> s.windowByTime(ONE_SECOND, x -> boom(), IN_ORDER)));
   }
 
   static Stream<Arguments> checkedFailurePaths() {

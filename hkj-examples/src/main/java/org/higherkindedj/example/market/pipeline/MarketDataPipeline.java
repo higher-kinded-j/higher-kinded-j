@@ -5,10 +5,12 @@ package org.higherkindedj.example.market.pipeline;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 import org.higherkindedj.example.market.aggregation.WindowAggregator;
 import org.higherkindedj.example.market.alert.AlertDispatcher;
 import org.higherkindedj.example.market.alert.AnomalyDetector;
 import org.higherkindedj.example.market.enrichment.TickEnricher;
+import org.higherkindedj.example.market.error.MarketError;
 import org.higherkindedj.example.market.feed.ExchangeFeed;
 import org.higherkindedj.example.market.feed.FeedMerger;
 import org.higherkindedj.example.market.model.AggregatedView;
@@ -27,7 +29,7 @@ import org.higherkindedj.hkt.vstream.VStreamThrottle;
  *
  * <pre>{@code
  * Exchange Feeds ──→ Merge ──→ Resilience+Throttle ──→ Enrich ──→ Risk ──→ Aggregate ──→ Detect ──→ Dispatch
- *  (VStreamPar.merge)   (recoverWith, throttle)       (parEvalMap)  (chunk)   (flatMap)  (Scope.allSucceed)
+ *  (VStreamPar.merge)   (recoverWith, throttle)       (parEvalMap)  (windowByTime)   (flatMap)  (Scope.allSucceed)
  * }</pre>
  *
  * <p><b>HKJ features demonstrated:</b>
@@ -52,7 +54,9 @@ public class MarketDataPipeline {
   private final AnomalyDetector anomalyDetector;
   private final AlertDispatcher alertDispatcher;
   private final PipelineConfig config;
+  private final Consumer<MarketError> onLateTick;
 
+  /** Creates a pipeline that silently drops ticks that arrive after their window has closed. */
   public MarketDataPipeline(
       List<ExchangeFeed> feeds,
       TickEnricher enricher,
@@ -60,12 +64,37 @@ public class MarketDataPipeline {
       AnomalyDetector anomalyDetector,
       AlertDispatcher alertDispatcher,
       PipelineConfig config) {
+    this(feeds, enricher, riskPipeline, anomalyDetector, alertDispatcher, config, _ -> {});
+  }
+
+  /**
+   * Creates a pipeline that reports ticks that arrive after their window has closed.
+   *
+   * @param feeds the exchange feeds to merge
+   * @param enricher the enrichment stage
+   * @param riskPipeline the risk stage
+   * @param anomalyDetector the detection stage
+   * @param alertDispatcher the dispatch stage
+   * @param config the pipeline's settings
+   * @param onLateTick invoked with a {@link MarketError.StaleData} for each tick too late for its
+   *     window, as the stream reads that tick, so again each time a stream is run. If it throws,
+   *     the stream fails in that tick's place, as {@link WindowAggregator} describes
+   */
+  public MarketDataPipeline(
+      List<ExchangeFeed> feeds,
+      TickEnricher enricher,
+      RiskPipeline riskPipeline,
+      AnomalyDetector anomalyDetector,
+      AlertDispatcher alertDispatcher,
+      PipelineConfig config,
+      Consumer<MarketError> onLateTick) {
     this.feeds = List.copyOf(Objects.requireNonNull(feeds));
     this.enricher = Objects.requireNonNull(enricher);
     this.riskPipeline = Objects.requireNonNull(riskPipeline);
     this.anomalyDetector = Objects.requireNonNull(anomalyDetector);
     this.alertDispatcher = Objects.requireNonNull(alertDispatcher);
     this.config = Objects.requireNonNull(config);
+    this.onLateTick = Objects.requireNonNull(onLateTick);
   }
 
   /**
@@ -92,9 +121,12 @@ public class MarketDataPipeline {
     return riskPipeline.assess(enrichedTicks());
   }
 
-  /** Returns the windowed aggregation stream. */
+  /**
+   * Returns the windowed aggregation stream. A tick too late for its window is reported instead.
+   */
   public VStream<AggregatedView> aggregatedViews() {
-    return WindowAggregator.aggregate(assessedTicks(), config.windowSize());
+    return WindowAggregator.aggregate(
+        assessedTicks(), config.windowSize(), config.watermark(), onLateTick);
   }
 
   /** Returns the alert stream (anomaly detection applied). */

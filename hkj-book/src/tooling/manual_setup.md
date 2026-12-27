@@ -203,7 +203,7 @@ The `@HkjHttpClient` processor reads such a type so:
 
 | An `@HkjHttpClient` client | In the build after a change |
 |---|---|
-| Naming such a type in a signature: a success, error or parameter type, a type argument or a bound | generates what a clean build does, from the type's name. Where the signature names it raw, the generated files lack the `rawtypes` suppression a clean build writes |
+| Naming such a type in a signature: a success, error or parameter type, a type argument or a bound | generates what a clean build does, from the type's name. Where the signature names it raw, the generated files lack the `rawtypes` suppression a clean build writes. Where it is an error type that marks an `@OnUndecodable` method, the client does not ask that method until a clean build, as it cannot be read |
 | Naming it in a signature only through a method inherited from a base Gradle did not recompile | generates what a clean build does, as for a signature of its own, once a round has written the type |
 | Extending it, at any depth | refuses the client, `cannot generate the client for '…' in this compilation`, as the methods it inherits cannot be read. Where only a base Gradle did not recompile extends it, javac stops first, with `class file for … not found` |
 | Carrying it as an annotation, naming it in an annotation's value, as an `@OnStatus` error class, or inheriting, from a base Gradle did not recompile, a run-time annotation on the interface, a method or a parameter that reaches it through a default, a bound or a supertype | refuses the client the same way, as there is nothing to check a copy against |

@@ -2789,6 +2789,46 @@ public final class ProcessorUtils {
     return diagnosticName(type, Spelling.QUALIFIED);
   }
 
+  /**
+   * Whether {@code from} is assignable to {@code to}, falling back to comparing their qualified
+   * written names when {@code from} names a hidden ({@link TypeKind#ERROR}) type.
+   *
+   * <p>In an incremental build, {@code javac} returns {@code false} from {@link Types#isAssignable}
+   * for a parameterised hidden type even when both sides are written alike. Comparing qualified
+   * written names accepts matching spellings and leaves the full check to {@code javac}'s own
+   * compilation pass, whilst still refusing mismatched type arguments.
+   *
+   * @param types the type utilities
+   * @param from the source type
+   * @param to the target type
+   * @return {@code true} if {@code from} is assignable to {@code to}, or names a hidden type
+   *     written identically to {@code to}
+   */
+  public static boolean assignableAsWritten(Types types, TypeMirror from, TypeMirror to) {
+    return types.isAssignable(from, to) || hiddenAndWrittenAlike(from, to);
+  }
+
+  /**
+   * Whether {@code type} is a subtype of {@code other}, or names a hidden type and is written
+   * alike, as {@link #assignableAsWritten} reads the two. Two overloads that share a parameter of
+   * such a type are compared so, since {@link Types#isSubtype} says neither takes the other's.
+   *
+   * @param types the type utilities
+   * @param type the type asked about
+   * @param other the type it may be a subtype of
+   * @return {@code true} if {@code type} is a subtype of {@code other}, or names a hidden type
+   *     written identically to {@code other}
+   */
+  public static boolean subtypeAsWritten(Types types, TypeMirror type, TypeMirror other) {
+    return types.isSubtype(type, other) || hiddenAndWrittenAlike(type, other);
+  }
+
+  /** Whether a type names one {@code javac} hides, and is written as {@code other} is. */
+  private static boolean hiddenAndWrittenAlike(TypeMirror type, TypeMirror other) {
+    return WrittenType.partsOf(type).anyMatch(part -> part.getKind() == TypeKind.ERROR)
+        && qualifiedTypeName(type).equals(qualifiedTypeName(other));
+  }
+
   /** How a rendered type spells a class: within its enclosing classes, or with its package too. */
   private enum Spelling {
     SIMPLE,
