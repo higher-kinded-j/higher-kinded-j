@@ -697,6 +697,25 @@ public VStreamPath<TickEvent> streamTicks(@RequestParam(defaultValue = "10") int
 }
 ```
 
+#### Events with an Id or a Name
+
+An element that is Spring's `ServerSentEvent` gives its event an id, a name, a retry time or a comment. Its data is the JSON payload, so a `String` arrives in quotes:
+
+<!-- verify -->
+```java
+@GetMapping(value = "/users/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+public VStreamPath<ServerSentEvent<User>> streamUserEvents() {
+    return vtUserService.streamAllUsers()
+        .map(user -> ServerSentEvent.builder(user).id(user.id()).event("user").build());
+}
+```
+
+A browser's `EventSource` gives a named event to `addEventListener("user", …)`, not to `onmessage`, and drops an event that has no data.
+
+It also connects again when a stream ends, and is sent the whole stream again. If the stream has finished, have the page call the `EventSource`'s `close()` when the starter's `complete` event arrives. If there is more to come, have the controller method read the `Last-Event-ID` header, which holds the last id the browser saw. The retry time is how long the browser waits before it connects again.
+
+Leave the names `complete` and `error` to the starter, which ends a stream with them. Its [own client](declarative_http_clients.md#streaming-with-vstreampath) completes at the first and fails at the second, and takes only the data of any other event.
+
 **Key advantages:**
 - No WebFlux, no Reactor, no Flux: just imperative code that streams
 - Pull-based with natural backpressure via virtual thread blocking

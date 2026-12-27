@@ -489,7 +489,7 @@ public VStreamPath<User> streamUsers() {
 The handler:
 1. Checks if return type is `VStreamPath`
 2. Runs the stream on a virtual thread, with the request's registered `ScopedValue` keys and thread-locals there
-3. Emits each element as an SSE `data:` event with JSON payload
+3. Emits each element as an SSE `data:` event with JSON payload, or a Spring `ServerSentEvent` with its own id, name, retry time and comment
 4. Sends a completion or error event when the stream ends
 5. If the request times out or ends first: interrupts a pull still waiting and closes the stream, so its finalisers run
 
