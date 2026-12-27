@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
@@ -105,22 +104,5 @@ final class JsonResponses {
     List<Object> list = new ArrayList<>();
     iterable.forEach(list::add);
     return list;
-  }
-
-  /**
-   * Waits for the completion callback that owns a response to settle its request, on behalf of a
-   * timeout that lost the race for it.
-   *
-   * <p>The wait is as long as the write: a result being serialised, or a body a slow client is
-   * still reading. An interrupt ends it, and is kept for the caller.
-   *
-   * @param completionSettled opened by the completion callback once it has settled the request
-   */
-  static void awaitSettled(CountDownLatch completionSettled) {
-    try {
-      completionSettled.await();
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-    }
   }
 }

@@ -567,7 +567,7 @@ Default timeout for `CompletableFuturePath` responses in milliseconds.
 
 - **Type:** `long`
 - **Default:** `30000` (30 seconds)
-- **Effect:** Maximum time to wait for the future to complete before the `DeferredResult` times out (HTTP 504). The starter then cancels the future, which interrupts the work only when the path wraps a future that can be interrupted, as `Path.future(task.runAsync())` does, `withTimeout` included. A `map` or `via` makes a new future, which breaks the chain. Set to 0 for no timeout.
+- **Effect:** Maximum time to wait for the future to complete before the `DeferredResult` times out (HTTP 504). The starter then cancels the future, which interrupts the work only when the path wraps a future that can be interrupted, as `Path.future(task.runAsync())` does, `withTimeout` included. A `map` or `via` makes a new future, which breaks the chain. A result ready in time is written in full, even when the write runs past the timeout. Set to 0 for no timeout.
 
 **Example:**
 ```yaml
@@ -586,7 +586,7 @@ Default timeout for VTaskPath responses in milliseconds.
 
 - **Type:** `long`
 - **Default:** `30000` (30 seconds)
-- **Effect:** Maximum time to wait for VTask completion before timing out the DeferredResult (HTTP 504). The starter then interrupts the task, without waiting for it: a sleep, a wait or a blocking socket read in the task fails, though a task that catches the interrupt and carries on keeps running. Set to 0 for no timeout.
+- **Effect:** Maximum time to wait for VTask completion before timing out the DeferredResult (HTTP 504). The starter then interrupts the task, without waiting for it: a sleep, a wait or a blocking socket read in the task fails, though a task that catches the interrupt and carries on keeps running. A result ready in time is written in full, even when the write runs past the timeout. Set to 0 for no timeout.
 
 **Example:**
 ```yaml

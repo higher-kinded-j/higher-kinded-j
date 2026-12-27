@@ -3,20 +3,15 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.*;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.AsyncEvent;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import org.higherkindedj.hkt.effect.CompletableFuturePath;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.spring.http.HttpHeaderCarrier;
@@ -311,45 +306,6 @@ class CompletableFuturePathReturnValueHandlerTest {
   @DisplayName("Timeout Configuration Tests")
   class TimeoutConfigurationTests {
 
-    @Test
-    @DisplayName("A timeout during the write waits for it, so Spring's own 503 never replaces it")
-    void timeoutDuringTheWriteWaitsForIt() throws Exception {
-      SlowBody body = new SlowBody();
-      StandardServletAsyncWebRequest asyncWebRequest =
-          new StandardServletAsyncWebRequest(mockRequest, mockResponse);
-      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(asyncWebRequest);
-      CompletableFuture<SlowBody> future = new CompletableFuture<>();
-      try {
-        handler.handleReturnValue(Path.future(future), returnType, mavContainer, webRequest);
-        // Completed from another thread, so the write runs there and not in the handler's caller
-        CompletableFuture.runAsync(() -> future.complete(body));
-        assertThat(body.awaitWriting()).isTrue();
-
-        // The container's async timeout event, while the completion callback holds the response
-        CompletableFuture<Void> timingOut =
-            CompletableFuture.runAsync(
-                () -> {
-                  try {
-                    asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
-                  } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                  }
-                });
-        assertThatThrownBy(() -> timingOut.get(200, TimeUnit.MILLISECONDS))
-            .as("the timeout returned while the response was still being written")
-            .isInstanceOf(TimeoutException.class);
-
-        body.release();
-        timingOut.get(5, TimeUnit.SECONDS);
-
-        assertThat(WebAsyncUtils.getAsyncManager(webRequest).getConcurrentResult()).isNull();
-        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.OK.value());
-        assertThat(mockResponse.getContentAsString()).contains("written whole");
-      } finally {
-        body.release();
-      }
-    }
-
     @ParameterizedTest(name = "a timeout of {0} ms gives the request {1}")
     @CsvSource({"0, 0", "60000, 60000"})
     @DisplayName("The configured timeout replaces the MVC default, 0 meaning none")
@@ -502,6 +458,25 @@ class CompletableFuturePathReturnValueHandlerTest {
   @Nested
   @DisplayName("handleReturnValue - Timeout Tests")
   class TimeoutTests {
+
+    @Test
+    @DisplayName("A timeout during the write waits for it, so Spring's own 503 never replaces it")
+    void timeoutDuringTheWriteWaitsForIt() throws Exception {
+      SlowBody body = new SlowBody();
+      StandardServletAsyncWebRequest asyncWebRequest =
+          new StandardServletAsyncWebRequest(mockRequest, mockResponse);
+      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(asyncWebRequest);
+      CompletableFuture<SlowBody> future = new CompletableFuture<>();
+
+      handler.handleReturnValue(Path.future(future), returnType, mavContainer, webRequest);
+      // Completed from a thread of its own, so the write runs there and not in the handler's caller
+      Thread.ofVirtual().start(() -> future.complete(body));
+
+      body.assertTimeoutWaitsForTheWrite(
+          () -> asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext())),
+          webRequest,
+          mockResponse);
+    }
 
     @Test
     @DisplayName("Timeout writes 504, cancels the future, and late completion is ignored")

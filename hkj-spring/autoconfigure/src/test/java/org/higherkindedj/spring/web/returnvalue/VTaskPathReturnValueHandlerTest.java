@@ -5,22 +5,22 @@ package org.higherkindedj.spring.web.returnvalue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.AsyncEvent;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +35,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.async.StandardServletAsyncWebRequest;
+import org.springframework.web.context.request.async.WebAsyncManager;
 import org.springframework.web.context.request.async.WebAsyncUtils;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import tools.jackson.databind.json.JsonMapper;
@@ -231,34 +232,38 @@ class VTaskPathReturnValueHandlerTest {
                 }
                 return body;
               });
-      try {
-        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
-        handed.countDown();
-        assertThat(body.awaitWriting()).isTrue();
 
-        // The container's async timeout event, while the completion callback holds the response
-        CompletableFuture<Void> timingOut =
-            CompletableFuture.runAsync(
-                () -> {
-                  try {
-                    asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
-                  } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                  }
-                });
-        assertThatThrownBy(() -> timingOut.get(200, TimeUnit.MILLISECONDS))
-            .as("the timeout returned while the response was still being written")
-            .isInstanceOf(TimeoutException.class);
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+      handed.countDown();
 
-        body.release();
-        timingOut.get(5, TimeUnit.SECONDS);
+      body.assertTimeoutWaitsForTheWrite(
+          () -> asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext())),
+          webRequest,
+          mockResponse);
+    }
 
-        assertThat(WebAsyncUtils.getAsyncManager(webRequest).getConcurrentResult()).isNull();
-        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.OK.value());
-        assertThat(mockResponse.getContentAsString()).contains("written whole");
-      } finally {
-        body.release();
-      }
+    @Test
+    @DisplayName("A failure to record the outcome settles the request, for a timeout to find")
+    void metricsFailureSettlesTheRequest() throws Exception {
+      HkjMetricsService metrics = mock(HkjMetricsService.class);
+      IllegalStateException refused = new IllegalStateException("the registry refused the meter");
+      doThrow(refused).when(metrics).recordVTaskSuccess();
+      VTaskPathReturnValueHandler measured =
+          new VTaskPathReturnValueHandler(
+              JsonMapper.builder().build(),
+              HttpStatus.INTERNAL_SERVER_ERROR.value(),
+              false,
+              30000,
+              metrics);
+
+      measured.handleReturnValue(Path.vtaskPure("done"), returnType, mavContainer, webRequest);
+
+      WebAsyncManager asyncManager = WebAsyncUtils.getAsyncManager(webRequest);
+      await().atMost(Duration.ofSeconds(2)).until(asyncManager::hasConcurrentResult);
+      assertThat(asyncManager.getConcurrentResult()).isSameAs(refused);
+      // Returns at once: the completion that held the response has settled the request
+      asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
+      assertThat(mockResponse.getContentAsString()).doesNotContain("timed out");
     }
 
     @Test
