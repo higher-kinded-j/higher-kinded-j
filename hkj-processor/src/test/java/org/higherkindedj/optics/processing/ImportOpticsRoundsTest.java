@@ -897,6 +897,201 @@ class ImportOpticsRoundsTest {
     }
 
     @Test
+    @DisplayName("a wither handing back a subtype of the source type waits for a written supertype")
+    void witherHandingBackASubtypeWaits() {
+      var shapes =
+          source(
+              "com.myapp.Shape",
+              """
+              package com.myapp;
+
+              public interface Shape {
+                  double size();
+                  Circle withSize(double size);
+              }
+
+              abstract class Circle implements com.gen.Round {}
+              """);
+      var spec =
+          source(
+              "com.myapp.ShapeOpticsSpec",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.Lens;
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+              import org.higherkindedj.optics.annotations.Wither;
+
+              @ImportOptics
+              interface ShapeOpticsSpec extends OpticsSpec<Shape> {
+                  @Wither("withSize")
+                  Lens<Shape, Double> size();
+              }
+              """);
+
+      var compilation = compile(Map.of("com.gen.Round", ROUND), shapes, spec);
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertThat(compilation).generatedSourceFile("com.myapp.ShapeOptics").isNotNull();
+    }
+
+    @Test
+    @DisplayName("a builder handing back subtypes waits for the supertypes written between them")
+    void builderHandingBackSubtypesWaits() {
+      // The setter hands back a builder that has build() only through Step, and build() hands back
+      // a Shape only through Round.
+      var shapes =
+          source(
+              "com.myapp.Shape",
+              """
+              package com.myapp;
+
+              public interface Shape {
+                  double size();
+                  Builder toBuilder();
+              }
+
+              abstract class Circle implements com.gen.Round {}
+
+              interface Builder {
+                  Sized size(double size);
+                  Circle build();
+              }
+
+              abstract class Sized implements com.gen.Step {}
+              """);
+      var spec =
+          source(
+              "com.myapp.ShapeOpticsSpec",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.Lens;
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+              import org.higherkindedj.optics.annotations.ViaBuilder;
+
+              @ImportOptics
+              interface ShapeOpticsSpec extends OpticsSpec<Shape> {
+                  @ViaBuilder
+                  Lens<Shape, Double> size();
+              }
+              """);
+      var step =
+          """
+          package com.gen;
+
+          public interface Step extends com.myapp.Steps {}
+          """;
+      var steps =
+          source(
+              "com.myapp.Steps",
+              """
+              package com.myapp;
+
+              public interface Steps extends Builder {}
+              """);
+
+      var compilation =
+          compile(Map.of("com.gen.Round", ROUND, "com.gen.Step", step), shapes, steps, spec);
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertThat(compilation).generatedSourceFile("com.myapp.ShapeOptics").isNotNull();
+    }
+
+    @Test
+    @DisplayName("a @MatchWhen focus only the optic names waits for a written supertype")
+    void matchWhenFocusOnlyTheOpticNamesWaits() {
+      // The getter returns whatever it is asked for, so nothing of Shape's names Circle.
+      var shapes =
+          source(
+              "com.myapp.Shape",
+              """
+              package com.myapp;
+
+              public interface Shape {
+                  boolean isCircle();
+                  <T> T as();
+              }
+
+              abstract class Circle implements com.gen.Round {}
+              """);
+      var specs =
+          source(
+              "com.myapp.ShapeOpticsSpec",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.Prism;
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.MatchWhen;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+
+              @ImportOptics
+              interface ShapeOpticsSpec extends OpticsSpec<Shape> {
+                  @MatchWhen(predicate = "isCircle", getter = "as")
+                  Prism<Shape, Circle> circle();
+              }
+
+              interface HasCircle<S, C> {
+                  @MatchWhen(predicate = "isCircle", getter = "as")
+                  Prism<S, C> circle();
+              }
+
+              @ImportOptics
+              interface MixedOpticsSpec extends OpticsSpec<Shape>, HasCircle<Shape, Circle> {}
+              """);
+
+      var compilation = compile(Map.of("com.gen.Round", ROUND), shapes, specs);
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertThat(compilation).generatedSourceFile("com.myapp.ShapeOptics").isNotNull();
+      assertThat(compilation).generatedSourceFile("com.myapp.MixedOptics").isNotNull();
+    }
+
+    @Test
+    @DisplayName(
+        "a hint on a method returning no optic is refused once the types around it resolve")
+    void hintOnAMethodReturningNoOpticIsRefused() {
+      var shapes =
+          source(
+              "com.myapp.Shape",
+              """
+              package com.myapp;
+
+              public interface Shape {
+                  boolean isCircle();
+                  Circle asCircle();
+              }
+
+              abstract class Circle implements com.gen.Round {}
+              """);
+      var spec =
+          source(
+              "com.myapp.ShapeOpticsSpec",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.MatchWhen;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+
+              @ImportOptics
+              interface ShapeOpticsSpec extends OpticsSpec<Shape> {
+                  @MatchWhen(predicate = "isCircle", getter = "asCircle")
+                  int circle();
+              }
+              """);
+
+      var compilation = compile(Map.of("com.gen.Round", ROUND), shapes, spec);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation).hadErrorContaining("'circle' must return an optic type");
+    }
+
+    @Test
     @DisplayName("a focus whose supertype nothing writes is javac's error alone")
     void focusWhoseSupertypeNeverResolvesIsJavacsError() {
       var shapes =

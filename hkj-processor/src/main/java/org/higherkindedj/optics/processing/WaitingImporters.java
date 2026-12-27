@@ -75,11 +75,11 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * end, and nothing is imported for it, as javac reports nothing for a class file. A supertype a
  * class file names is another, of a type a spec reads, but only a spec that cannot be read without
  * it waits for it, which {@link ImportOpticsProcessor} asks, as it reads specs. A supertype of a
- * type a spec only compares, what its optics are declared over or an accessor of its source type
- * returns, is waited for on the same terms, declared in source too (see {@link
- * #comparesUnresolved}): most specs read without it, and one may be written from a spec's own
- * generated class. And so is a type a spec's mix-in names, where the mix-in is read from a class
- * file: the spec is held for it, and refused at the end where it never came (see {@link
+ * type a spec only compares, what its optics are declared over or a method of its source type or of
+ * a builder it rebuilds through returns, is waited for on the same terms, declared in source too
+ * (see {@link #comparesUnresolved}): most specs read without it, and one may be written from a
+ * spec's own generated class. And so is a type a spec's mix-in names, where the mix-in is read from
+ * a class file: the spec is held for it, and refused at the end where it never came (see {@link
  * #missingFrom}).
  */
 final class WaitingImporters {
@@ -219,8 +219,9 @@ final class WaitingImporters {
   /**
    * The types a spec compares with one another, and with each type they are written from: those its
    * optics are declared over, its own and the ones it inherits, and what each method of its source
-   * type that takes no parameters returns. Each is read as the spec, or the source type it names,
-   * binds it.
+   * type returns, or of a builder a {@code @ViaBuilder} lens rebuilds through: an accessor has to
+   * return the focus, and a wither or a builder's last call the source type. Each is read as the
+   * spec, or the type the method is called on, binds it.
    *
    * @param elements the element utilities of the compilation
    * @param types the type utilities of the compilation
@@ -247,14 +248,19 @@ final class WaitingImporters {
             .map(DeclaredType.class::cast)
             .flatMap(
                 source ->
-                    ElementFilter.methodsIn(
-                            elements.getAllMembers((TypeElement) source.asElement()))
-                        .stream()
-                        .filter(SpecInterfaceAnalyser::takesNothing)
-                        .map(method -> ProcessorUtils.returnTypeIn(types, source, method)));
+                    Stream.concat(
+                        returnedBy(elements, types, source),
+                        buildersOf(elements, types, source, toBuildersOf(spec))
+                            .flatMap(builder -> returnedBy(elements, types, builder))));
     return Stream.concat(declaredOver, returned)
         .flatMap(WrittenType::partsOf)
         .filter(part -> part.getKind() == TypeKind.DECLARED);
+  }
+
+  /** What each method of a type returns, as the type binds it. */
+  private static Stream<TypeMirror> returnedBy(Elements elements, Types types, DeclaredType type) {
+    return ElementFilter.methodsIn(elements.getAllMembers((TypeElement) type.asElement())).stream()
+        .map(method -> ProcessorUtils.returnTypeIn(types, type, method));
   }
 
   /** The supertypes of a type that do not resolve themselves, whatever their arguments do. */
@@ -424,16 +430,7 @@ final class WaitingImporters {
    * {@code @SuperBuilder} subclass, whose parent's builder a round can meet before it exists.
    */
   private boolean builderUnresolved(TypeElement importer) {
-    List<String> toBuilders =
-        Stream.concat(
-                ElementFilter.methodsIn(importer.getEnclosedElements()).stream(),
-                mixinsOf(importer).flatMap(mixin -> opticsFrom(importer, mixin)))
-            .map(method -> ProcessorUtils.findAnnotation(method, VIA_BUILDER_FQN))
-            .filter(Objects::nonNull)
-            .map(
-                viaBuilder ->
-                    ProcessorUtils.getAnnotationString(viaBuilder, "toBuilder", "toBuilder"))
-            .toList();
+    List<String> toBuilders = toBuildersOf(importer);
     // Most specs have no @ViaBuilder lens, and so no source members to read for one.
     return !toBuilders.isEmpty()
         && sourceTypes(importer).stream()
@@ -450,6 +447,12 @@ final class WaitingImporters {
    * bound.
    */
   private boolean buildsThroughUnresolved(DeclaredType source, List<String> toBuilders) {
+    return buildersOf(elements, types, source, toBuilders).anyMatch(this::structureUnresolved);
+  }
+
+  /** The builders the {@code toBuilder} methods of a source type hand back, by the names given. */
+  private static Stream<DeclaredType> buildersOf(
+      Elements elements, Types types, DeclaredType source, List<String> toBuilders) {
     return ElementFilter.methodsIn(elements.getAllMembers((TypeElement) source.asElement()))
         .stream()
         .filter(method -> toBuilders.contains(method.getSimpleName().toString()))
@@ -461,7 +464,18 @@ final class WaitingImporters {
         // A return that does not resolve itself is the source type's own signature, which
         // sourceTypeUnresolved reads where it is declared in source.
         .filter(builder -> builder.getKind() == TypeKind.DECLARED)
-        .anyMatch(this::structureUnresolved);
+        .map(DeclaredType.class::cast);
+  }
+
+  /** The names the {@code @ViaBuilder} lenses of a spec, inherited too, give {@code toBuilder}. */
+  private static List<String> toBuildersOf(TypeElement importer) {
+    return Stream.concat(
+            ElementFilter.methodsIn(importer.getEnclosedElements()).stream(),
+            mixinsOf(importer).flatMap(mixin -> opticsFrom(importer, mixin)))
+        .map(method -> ProcessorUtils.findAnnotation(method, VIA_BUILDER_FQN))
+        .filter(Objects::nonNull)
+        .map(viaBuilder -> ProcessorUtils.getAnnotationString(viaBuilder, "toBuilder", "toBuilder"))
+        .toList();
   }
 
   /**
