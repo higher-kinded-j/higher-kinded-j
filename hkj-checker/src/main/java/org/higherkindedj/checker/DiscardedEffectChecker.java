@@ -94,6 +94,10 @@ import javax.tools.Diagnostic;
  *       save.apply(7);}, or the equivalent {@code BiFunction.apply} / {@code UnaryOperator.apply})
  *       is indistinguishable by signature from a reader such as {@code Supplier.get()} and is
  *       skipped without dataflow.
+ *   <li>An effect built as the argument of a call that returns its class's type variable and does
+ *       not keep it, such as {@code optional.orElse(task())} or {@code map.getOrDefault(key,
+ *       task())}, is indistinguishable by signature from {@code map.put(key, task())} and is
+ *       skipped.
  *   <li><b>False-positive limitation on {@code Runnable} assertion helpers:</b> exception-testing
  *       APIs whose functional interface declares {@code throws Throwable} (such as AssertJ's {@code
  *       ThrowingCallable} and JUnit's {@code Executable}) are skipped by the empty-{@code throws}

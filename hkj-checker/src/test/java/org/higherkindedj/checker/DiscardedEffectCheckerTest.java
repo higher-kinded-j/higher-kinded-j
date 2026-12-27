@@ -380,6 +380,53 @@ class DiscardedEffectCheckerTest {
     }
 
     @Test
+    @DisplayName("a local class handing back its enclosing method's type variable is a guard")
+    void localClassGuard_notFlagged() {
+      // The type variable is neither the class's nor the guard's own, and the argument is a name
+      Compilation c =
+          compile(
+              src(
+                  "test.LocalGuard",
+                  """
+                  package test;
+                  import org.higherkindedj.hkt.vtask.VTask;
+                  public class LocalGuard {
+                      <T extends VTask<Integer>> void outer(T task) {
+                          class Guard { T checked(T given) { return given; } }
+                          new Guard().checked(task);
+                      }
+                  }
+                  """));
+
+      assertThat(c).succeeded();
+    }
+
+    @Test
+    @DisplayName("a local class's guard wrapping a freshly built effect is still flagged")
+    void localClassGuardAroundFreshEffect_flagged() {
+      Compilation c =
+          compile(
+              src(
+                  "test.LocalGuardFresh",
+                  """
+                  package test;
+                  import org.higherkindedj.hkt.vtask.VTask;
+                  public class LocalGuardFresh {
+                      <T extends VTask<Integer>> void outer(T task) {
+                          class Guard {
+                              T checked(T given) { return given; }
+                              T fresh() { return task; }
+                          }
+                          new Guard().checked(new Guard().fresh());
+                      }
+                  }
+                  """));
+
+      assertThat(c).failed();
+      assertThat(c).hadErrorContaining("is built but never used");
+    }
+
+    @Test
     @DisplayName("a guard wrapping a freshly built effect is still flagged")
     void guardAroundFreshEffect_flagged() {
       // The guard forwards its argument, and here the argument is the construction: the
@@ -460,7 +507,7 @@ class DiscardedEffectCheckerTest {
   }
 
   @Nested
-  @DisplayName("an effect stored in a collection")
+  @DisplayName("an effect handed to a method that keeps it")
   class Stored {
 
     private static final String STORE =
@@ -468,6 +515,7 @@ class DiscardedEffectCheckerTest {
         package test;
         import java.util.List;
         import java.util.Map;
+        import java.util.Optional;
         import java.util.concurrent.atomic.AtomicReference;
         import org.higherkindedj.hkt.effect.IOPath;
         import org.higherkindedj.hkt.effect.Path;
@@ -490,7 +538,7 @@ class DiscardedEffectCheckerTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @DisplayName("a freshly built effect handed to a method that keeps it is not a discard")
+    @DisplayName("a freshly built effect handed to a method that returns its class's type variable")
     @ValueSource(
         strings = {
           "byName.put(\"a\", mk());",
@@ -500,7 +548,10 @@ class DiscardedEffectCheckerTest {
           "list.set(0, mk());",
           "ref.getAndSet(mk());",
           "list.forEach(t -> byName.put(\"k\", t.map(x -> x + 1)));",
-          "take(() -> byName.put(\"a\", mk()));"
+          "take(() -> byName.put(\"a\", mk()));",
+          // No signature tells these from the keepers above, so they go unreported too
+          "Optional.of(mk()).orElse(mk());",
+          "byName.getOrDefault(\"a\", mk());"
         })
     void stored_notFlagged(String statement) {
       // Each returns its class's own type variable, the value it replaced: what it was given is
@@ -515,28 +566,6 @@ class DiscardedEffectCheckerTest {
       Compilation c = storing(statement);
       assertThat(c).failed();
       assertThat(c).hadErrorContaining("This VTask is built but never used");
-    }
-
-    @Test
-    @DisplayName("a local class handing back its enclosing method's type variable is a guard")
-    void localClassGuard_notFlagged() {
-      // The type variable is neither the class's nor the guard's own, and the argument is a name
-      Compilation c =
-          compile(
-              src(
-                  "test.LocalGuard",
-                  """
-                  package test;
-                  import org.higherkindedj.hkt.vtask.VTask;
-                  public class LocalGuard {
-                      <T extends VTask<Integer>> void outer(T task) {
-                          class Guard { T checked(T given) { return given; } }
-                          new Guard().checked(task);
-                      }
-                  }
-                  """));
-
-      assertThat(c).succeeded();
     }
   }
 
