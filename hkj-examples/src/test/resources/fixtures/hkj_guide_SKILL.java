@@ -75,6 +75,9 @@ record UserDto(String name, String email, String age) {}
 /** The reader's own error type, as the ForPath and mapError examples write it. */
 record AppError(String message) {}
 
+/** A lower layer's error, which a step maps into the chain's. */
+record DbError(String message) {}
+
 /** The reader's own sealed failure hierarchy. */
 sealed interface OrderError {
   record UserNotFound(String userId) implements OrderError {}
@@ -82,6 +85,8 @@ sealed interface OrderError {
   record ValidationFailed(ValidationError cause) implements OrderError {}
 
   record PaymentFailed(Throwable cause) implements OrderError {}
+
+  record DatabaseFailed(DbError cause) implements OrderError {}
 
   /** Layer-boundary enrichment, as `.mapError(OrderError::enrich)` uses it. */
   static OrderError enrich(OrderError error) {
@@ -141,11 +146,18 @@ class Fixture {
   static final UserDto dto = new UserDto("Ada", "ada@example.com", "36");
   static final Config config = new Config(8080);
   static final String id = "u-1";
+  static final User user = new User("Ada", "ada@example.com", 36);
   static final List<Item> items = List.of(new Item("sku-1"));
 
   static final UserRepository userRepository = new UserRepository();
   static final OrderValidator validator = new OrderValidator();
   static final PaymentService paymentService = new PaymentService();
+
+  // ----- the compiler errors -----
+
+  static EitherPath<DbError, Address> loadAddress(User user) {
+    return Path.right(new Address("1 High Street"));
+  }
 
   // ----- the VResultPath order pipeline -----
 
