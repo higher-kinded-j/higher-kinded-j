@@ -11,6 +11,7 @@
 // src/test/resources/fixtures so an "unused import" cleanup cannot break fixtures
 // (see build.gradle.kts).
 
+import com.fasterxml.jackson.annotation.JacksonInject;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.io.InputStream;
@@ -20,14 +21,18 @@ import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.VStreamPath;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
+import org.higherkindedj.spring.client.ClientErrorResponse;
 import org.higherkindedj.spring.client.HkjClientExchange;
 import org.higherkindedj.spring.client.HkjHttpClient;
 import org.higherkindedj.spring.client.HkjHttpClients;
 import org.higherkindedj.spring.client.Idempotent;
 import org.higherkindedj.spring.client.OnStatus;
+import org.higherkindedj.spring.client.OnUndecodable;
+import org.higherkindedj.spring.client.ResponseErrorDecodeException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;

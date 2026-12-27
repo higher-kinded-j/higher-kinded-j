@@ -21,6 +21,9 @@ import javax.lang.model.element.TypeElement;
  * {@code @HttpExchange} or {@code @Configuration}, are reported as they are for hand-written Spring
  * code. A build that also runs {@code hkj-processor} has {@code @Generated} claimed there as well.
  * This one generates nothing, so it is registered with Gradle as isolating.
+ *
+ * <p>{@code @OnUndecodable} is not among them: {@link HkjHttpClientProcessor} names it, so that it
+ * is handed each marked method to check, in a compilation that holds no client too.
  */
 @AutoService(Processor.class)
 @SupportedAnnotationTypes({
