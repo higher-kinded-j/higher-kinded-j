@@ -579,7 +579,7 @@ public interface VStream<A> extends VStreamKind<A> {
    */
   default <B> VStream<B> map(Function<? super A, ? extends B> f) {
     Objects.requireNonNull(f, "f must not be null");
-    return new MappedStream<>(this, f);
+    return FusedStream.mapped(this, f);
   }
 
   /**
@@ -675,7 +675,7 @@ public interface VStream<A> extends VStreamKind<A> {
    */
   default VStream<A> filter(Predicate<? super A> predicate) {
     Objects.requireNonNull(predicate, "predicate must not be null");
-    return new FilteredStream<>(this, predicate);
+    return FusedStream.filtered(this, predicate);
   }
 
   /**
@@ -2212,94 +2212,6 @@ final class InterleaveStream<A> implements VStream<A> {
   @Override
   public VTask<Unit> close() {
     return reading.close(second, first);
-  }
-}
-
-/**
- * Map-fusion implementation. Consecutive {@code map()} calls compose their functions rather than
- * nesting pull delegates, preventing stack overflow on deep map chains.
- *
- * <p>When {@code map()} is called on a {@code MappedStream}, the functions are composed into a
- * single {@code MappedStream} with a composed function, keeping the pull delegation depth at one
- * regardless of how many {@code map()} calls are chained.
- *
- * @param <A> The source element type.
- * @param <B> The output element type.
- */
-final class MappedStream<A, B> extends SteppedStream.Derived<A, B> {
-
-  private final Function<? super A, ? extends B> mapper;
-
-  MappedStream(VStream<A> source, Function<? super A, ? extends B> mapper) {
-    super(source);
-    this.mapper = mapper;
-  }
-
-  @Override
-  Step<B> step() throws Throwable {
-    return switch (Executing.pulled(upstream)) {
-      case Step.Emit<A> e ->
-          new Step.Emit<>(
-              Closing.applyNonNullOrClose(mapper, e.value(), e.tail(), "f must not return null"),
-              e.tail().map(mapper));
-      case Step.Skip<A> s -> new Step.Skip<>(s.tail().map(mapper));
-      case Step.Fail<A> failed -> new Step.Fail<>(failed.error(), failed.tail().map(mapper));
-      case Step.Done<A> _ -> new Step.Done<>();
-    };
-  }
-
-  @Override
-  @SuppressWarnings("unchecked")
-  public <C> VStream<C> map(Function<? super B, ? extends C> f) {
-    Objects.requireNonNull(f, "f must not be null");
-    // Fuse consecutive maps: chain functions instead of nesting streams.
-    // This keeps the pull() delegation depth at 1 regardless of chain length.
-    Function<? super A, ? extends C> fused =
-        (Function<A, C>) (Function<?, ?>) new Fused((Function<Object, Object>) mapper, f);
-    return new MappedStream<>(upstream, fused);
-  }
-
-  /**
-   * Consecutive map functions fused into one. Each fusion adds a link, and an application runs the
-   * links in a loop, checking each result, so a chain of any length needs no stack.
-   */
-  private static final class Fused implements Function<Object, Object> {
-
-    private final Function<Object, Object> before;
-    private final Function<Object, Object> stage;
-    // The functions oldest first, built on the first application
-    private volatile @Nullable List<Function<Object, Object>> chain;
-
-    @SuppressWarnings("unchecked")
-    Fused(Function<Object, Object> before, Function<?, ?> stage) {
-      this.before = before;
-      this.stage = (Function<Object, Object>) stage;
-    }
-
-    @Override
-    public Object apply(Object value) {
-      List<Function<Object, Object>> functions = chain;
-      if (functions == null) {
-        functions = flatten();
-        chain = functions;
-      }
-      Object result = value;
-      for (Function<Object, Object> function : functions) {
-        result = Objects.requireNonNull(function.apply(result), "f must not return null");
-      }
-      return result;
-    }
-
-    private List<Function<Object, Object>> flatten() {
-      Deque<Function<Object, Object>> functions = new ArrayDeque<>();
-      Function<Object, Object> link = this;
-      while (link instanceof Fused fused) {
-        functions.push(fused.stage);
-        link = fused.before;
-      }
-      functions.push(link);
-      return List.copyOf(functions);
-    }
   }
 }
 

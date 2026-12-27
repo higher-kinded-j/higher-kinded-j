@@ -199,7 +199,7 @@ public class VStreamBenchmark {
 
   // ========== Pipeline Composition ==========
 
-  /** Multi-stage pipeline: filter then map. */
+  /** Filter then map, which run as one stage. */
   @Benchmark
   public List<Integer> pipelineFilterMap() {
     return prebuiltStream.filter(x -> x % 2 == 0).map(x -> x * 3).toList().run();
@@ -211,7 +211,7 @@ public class VStreamBenchmark {
     return prebuiltStream.map(x -> x * 2).filter(x -> x % 3 == 0).take(10).toList().run();
   }
 
-  /** Multi-stage pipeline: map, filter, map, without combining stages across the filter. */
+  /** Map, filter, map, which run as one stage. */
   @Benchmark
   public List<Integer> pipelineMapFilterMap() {
     return prebuiltStream.map(x -> x + 1).filter(x -> x % 2 == 0).map(x -> x * 3).toList().run();
