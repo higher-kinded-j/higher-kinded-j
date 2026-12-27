@@ -5,11 +5,14 @@ package org.higherkindedj.tutorial.solutions.transformers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.context.ConfigContext;
 import org.higherkindedj.hkt.effect.context.ErrorContext;
 import org.higherkindedj.hkt.effect.context.MutableContext;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.io.IOKind;
 import org.higherkindedj.hkt.state.StateTuple;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,9 +32,9 @@ public class Tutorial05_EffectContexts_Solution {
    * thenCompose}. Works, but keeps two error models alive (the {@code Either} and the future's
    * {@code .exceptionally}); ErrorContext collapses both.
    *
-   * <p>Common wrong attempt: calling {@code unsafeRun()} eagerly in the middle of the chain. That
-   * executes the workflow up to that point and forces the rest to wrap-and-rerun. Defer {@code
-   * unsafeRun()} to the boundary; see the diagnostic exercise.
+   * <p>Common wrong attempt: calling {@code unsafeRun()} in the middle of the chain. That does the
+   * work so far while the workflow is still being built. Leave {@code unsafeRun()} to the boundary;
+   * see the diagnostic exercise.
    */
   @Test
   @DisplayName("Exercise 1: ErrorContext combines typed errors with deferred IO")
@@ -137,28 +140,42 @@ public class Tutorial05_EffectContexts_Solution {
   // ─── Diagnostic ────────────────────────────────────────────────────────────
 
   /**
-   * Why this is idiomatic: build the entire workflow as a value, then call {@code
-   * .runIO().unsafeRun()} exactly once at the boundary. Everything before that is pure description;
-   * all the IO happens at one identifiable point.
+   * Why this is idiomatic: the workflow is a value until the edge of the program runs it, so the
+   * caller decides when the work happens, and how often.
    *
-   * <p>Alternative: when testing, run the workflow against multiple inputs in a loop. Same
-   * single-{@code unsafeRun()}-per-input rule still applies inside the loop.
+   * <p>Alternative: a test may call {@code runIO().unsafeRun()} several times, once for each case.
+   * Each call does the whole of the work again.
    *
-   * <p>Common wrong attempt: calling {@code .runIO().unsafeRun()} inside a {@code .via} or {@code
-   * .map} body to "extract a value early". The result of {@code unsafeRun()} is a plain value, not
-   * an ErrorContext, so the rest of the chain has to re-lift it — and the boundary discipline is
-   * lost.
+   * <p>Common wrong attempt: {@code ErrorContext.fromEither(reading.runIO().unsafeRun())}, to take
+   * the value out early and put it back. It passes every check on the value. Only the count of
+   * readings shows that the work was done too soon.
    */
   @Test
   @DisplayName("Diagnostic: build the whole workflow first, then run once at the boundary")
   void diagnostic_runOnlyAtTheBoundary() {
-    Either<String, Integer> result =
-        ErrorContext.<String, Integer>success(10)
-            .map(n -> n * 2)
-            .via(n -> n > 0 ? ErrorContext.success(n) : ErrorContext.failure("nope"))
-            .runIO()
-            .unsafeRun();
+    AtomicInteger readings = new AtomicInteger();
+    ErrorContext<IOKind.Witness, String, Integer> reading =
+        ErrorContext.io(
+            () -> {
+              readings.incrementAndGet();
+              return 10;
+            },
+            Throwable::getMessage);
+    Function<Integer, ErrorContext<IOKind.Witness, String, Integer>> requirePositive =
+        n -> n > 0 ? ErrorContext.success(n) : ErrorContext.failure("not positive");
 
-    assertThatEither(result).isRight().hasRight(20);
+    // Wrong: the reading has been taken, and nobody has run `early`.
+    ErrorContext<IOKind.Witness, String, Integer> early =
+        ErrorContext.fromEither(reading.runIO().unsafeRun()).via(requirePositive);
+    assertThat(readings).hasValue(1);
+    readings.set(0);
+
+    ErrorContext<IOKind.Witness, String, Integer> workflow =
+        reading.map(n -> n * 2).via(requirePositive);
+
+    assertThat(readings).as("readings before the workflow is run").hasValue(0);
+
+    assertThatEither(workflow.runIO().unsafeRun()).hasRight(20);
+    assertThat(readings).as("readings after one run").hasValue(1);
   }
 }

@@ -56,9 +56,13 @@ The core operations, on the four Path types we meet first.
 // Exercise 5: find, requireNotShipped and charge are given. Chain them.
 Function<UUID, EitherPath<OrderError, PaymentReceipt>> pay = answerRequired();
 
-// An order that has shipped stops at the rule, and the gateway is not asked.
+assertThatEither(pay.apply(PLACED).run())
+    .hasRightSatisfying(receipt -> assertThat(receipt.orderId()).isEqualTo(PLACED));
+assertThat(gateway.charges()).isEqualTo(1);
+
+// An order that has shipped stops at the rule, and the gateway is not asked again.
 assertThatEither(pay.apply(SHIPPED).run()).hasLeft(OrderError.alreadyShipped(SHIPPED));
-assertThat(gateway.charges()).isZero();
+assertThat(gateway.charges()).isEqualTo(1);
 ```
 
 ---

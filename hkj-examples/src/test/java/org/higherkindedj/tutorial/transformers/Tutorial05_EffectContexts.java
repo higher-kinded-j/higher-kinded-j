@@ -5,11 +5,14 @@ package org.higherkindedj.tutorial.transformers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.context.ConfigContext;
 import org.higherkindedj.hkt.effect.context.ErrorContext;
 import org.higherkindedj.hkt.effect.context.MutableContext;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.io.IOKind;
 import org.higherkindedj.hkt.state.StateTuple;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -98,10 +101,10 @@ public class Tutorial05_EffectContexts {
   /**
    * Exercise 2: {@link ConfigContext} — dependency injection as a value.
    *
-   * <p>{@link ConfigContext} wraps the {@code Reader} pattern. Instead of passing a configuration
-   * value down through every method, we describe the workflow once and run it later with a
-   * configuration. {@code ask()} retrieves the whole config; {@code pure(v)} lifts a value; {@code
-   * io(f)} is "compute a value from the config".
+   * <p>{@link ConfigContext} wraps a {@code ReaderT} monad transformer. Instead of passing a
+   * configuration value down through every method, we describe the workflow once and run it later
+   * with a configuration. {@code ask()} retrieves the whole config; {@code pure(v)} lifts a value;
+   * {@code io(f)} is "compute a value from the config".
    *
    * <pre>
    *   // Nudge:    First get the whole configuration. Then build the address from it, one part at a time.
@@ -150,9 +153,9 @@ public class Tutorial05_EffectContexts {
   /**
    * Exercise 3: {@link MutableContext} — workflow-local state.
    *
-   * <p>{@link MutableContext} wraps the {@code State} monad. Use it when a workflow needs to
-   * accumulate or transform state without resorting to a {@code ThreadLocal} or a mutable field.
-   * The state is local to the workflow and explicit in the type.
+   * <p>{@link MutableContext} wraps a {@code StateT} monad transformer. Use it when a workflow
+   * needs to accumulate or transform state without resorting to a {@code ThreadLocal} or a mutable
+   * field. The state is local to the workflow and explicit in the type.
    *
    * <pre>
    *   // Nudge:    The new state comes from the old one.
@@ -194,33 +197,50 @@ public class Tutorial05_EffectContexts {
   /**
    * Diagnostic: do not call {@code .runIO().unsafeRun()} in the middle of a workflow.
    *
-   * <p>{@link ErrorContext} (and any IO-bearing context) is a <em>description</em> of work. Calling
-   * {@code unsafeRun()} executes the description and returns the result; doing this in the middle
-   * of a workflow forces the rest of the workflow to wrap-and-run again. The boundary of the
-   * program is the only place {@code unsafeRun()} should appear.
+   * <p>An {@link ErrorContext} describes work. {@code runIO().unsafeRun()} does that work, there
+   * and then. Called half way, it takes the reading while the workflow is still being built,
+   * whether or not anything runs the rest.
    *
-   * <p>This exercise shows the right shape: build the whole workflow as a value, then run once at
-   * the boundary.
+   * <p>The first assertion shows the wrong shape: the reading is taken though nobody has run {@code
+   * early}. Write the right one, where building the workflow does nothing at all.
+   *
+   * <p>The variables here name {@code IOKind.Witness} where the other exercises write {@code ?}.
+   * {@code via} needs it, to see that the step's context and this one are over the same {@code IO}.
    *
    * <pre>
-   *   // Nudge:    Describe all of the work first. Run it on the last line only.
-   *   // Strategy: ErrorContext.success starts from 10, and needs its types written out. map doubles it,
-   *   //           and via checks it with a step that can fail. runIO and unsafeRun then end the chain.
-   *   // Spoiler:  ErrorContext.&lt;String, Integer&gt;success(10)
-   *   //               .map(n -&gt; n * 2)
-   *   //               .via(n -&gt; n &gt; 0 ? ErrorContext.success(n) : ErrorContext.failure("nope"))
-   *   //               .runIO()
-   *   //               .unsafeRun()
+   *   // Nudge:    Describe all of the work first. The test runs it, on the last lines only.
+   *   // Strategy: map, on the reading, doubles it, and via takes the check, which can fail. Leave
+   *   //           runIO and unsafeRun to the test.
+   *   // Spoiler:  reading.map(n -&gt; n * 2).via(requirePositive)
    * </pre>
    */
   @Test
   @DisplayName("Diagnostic: build the whole workflow first, then run once at the boundary")
   void diagnostic_runOnlyAtTheBoundary() {
-    // TODO: Start an ErrorContext from 10, double it, check that it is positive, with any message
-    //       if it is not, and run it once, at the end
-    Either<String, Integer> result = answerRequired();
+    AtomicInteger readings = new AtomicInteger();
+    ErrorContext<IOKind.Witness, String, Integer> reading =
+        ErrorContext.io(
+            () -> {
+              readings.incrementAndGet();
+              return 10;
+            },
+            Throwable::getMessage);
+    Function<Integer, ErrorContext<IOKind.Witness, String, Integer>> requirePositive =
+        n -> n > 0 ? ErrorContext.success(n) : ErrorContext.failure("not positive");
 
-    assertThatEither(result).isRight().hasRight(20);
+    // Wrong: the reading has been taken, and nobody has run `early`.
+    ErrorContext<IOKind.Witness, String, Integer> early =
+        ErrorContext.fromEither(reading.runIO().unsafeRun()).via(requirePositive);
+    assertThat(readings).hasValue(1);
+    readings.set(0);
+
+    // TODO: Double the reading, then check that it is positive, without running anything
+    ErrorContext<IOKind.Witness, String, Integer> workflow = answerRequired();
+
+    assertThat(readings).as("readings before the workflow is run").hasValue(0);
+
+    assertThatEither(workflow.runIO().unsafeRun()).hasRight(20);
+    assertThat(readings).as("readings after one run").hasValue(1);
   }
 
   /*
