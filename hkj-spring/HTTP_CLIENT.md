@@ -7,6 +7,7 @@
 - [Generated Artifacts](#generated-artifacts)
 - [Supported Return Types](#supported-return-types)
 - [Error Decoding](#error-decoding)
+- [Undecodable Bodies (`@OnUndecodable`)](#undecodable-bodies-onundecodable)
 - [Per-Status Error Types (`@OnStatus`)](#per-status-error-types-onstatus)
 - [Global Status Mapping (config)](#global-status-mapping-config)
 - [Connection Configuration](#connection-configuration)
@@ -162,14 +163,88 @@ body, just as a `Unit` success ignores its body. A `Void` error type cannot hold
 processor refuses it, and so does the decoder when it is built, with `IllegalArgumentException`.
 Declare `Unit` instead.
 
-**Talking to non-HKJ servers.** Against a server that does not emit the envelope (or returns an empty
-or foreign body) the default decoder raises `ResponseErrorDecodeException`, for any error type but
-`Unit`. Register a custom `ResponseErrorDecoder` (or a whole `ResponseErrorDecoderFactory` bean,
-replacing the default) that
+The decoder offers the response's status to the binding, as a Jackson injectable value under the id
+`ClientErrorResponse.STATUS`, beside any the mapper has of its own. A record that asks for it is
+given it, and any other binds from the body alone:
+
+```java
+public record NotFound(@JacksonInject(ClientErrorResponse.STATUS) int status, String message) {}
+```
+
+Add `useInput = OptBoolean.FALSE` to the annotation where the body has a property of the same name,
+so Jackson does not read it. Only this decoder offers the status, so a mapper that binds the record
+anywhere else, as in a `@JsonTest`, fails unless it is given a value for the id, with
+`new InjectableValues.Std().addValue(ClientErrorResponse.STATUS, 404)`.
+
+**Talking to non-HKJ servers.** The default decoder binds a body with no `error` node whole. For an
+empty body, or one that does not bind, it raises `ResponseErrorDecodeException`, for any error type
+but `Unit`. Where only some responses are like that, an
+[`@OnUndecodable`](#undecodable-bodies-onundecodable) method is enough. Otherwise register a custom
+`ResponseErrorDecoder` (or a whole `ResponseErrorDecoderFactory` bean, replacing the default) that
 maps the status and body to your error type. Each failure is presented to the decoder as a
 `ClientErrorResponse` record exposing the status (`statusValue()`), headers, body, and a parsed
 `retryAfter()`. A custom decoder that throws for a body it cannot read keeps the `Retry-After` by
 building the exception from the response, `new ResponseErrorDecodeException(response, cause)`.
+
+## Undecodable Bodies (`@OnUndecodable`)
+
+An HKJ service has things in front of it that send no envelope: Spring Security refuses a token with
+an empty 401, a load balancer answers a 502 with an HTML page, and Spring Boot answers an unknown
+route with JSON of its own, whose `error` is a string. The error type can say what such a response
+becomes, in a static method:
+
+```java
+@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+@JsonSubTypes(@JsonSubTypes.Type(value = AppError.NotFound.class, name = "NotFound"))
+public sealed interface AppError {
+  record NotFound(String message) implements AppError {}
+  record Unread(int status) implements AppError {}
+
+  @OnUndecodable
+  static Maybe<AppError> unread(ClientErrorResponse response) {
+    return response.status().is4xxClientError()
+        ? Maybe.just(new Unread(response.statusValue()))
+        : Maybe.nothing();   // throws ResponseErrorDecodeException, as without the method
+  }
+}
+```
+
+- **It returns the error type, or a `Maybe` of it.** `Nothing` throws the exception the decoder
+  threw, `Retry-After` included. Return `AppError` where every such response should be a `Left`. It
+  must not return null, and what it throws takes the place of the decoder's exception.
+- **A `Left` is never a circuit breaker's failure.** A `CircuitBreaker` counts a returned value as a
+  success, so a run of 502 pages each made a `Left` never opens the circuit. Return `Nothing` for a
+  response that stands for an outage.
+- **A thrown refusal is retried and counted.** In a path's own retry, such as
+  `EitherPath.withRetry(() -> call, retryOn, policy)`, `retryOn` sees only a `Left`. The policy's
+  predicate decides on a thrown failure, and by default it repeats every one.
+  `HkjHttpClients.withRetry` never repeats a failure to decode an error response. A breaker counts it
+  too. Making an empty 401 a `Left` stops both.
+- **An unreadable 429 is a 4xx too.** As a `Left` it no longer tells a path's own retry how long to
+  wait. Return `Nothing` for it, or copy `response.retryAfter()` into the error.
+  `HkjHttpClients.withRetry` reads the header before decoding, so a policy given
+  `delayFrom(RetryAfterHint::read)` waits either way.
+- **It covers every decoder of the client's method.** That is the default one, each `@OnStatus` type's, one
+  from `hkj.client.status-error-mappings`, and a custom decoder that throws
+  `ResponseErrorDecodeException`. Any other exception propagates.
+- **A body that binds never reaches it.** A gateway's JSON object, such as `{"message":"…"}`, usually
+  binds to a record or to a type with a `defaultImpl`, with nulls for what it lacks. That is a
+  `Left`, even on a 502. A stricter type, with a `@JsonProperty(required = true)`
+  component that body lacks, does not bind it, so the method is asked.
+- **Only the error type the client's method declares is asked.** One on a supertype, on a subtype,
+  or on the class an `@OnStatus` names, has no effect.
+- **The processor checks its shape.** It must be static, take one `ClientErrorResponse` and throw no
+  checked exception, and the generated client must be able to see it. An error type marks at most
+  one.
+- **It hides a mistake in the type's own Jackson annotations**, which reads as an undecodable body
+  too. Test that each error the server sends still decodes.
+
+A hand-written client or factory gets the same with `ResponseErrorDecoder.onUndecodable`:
+
+```java
+ResponseErrorDecoder<AppError> decoder =
+    factory.create(AppError.class).onUndecodable(AppError::unread);
+```
 
 ## Per-Status Error Types (`@OnStatus`)
 
@@ -305,7 +380,8 @@ body carries, and only around a call that is safe to repeat:
   `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)`.
 - **A body that leaves the wait out needs a custom decoder.** `ClientErrorResponse.retryAfter()`
   parses the header (delta-seconds or HTTP-date), and the decoder copies it into the typed error.
-  A JSON object body usually decodes, so a gateway's JSON 429 needs one too.
+  A JSON object body usually decodes, so a gateway's JSON 429 needs a custom decoder too. For a body
+  that cannot be decoded, an `@OnUndecodable` method can copy it.
 
 ## Streaming (SSE)
 

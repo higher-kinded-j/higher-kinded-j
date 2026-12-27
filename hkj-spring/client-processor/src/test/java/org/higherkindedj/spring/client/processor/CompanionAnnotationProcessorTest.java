@@ -37,13 +37,17 @@ import org.junit.jupiter.api.Test;
 @DisplayName("CompanionAnnotationProcessor")
 class CompanionAnnotationProcessorTest {
 
-  /** The hkj annotations a client build carries: on the interface's methods and on its output. */
+  /**
+   * The hkj annotations a client build carries: on the interface's methods, on its error type's and
+   * on its output.
+   */
   private static final List<String> HKJ_ANNOTATIONS =
       List.of(
           "org.higherkindedj.optics.annotations.Generated",
           "org.higherkindedj.spring.client.Idempotent",
           "org.higherkindedj.spring.client.OnStatus",
-          "org.higherkindedj.spring.client.OnStatuses");
+          "org.higherkindedj.spring.client.OnStatuses",
+          "org.higherkindedj.spring.client.OnUndecodable");
 
   /**
    * One method overrides a status once, and one twice, which javac holds as the container, and says
@@ -84,7 +88,19 @@ class CompanionAnnotationProcessorTest {
         "com.example.UserDto", "package com.example; public record UserDto(String id) {}"),
     JavaFileObjects.forSourceString(
         "com.example.ApiErr",
-        "package com.example; public sealed interface ApiErr permits NotFound, Conflict {}"),
+        """
+        package com.example;
+
+        import org.higherkindedj.spring.client.ClientErrorResponse;
+        import org.higherkindedj.spring.client.OnUndecodable;
+
+        public sealed interface ApiErr permits NotFound, Conflict {
+          @OnUndecodable
+          static ApiErr unread(ClientErrorResponse response) {
+            return new NotFound("");
+          }
+        }
+        """),
     JavaFileObjects.forSourceString(
         "com.example.NotFound",
         "package com.example; public record NotFound(String message) implements ApiErr {}"),

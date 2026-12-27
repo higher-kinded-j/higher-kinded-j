@@ -37,8 +37,9 @@ import tools.jackson.databind.json.JsonMapper;
  * <p><b>Exception boundary.</b> Only an HTTP error response ({@code RestClientResponseException})
  * is folded into the typed error arm. Transport failures (connection refused, timeout; Spring's
  * {@code ResourceAccessException}) and decode failures ({@link ResponseErrorDecodeException}) are
- * <em>not</em> typed domain errors and so propagate. They surface synchronously from the eager
- * {@link #either}/{@link #maybe} translators and as a failed task from the deferred {@link
+ * <em>not</em> typed domain errors and so propagate, a decode failure unless the decoder has an
+ * {@link ResponseErrorDecoder#onUndecodable} fallback for it. They surface synchronously from the
+ * eager {@link #either}/{@link #maybe} translators and as a failed task from the deferred {@link
  * #eitherVTask}, {@link #eitherVTaskUnit} and {@link #vstream} translators, matching the
  * eager-vs-deferred nature of {@code EitherPath} vs {@code VTaskPath}/{@code VStreamPath}.
  *

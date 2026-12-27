@@ -14,6 +14,7 @@
  * <p>{@link org.higherkindedj.spring.client.HkjClientExchange} provides the runtime translators;
  * {@link org.higherkindedj.spring.client.ResponseErrorDecoder} is the pluggable status/body → error
  * mapping, with {@link org.higherkindedj.spring.client.JsonResponseErrorDecoder} as the default.
+ * {@link org.higherkindedj.spring.client.OnUndecodable} says what a body it cannot read becomes.
  */
 @NullMarked
 package org.higherkindedj.spring.client;

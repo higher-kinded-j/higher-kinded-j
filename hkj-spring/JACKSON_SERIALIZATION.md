@@ -274,6 +274,9 @@ JsonMapper mapper = JsonMapper.builder().addModule(new HkjJacksonModule()).build
 
 A `Unit` error type needs nothing, since the default decoder reads no body for it.
 
+**An error that needs its HTTP status** asks Jackson for it, since the body rarely says. The decoder
+offers it as an injectable value: `@JacksonInject(ClientErrorResponse.STATUS) int status`.
+
 Which type the body decodes into is the method's declared error type, narrowed by any `@OnStatus`
 override or `hkj.client.status-error-mappings` entry. See the
 [HTTP Client Reference](HTTP_CLIENT.md#error-decoding) for the decoding pipeline.

@@ -5,6 +5,10 @@ package org.higherkindedj.spring.client;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.annotation.JacksonInject;
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.OptBoolean;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectInputStream;
@@ -24,6 +28,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import tools.jackson.databind.InjectableValues;
+import tools.jackson.databind.exc.MissingInjectableValueException;
 import tools.jackson.databind.json.JsonMapper;
 
 @DisplayName("JSON response error decoder")
@@ -118,6 +124,101 @@ class HkjClientDecoderTest {
               "JsonResponseErrorDecoder error type void cannot hold a value, but a Left always"
                   + " holds one. Replace void with org.higherkindedj.hkt.Unit: the decoder then"
                   + " reads no error body and gives Unit.INSTANCE.");
+    }
+  }
+
+  @Nested
+  @DisplayName("JsonResponseErrorDecoder for an error that asks for the status")
+  class InjectedStatus {
+
+    @JsonTypeInfo(
+        use = JsonTypeInfo.Id.NAME,
+        property = "type",
+        visible = true,
+        defaultImpl = StatusError.Other.class)
+    @JsonSubTypes(@JsonSubTypes.Type(value = StatusError.NotFound.class, name = "NotFound"))
+    sealed interface StatusError {
+      record NotFound(@JacksonInject(ClientErrorResponse.STATUS) int status, String message)
+          implements StatusError {}
+
+      record Other(
+          @JacksonInject(ClientErrorResponse.STATUS) int status, String type, String message)
+          implements StatusError {}
+    }
+
+    /** A body with a status of its own, which Jackson is told not to read. */
+    record OrderError(
+        @JacksonInject(value = ClientErrorResponse.STATUS, useInput = OptBoolean.FALSE) int status,
+        String message) {}
+
+    record TenantError(
+        @JacksonInject(ClientErrorResponse.STATUS) int status,
+        @JacksonInject("tenant") String tenant,
+        String message) {}
+
+    private static ClientErrorResponse gone(String error) {
+      return new ClientErrorResponse(
+          HttpStatus.GONE, "{\"success\":false,\"error\":" + error + "}", null);
+    }
+
+    @Test
+    @DisplayName("gives the response's status to whichever subtype the body names")
+    void reachesEverySubtype() {
+      JsonResponseErrorDecoder<StatusError> decoder =
+          new JsonResponseErrorDecoder<>(mapper, StatusError.class);
+
+      assertThat(decoder.decode(gone("{\"type\":\"NotFound\",\"message\":\"m\"}")))
+          .isEqualTo(new StatusError.NotFound(410, "m"));
+      assertThat(decoder.decode(gone("{\"type\":\"Retired\",\"message\":\"m\"}")))
+          .isEqualTo(new StatusError.Other(410, "Retired", "m"));
+    }
+
+    @ParameterizedTest(name = "the body's status is {0}")
+    @ValueSource(strings = {"200", "\"open\"", "null"})
+    @DisplayName("with useInput FALSE, a body property of the same name is not read")
+    void bodyPropertyIsNotRead(String status) {
+      JsonResponseErrorDecoder<OrderError> decoder =
+          new JsonResponseErrorDecoder<>(mapper, OrderError.class);
+
+      assertThat(decoder.decode(gone("{\"status\":" + status + ",\"message\":\"m\"}")))
+          .isEqualTo(new OrderError(410, "m"));
+    }
+
+    @Test
+    @DisplayName("keeps the mapper's own injectable values beside it")
+    void keepsTheMappersOwnValues() {
+      JsonMapper withTenant =
+          JsonMapper.builder()
+              .injectableValues(new InjectableValues.Std().addValue("tenant", "acme"))
+              .build();
+
+      assertThat(
+              new JsonResponseErrorDecoder<>(withTenant, TenantError.class)
+                  .decode(gone("{\"message\":\"m\"}")))
+          .isEqualTo(new TenantError(410, "acme", "m"));
+    }
+
+    @Test
+    @DisplayName("an id neither it nor the mapper has is a decode failure, as Jackson reports it")
+    void unknownIdFails() {
+      assertThatThrownBy(
+              () ->
+                  new JsonResponseErrorDecoder<>(mapper, TenantError.class)
+                      .decode(gone("{\"message\":\"m\"}")))
+          .isInstanceOf(ResponseErrorDecodeException.class)
+          .hasCauseInstanceOf(MissingInjectableValueException.class);
+    }
+
+    @Test
+    @DisplayName("is unchanged by the snapshot a mapper takes of the values it is given")
+    void survivesASnapshot() {
+      JsonMapper given =
+          JsonMapper.builder()
+              .injectableValues(new JsonResponseErrorDecoder.StatusBeside(null, 410))
+              .build();
+
+      assertThat(given.readValue("{\"message\":\"m\"}", OrderError.class))
+          .isEqualTo(new OrderError(410, "m"));
     }
   }
 
