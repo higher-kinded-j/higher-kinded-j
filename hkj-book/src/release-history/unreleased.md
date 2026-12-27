@@ -69,6 +69,14 @@ Traversals cover a tree nested in a record or flat in a table's rows, and a fold
 `Edits.diff(stored, submitted, SKU, QUANTITY, PRICE)` gives one `Change` per field that differs. The list is the write-back for a merge after a re-read, and each change's path and two values are its audit row.
 
 </div>
+<div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Streams</span>
+
+**[`windowByTime` groups a stream by when things happened](../monads/vstream_parallel.md#windows-over-time)**
+
+An element out of order still lands in its own window, up to a lateness you choose. One that arrives after its window has closed is given as `Late`, so your `switch` says what becomes of it.
+
+</div>
 </section>
 
 ~~~admonish info title="At a glance"
