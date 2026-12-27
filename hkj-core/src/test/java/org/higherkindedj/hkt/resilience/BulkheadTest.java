@@ -8,7 +8,9 @@ import static org.awaitility.Awaitility.await;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
@@ -1138,6 +1140,91 @@ class BulkheadTest {
       assertThat(rejectedCount.get())
           .as("All extra callers beyond maxWait should be rejected")
           .isEqualTo(extraCallers);
+    }
+
+    @Test
+    @DisplayName("maxWait turns nobody away while permits are free")
+    void maxWaitRefusesNobodyWhilePermitsAreFree() throws Exception {
+      int callers = 16;
+      AtomicInteger refused = new AtomicInteger();
+
+      for (int round = 0; round < 300; round++) {
+        Bulkhead bulkhead =
+            Bulkhead.create(BulkheadConfig.builder().maxConcurrent(50).maxWait(1).build());
+        CyclicBarrier start = new CyclicBarrier(callers);
+        List<Thread> threads = new ArrayList<>();
+        for (int i = 0; i < callers; i++) {
+          threads.add(
+              Thread.ofVirtual()
+                  .start(
+                      () -> {
+                        try {
+                          start.await(5, TimeUnit.SECONDS);
+                          bulkhead.protect(VTask.succeed("ok")).run();
+                        } catch (Exception e) {
+                          refused.incrementAndGet();
+                        }
+                      }));
+        }
+        for (Thread thread : threads) {
+          thread.join();
+        }
+      }
+
+      assertThat(refused).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("a fair bulkhead serves the caller that waits before one that arrives later")
+    void fairBulkheadServesTheWaitingCallerFirst() throws Exception {
+      // Overtaking is a race, so one round could miss it
+      for (int round = 0; round < 20; round++) {
+        Bulkhead bulkhead =
+            Bulkhead.create(
+                BulkheadConfig.builder()
+                    .maxConcurrent(1)
+                    .maxWait(2)
+                    .waitTimeout(Duration.ofSeconds(5))
+                    .fairness(true)
+                    .build());
+        List<String> served = new CopyOnWriteArrayList<>();
+        VTask<Boolean> later = bulkhead.protect(VTask.of(() -> served.add("later")));
+        Thread waiting =
+            Thread.ofPlatform()
+                .unstarted(() -> bulkhead.protect(VTask.of(() -> served.add("waiting"))).run());
+
+        bulkhead
+            .protect(
+                VTask.of(
+                    () -> {
+                      waiting.start();
+                      await()
+                          .pollInterval(Duration.ofMillis(1))
+                          .until(() -> waiting.getState() == Thread.State.TIMED_WAITING);
+                      return "holder";
+                    }))
+            .run();
+        later.run();
+        waiting.join();
+
+        assertThat(served).containsExactly("waiting", "later");
+      }
+    }
+
+    @Test
+    @DisplayName("an interrupted caller is turned away though a permit is free")
+    void interruptedCallerIsTurnedAwayThoughAPermitIsFree() {
+      Bulkhead bulkhead = Bulkhead.withMaxConcurrent(1);
+      VTask<String> task = bulkhead.protect(VTask.succeed("ok"));
+
+      Thread.currentThread().interrupt();
+      try {
+        assertThatThrownBy(task::run).isInstanceOf(BulkheadFullException.class);
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      } finally {
+        Thread.interrupted(); // the next test starts without it
+      }
+      assertThat(bulkhead.availablePermits()).isEqualTo(1);
     }
   }
 }
