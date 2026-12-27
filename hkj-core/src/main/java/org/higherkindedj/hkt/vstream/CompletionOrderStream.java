@@ -201,7 +201,7 @@ final class CompletionOrderStream {
           return false;
         }
         VStream<A> current = Objects.requireNonNull(position);
-        switch (Executing.executed(current.pull())) {
+        switch (Executing.pulled(current)) {
           case Step.Emit<A> e -> {
             position = e.tail();
             // A pull that swallowed the interrupt stops here, before the function runs
