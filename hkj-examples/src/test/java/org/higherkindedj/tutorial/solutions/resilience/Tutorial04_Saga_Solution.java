@@ -7,7 +7,6 @@ import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.resilience.Saga;
 import org.higherkindedj.hkt.resilience.SagaBuilder;
@@ -18,7 +17,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /**
- * Solution for Tutorial02 Saga — teaching-solution format.
+ * Solution for Tutorial04 Saga — teaching-solution format.
  *
  * <p>This solution file follows the chapter's <em>teaching solution</em> conventions established by
  * the Foundations journey: read the working code first, then the commentary on <em>why</em> the
@@ -34,8 +33,8 @@ import org.junit.jupiter.api.Test;
  * href="../../../../../../../../../hkj-book/src/tutorials/solutions_guide.md">Solutions Guide</a>
  * in the book.
  */
-@DisplayName("Tutorial 02: Saga Pattern (Solutions)")
-public class Tutorial02_Saga_Solution {
+@DisplayName("Tutorial 04: Saga Pattern (Solutions)")
+public class Tutorial04_Saga_Solution {
 
   @Nested
   @DisplayName("Part 1: Creating Simple Sagas")
@@ -59,8 +58,7 @@ public class Tutorial02_Saga_Solution {
 
       // SOLUTION: Create a saga with Saga.of()
       Saga<String> saga =
-          Saga.of(
-              VTask.succeed("payment-123"), (Consumer<String>) paymentId -> compensated.set(true));
+          Saga.of(VTask.succeed("payment-123"), (String _) -> compensated.set(true));
 
       // Execute the saga - since it succeeds, compensation should NOT be called
       String result = saga.run().run();

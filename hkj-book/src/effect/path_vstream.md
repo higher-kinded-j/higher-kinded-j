@@ -15,9 +15,10 @@ _A sequence pulled one element at a time, where producing an element can be a ca
 | **Choose it when** | the values arrive over time, or there may be no end to them. For one deferred value, choose [VTaskPath](path_vtask.md); [Path Types Overview](path_types.md) compares the rest |
 ~~~
 
-> *"The stream of time sweeps away errors, and leaves the truth for the inheritance of posterity."*
+<!-- source: Georg Brandes, Ferdinand Lassalle (English edition), the end of the first chapter; wording checked in the book -->
+> *"The stream of time sweeps away the errors, and leaves the truth for the inheritance of humanity."*
 >
-> — Georg Brandes
+> — Georg Brandes, *Ferdinand Lassalle*
 
 Brandes's stream flows whether or not anyone is watching. A `VStreamPath` is the other kind: nothing moves until a consumer asks, and a failure stays with the element that raised it.
 
@@ -251,7 +252,7 @@ In words: `VStreamPath` stops at `Chainable`, while `VTaskPath` and `IOPath` go 
 
 ~~~admonish tip title="See Also"
 - [VStream](../monads/vstream.md): the type a `VStreamPath` holds
-- [Parallel Operations](../monads/vstream_parallel.md): `parEvalMap`, `merge` and chunking
+- [Parallel Operations](../monads/vstream_parallel.md): `parEvalMap`, `merge`, chunking and windows over time
 - [VTaskPath](path_vtask.md): what every terminal operation gives
 - [Each Type Class](../optics/each_typeclass.md): the traversal `fromEach` takes
 ~~~

@@ -21,6 +21,7 @@
   "use strict";
 
   var MOVED = {
+    "effect/ch_intro.html#navigating-computational-territory": "effect/ch_intro.html#one-railway-for-everything-that-can-go-wrong",
     "effect/effect_contexts_error.html#flatmap-type-preserving-chain": "effect/effect_contexts_error.html#flatmap-another-name-for-via",
     "effect/effect_contexts_config.html#flatmap-type-preserving-chain": "effect/effect_contexts_config.html#flatmap-another-name-for-via",
     "effect/effect_contexts_optional.html#flatmap-type-preserving-chain": "effect/effect_contexts_optional.html#flatmap-another-name-for-via",
@@ -372,10 +373,13 @@
     "tutorials/optics/traversals_journey.html#tutorial-06-optics-composition-10-minutes": "tutorials/optics/traversals_journey.html#tutorial-06-optics-composition",
     "tutorials/optics/traversals_journey.html#tutorial-07-generated-optics-10-minutes": "tutorials/optics/traversals_journey.html#tutorial-07-generated-optics",
     "tutorials/optics/traversals_journey.html#tutorial-08-real-world-optics-10-minutes": "tutorials/optics/traversals_journey.html#tutorial-08-real-world-optics",
-    "tutorials/resilience/resilience_journey.html#tutorial-1-circuit-breaker-10-minutes": "tutorials/resilience/resilience_journey.html#tutorial-1-circuit-breaker",
-    "tutorials/resilience/resilience_journey.html#tutorial-2-saga-10-minutes": "tutorials/resilience/resilience_journey.html#tutorial-2-saga",
+    "tutorials/resilience/resilience_journey.html#tutorial-1-circuit-breaker-10-minutes": "tutorials/resilience/resilience_journey.html#tutorial-2-circuit-breaker",
+    "tutorials/resilience/resilience_journey.html#tutorial-1-circuit-breaker": "tutorials/resilience/resilience_journey.html#tutorial-2-circuit-breaker",
+    "tutorials/resilience/resilience_journey.html#tutorial-2-saga-10-minutes": "tutorials/resilience/resilience_journey.html#tutorial-4-saga",
+    "tutorials/resilience/resilience_journey.html#tutorial-2-saga": "tutorials/resilience/resilience_journey.html#tutorial-4-saga",
     "tutorials/resilience/resilience_journey.html#tutorial-3-retry-bulkhead--combined-resilience-10-minutes": "tutorials/resilience/resilience_journey.html#tutorial-3-retry-bulkhead--combined-resilience",
-    "tutorials/resilience/resilience_journey.html#tutorial-4-path-api-resilience-10-minutes": "tutorials/resilience/resilience_journey.html#tutorial-4-path-api-resilience",
+    "tutorials/resilience/resilience_journey.html#tutorial-4-path-api-resilience-10-minutes": "tutorials/resilience/resilience_journey.html#tutorial-1-path-api-resilience",
+    "tutorials/resilience/resilience_journey.html#tutorial-4-path-api-resilience": "tutorials/resilience/resilience_journey.html#tutorial-1-path-api-resilience",
     "tutorials/transformers/transformers_journey.html#tutorial-01-when-path-isnt-enough-30-min-6-exercises": "tutorials/transformers/transformers_journey.html#tutorial-01-when-path-isnt-enough",
     "tutorials/transformers/transformers_journey.html#tutorial-02-async-with-absence-25-min-5-exercises": "tutorials/transformers/transformers_journey.html#tutorial-02-async-with-absence",
     "tutorials/transformers/transformers_journey.html#tutorial-03-stacking-transformers-15-min-4-exercises": "tutorials/transformers/transformers_journey.html#tutorial-03-stacking-transformers",

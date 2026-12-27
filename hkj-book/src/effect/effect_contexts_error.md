@@ -1,10 +1,11 @@
 # ErrorContext: Typed Errors in Effectful Code
 
-> *"You wont never get the whole thing its too big in the nite of your head ther aint room."*
+<!-- source: Russell Hoban, Riddley Walker (1980); wording checked in the novel -->
+> *"But you never wil get to see the woal of any thing youre all ways in the middl of it living it or moving thru it."*
 >
 > — Russell Hoban, *Riddley Walker*
 
-API calls fail. Database queries timeout. Files go missing. The "whole thing" of what can go wrong in effectful code is indeed too big to hold in your head at once. But you can give those failures *names*: typed errors that the compiler understands and your code can reason about. `ErrorContext` captures both the deferred nature of IO and the typed-error semantics of `Either` in a single, composable abstraction.
+API calls fail. Database queries time out. Files go missing. Code in the middle of a call never sees the whole of what can go wrong. It can still name the failures it knows, as typed errors that the compiler checks and the caller can act on. An `ErrorContext` holds work that waits to be run and can fail with such an error.
 
 ~~~admonish info title="What You'll Learn"
 - Creating ErrorContexts that catch exceptions and map them to typed errors
@@ -498,7 +499,7 @@ EitherT<IOKind.Witness, String, Integer> transformer = ctx.toEitherT();
 | `mapError(f)` | Transform error type | No |
 | `runIO()` | Extract IOPath for execution | N/A |
 
-`ErrorContext` brings order to effectful error handling. Exceptions become data. Failures propagate predictably. Recovery is explicit. The shapes in the night become visible.
+`ErrorContext` brings order to effectful error handling. Exceptions become data. Failures propagate predictably. Recovery is explicit.
 
 ~~~admonish tip title="See Also"
 - [EitherT Transformer](../transformers/eithert_transformer.md) - The underlying transformer

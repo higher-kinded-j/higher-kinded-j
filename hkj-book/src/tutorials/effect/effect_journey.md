@@ -12,49 +12,40 @@ The Path types in [One Line, Six Layers](../../hkts/one_line_six_layers.md), suc
 ~~~
 
 ~~~admonish note title="One-page Cheatsheet"
-A single-page reference covering every Path factory, the four core operations, ForPath shape, the three Effect Contexts, the `@GeneratePathBridge` pattern, and the boundary rule is at [Effect API Cheatsheet](effect_cheatsheet.md). Useful when revising or applying these patterns in our own code.
+A single-page reference covering the Path factories, the core operations, the shape of ForPath, the `@GeneratePathBridge` pattern, and the boundary rule is at [Effect API Cheatsheet](effect_cheatsheet.md).
 ~~~
 
 ## What We'll Learn
 
-The Effect API journey covers the complete Effect Path system:
+Every exercise works on the [Effect Path chapter](../../effect/ch_intro.md)'s order service. Part 1 goes with the chapter's [Quickstart](../../effect/quickstart.md), [The Railway](../../effect/effect_path_overview.md) and [EitherPath](../../effect/path_either.md). Part 2 goes with the pages from [ValidationPath](../../effect/path_validation.md) to [VResultPath](../../effect/path_vresult.md), then with [Effects and Optics](../../effect/focus_integration.md).
 
 ### Part 1: Fundamentals {#part-1-fundamentals}
 - **Creating Paths**: `Path.just()`, `Path.nothing()`, `Path.maybe()`, `Path.right()`, `Path.left()`, `Path.either()`, `Path.tryOf()`, `Path.io()`
-- **Transforming Values**: `map` to transform success values; errors pass through unchanged
-- **Chaining Operations**: `via` (a.k.a. `flatMap`) for dependent computations; short-circuit on failure
+- **Transforming Values**: `map`; errors pass through unchanged
+- **Chaining Operations**: `via` (a.k.a. `flatMap`) for steps that can fail; an order we refuse is never charged
 - **Error Recovery**: `recover`, `recoverWith`, `orElse`, `mapError`
-- **Combining Paths**: `zipWith` to combine independent computations
-- **A real-world workflow**: putting it all together
+- **Combining Paths**: `zipWith`
+- **A whole service method**: find an order, check it, mark it as paid and save it
 - **Diagnostic**: `via` vs `map` when the function returns a Path
 
 ### Part 2: Advanced {#part-2-advanced}
-- **ForPath Comprehensions**: readable multi-step workflows with for-comprehension syntax (and tuple-binding semantics)
-- **Effect Contexts**: `ErrorContext` (typed error + IO), `ConfigContext` (Reader/DI), `MutableContext` (workflow-local state)
+- **Every Fault at Once**: `ValidationPath`, with the name of its field on each fault
+- **ForPath Comprehensions**: several values in hand at once
+- **Calls That Block**: `VTaskPath` for two services asked at the same time, and `VResultPath` for a payment with a time limit
 - **Service Integration**: the `@GeneratePathBridge` pattern, by hand
-- **Focus-Effect Integration**: `focus(...)` to navigate inside an Effect Path
+- **Focus-Effect Integration**: `focus(...)` to go into a record inside an Effect Path
 - **Diagnostic**: build the workflow first, run once at the boundary
+
+`ErrorContext`, `ConfigContext` and `MutableContext` have a tutorial of their own, [Tutorial 05 of the Monad Transformers journey](../transformers/transformers_journey.md#tutorial-05-effect-contexts).
 
 ## Why Effect API First?
 
-The Effect Path API is designed to be the primary interface for most users:
-
-1. **Ergonomic**: fluent, chainable, reads naturally in Java
-2. **Type-safe**: compile-time guarantees about effect handling
-3. **Practical**: designed for real-world use cases
-4. **Composable**: paths compose with each other and with optics
+Most code written with the library is written with Paths, and none of it needs the `Kind` encoding. `EitherPath`, `ValidationPath` and `VResultPath` say in their types how they can fail, and one Path turns into another where two of them meet.
 
 ## Tutorial 01: Effect Path Basics
 **File**: `Tutorial01_EffectPathBasics.java` | **Exercises**: 9 (8 graded + 1 diagnostic)
 
-Demystify the four core Path operations on the four core Path types.
-
-**What we'll learn**:
-- How to build paths with `Path.just`, `Path.nothing`, `Path.maybe`, `Path.right`, `Path.left`, `Path.either`, `Path.tryOf`, `Path.io`
-- How to transform values with `map` and chain dependent steps with `via`
-- How to recover from errors with `recover`, `recoverWith`, `orElse`, `mapError`
-- How to combine independent paths with `zipWith`
-- How a real-world workflow combines find/validate/extract/transform with optional graceful degradation
+The core operations, on the four Path types we meet first.
 
 **Java idiom anchor**: `MaybePath` ↔ `Optional`, `EitherPath` ↔ `Result<E, A>`, `TryPath` ↔ try/catch as a value, `IOPath` ↔ `Supplier` with pipeline operations.
 
@@ -62,12 +53,16 @@ Demystify the four core Path operations on the four core Path types.
 
 <!-- verify -->
 ```java
-// Exercise 5: Chaining with via
-EitherPath<String, Double> result = Path.<String, String>right("25")
-    .via(parseNumber)
-    .via(validatePositive)
-    .via(divideHundredBy);
-assertThat(result.run().getRight()).isEqualTo(4.0);
+// Exercise 5: find, requireNotShipped and charge are given. Chain them.
+Function<UUID, EitherPath<OrderError, PaymentReceipt>> pay = answerRequired();
+
+assertThatEither(pay.apply(PLACED).run())
+    .hasRightSatisfying(receipt -> assertThat(receipt.orderId()).isEqualTo(PLACED));
+assertThat(gateway.charges()).isEqualTo(1);
+
+// An order that has shipped stops at the rule, and the gateway is not asked again.
+assertThatEither(pay.apply(SHIPPED).run()).hasLeft(OrderError.alreadyShipped(SHIPPED));
+assertThat(gateway.charges()).isEqualTo(1);
 ```
 
 ---
@@ -75,33 +70,18 @@ assertThat(result.run().getRight()).isEqualTo(4.0);
 ## Tutorial 02: Effect Path Advanced
 **File**: `Tutorial02_EffectPathAdvanced.java` | **Exercises**: 8 (7 graded + 1 diagnostic)
 
-ForPath comprehensions, Effect Contexts, service integration, and the Focus-Effect bridge.
+A request with several faults, a workflow that needs several values, calls that block, and optics inside a Path.
 
-**What we'll learn**:
-- How `ForPath` flattens multi-step workflows so each step reads as a named local
-- How `ErrorContext`, `ConfigContext`, `MutableContext` give us typed errors + IO, dependency injection, and workflow-local state respectively
-- What `@GeneratePathBridge` generates for us, by writing the equivalent wrapper by hand
-- How `focus(...)` integrates Effect Paths with the Focus DSL
-- The boundary rule: build the workflow as a value first, run once at the edge
-
-**Java idiom anchor**: `ErrorContext` ↔ `CompletableFuture<Either<Error, A>>`, `ConfigContext` ↔ Spring DI as a value, `MutableContext` ↔ `ThreadLocal` accumulator made local and explicit.
+**Java idiom anchor**: `ValidationPath` ↔ Bean Validation's list of violations as a value, `VTaskPath` ↔ a `Callable` that waits to be run, and can run beside another, `VResultPath` ↔ `CompletableFuture<Either<Error, A>>`.
 
 [Hands On Practice](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/effect/Tutorial02_EffectPathAdvanced.java)
 
 <!-- verify -->
 ```java
-// Exercise 1: ForPath comprehensions
-MaybePath<Integer> result = ForPath.from(Path.just(10))
-    .from(n -> Path.just(n * 2))
-    .yield((a, b) -> a + b);
-assertThat(result.getOrElse(0)).isEqualTo(30);
+// Exercise 5: `slow` never answers. Give it a time limit, and a typed error.
+VResultPath<OrderError, PaymentReceipt> guarded = answerRequired();
 
-// Exercise 4: ConfigContext for dependency injection
-ConfigContext<?, AppConfig, String> workflow = ConfigContext.<AppConfig>ask()
-    .via(cfg -> ConfigContext.pure(cfg.apiUrl() + "/users"))
-    .via(endpoint ->
-        ConfigContext.<AppConfig, String>io(cfg -> endpoint + "?timeout=" + cfg.timeout()));
-String url = workflow.runWithSync(config);
+assertThatEither(guarded.unsafeRun()).hasLeft(CheckoutError.paymentUnavailable(PLACED));
 ```
 
 ---
@@ -119,7 +99,9 @@ String url = workflow.runWithSync(config);
 | `Path.either(either)` | `EitherPath<E, A>` | From an existing Either |
 | `Path.tryOf(supplier)` | `TryPath<A>` | From throwing code |
 | `Path.io(supplier)` | `IOPath<A>` | Deferred effect |
-| `Path.vtask(callable)` | `VTaskPath<A>` | Virtual-thread effect |
+| `Path.vtask(callable)` | `VTaskPath<A>` | A call that blocks, made when the path is run |
+| `Path.vresultDefer(supplier)` | `VResultPath<E, A>` | The same, with a typed error |
+| `Path.fields()` | `ValidationPath<NonEmptyList<FieldError>, A>`, from `apply` | Checks that report every fault |
 | `Path.optional(opt)` | `OptionalPath<A>` | From Optional |
 
 ## Key Operations
@@ -129,11 +111,16 @@ String url = workflow.runWithSync(config);
 | `map(f)` | Transform success value (Functor) |
 | `via(f)` / `flatMap(f)` | Chain a dependent step (Monad) |
 | `zipWith(other, f)` | Combine two independent paths (Applicative) |
+| `parZipWith(other, f)` | Combine two calls that block, at the same time (`VTaskPath`, `IOPath`, `CompletableFuturePath`) |
 | `recover(f)` | Replace error with value |
 | `recoverWith(f)` | Replace error with another path |
 | `orElse(supplier)` | Alternative on failure |
 | `mapError(f)` | Transform error type |
+| `handleError(f)`, `handleErrorWith(f)` | Recovery on an `IOPath` or a `VTaskPath`, which have no `recover`, `recoverWith` or `orElse` |
+| `withTimeout(limit, onTimeout)` | Give a `VResultPath` a time limit, and an error for passing it |
 | `focus(focusPath)` | Navigate via an optic |
+
+An `OptionalPath` has none of the recovery operations. Call `toMaybePath()` on it first.
 
 For the full table see the [Cheatsheet](effect_cheatsheet.md).
 
@@ -167,21 +154,21 @@ For the full table see the [Cheatsheet](effect_cheatsheet.md).
 **Solution**: when the lambda body returns a Path, the call is `via`. The diagnostic exercise in Tutorial 01 makes this concrete.
 
 ### 2. Calling `unsafeRun()` mid-workflow
-**Problem**: forcing the IO to execute too early, losing the boundary discipline.
+**Problem**: the work is done while the workflow is still being built, whether or not anything runs the rest.
 
-**Solution**: build the entire workflow as a value, then call `runIO().unsafeRun()` once at the program edge. The diagnostic exercise in Tutorial 02 covers the right shape.
+**Solution**: build the entire workflow as a value, then call `unsafeRun()` once at the program edge. The diagnostic exercise in Tutorial 02 counts the lookups to show the difference.
 
 ### 3. Reaching into intermediate `from(...)` values without the tuple
-**Problem**: assuming the lambda after `.from(...)` receives the latest value.
+**Problem**: assuming a later lambda receives the latest value.
 
-**Solution**: it receives a tuple of every previously bound value. Reach in with `t._1()`, `t._2()`, ...; the `.yield(...)` site is the only place every binding is in scope by name.
+**Solution**: while one value is bound, a lambda is given that value. Once two or more are bound, it is given a tuple of them all, read with `_1()`, `_2()` and so on. `.yield(...)` takes them one by one, by name.
 
 ## Further Resources
 
 - [The Railway](../../effect/effect_path_overview.md) - chapter-level reference
 - [Path Types](../../effect/path_types.md) - every Path type in one page
 - [ForPath Comprehension](../../effect/forpath_comprehension.md) - full ForPath documentation
-- [Effect Contexts](../../effect/effect_contexts.md) - Context API documentation
+- [Capstone: Placing an Order](../../effect/capstone.md) - one order checked, priced, paid for and saved in one method, answered over HTTP
 - [Concurrency: VTask Journey](../concurrency/vtask_journey.md) - VTaskPath for virtual-thread async
 - [Optics: Focus DSL Journey](../optics/focus_dsl_journey.md) - Focus-Effect bridge in depth
 

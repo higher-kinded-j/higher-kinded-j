@@ -11,6 +11,8 @@ import static org.higherkindedj.hkt.util.validation.Operation.PREPEND;
 import static org.higherkindedj.hkt.util.validation.Operation.REPEAT;
 import static org.higherkindedj.hkt.util.validation.Operation.SUCCEED;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -687,25 +689,23 @@ public interface VStream<A> extends VStreamKind<A> {
    */
   default VStream<A> takeWhile(Predicate<? super A> predicate) {
     Objects.requireNonNull(predicate, "predicate must not be null");
-    return new DerivedStream<A, A>(this) {
+    return new SteppedStream.Derived<A, A>(this) {
       @Override
-      public VTask<Step<A>> pull() {
-        return pullFlatMap(
-            step ->
-                switch (step) {
-                  case Step.Emit<A> e ->
-                      Closing.testOrClose(predicate, e.value(), e.tail())
-                          ? VTask.<Step<A>>succeed(
-                              new Step.Emit<>(e.value(), e.tail().takeWhile(predicate)))
-                          // The stream stops here, so close what is left unread
-                          : e.tail().close().<Step<A>>map(_ -> new Step.Done<>());
-                  case Step.Skip<A> s ->
-                      VTask.<Step<A>>succeed(new Step.Skip<>(s.tail().takeWhile(predicate)));
-                  case Step.Fail<A> failed ->
-                      VTask.<Step<A>>succeed(
-                          new Step.Fail<>(failed.error(), failed.tail().takeWhile(predicate)));
-                  case Step.Done<A> _ -> VTask.<Step<A>>succeed(new Step.Done<>());
-                });
+      Step<A> step() throws Throwable {
+        return switch (Executing.pulled(upstream)) {
+          case Step.Emit<A> e -> {
+            if (Closing.testOrClose(predicate, e.value(), e.tail())) {
+              yield new Step.Emit<>(e.value(), e.tail().takeWhile(predicate));
+            }
+            // The stream stops here, so close what is left unread
+            e.tail().close().execute();
+            yield new Step.Done<>();
+          }
+          case Step.Skip<A> s -> new Step.Skip<>(s.tail().takeWhile(predicate));
+          case Step.Fail<A> failed ->
+              new Step.Fail<>(failed.error(), failed.tail().takeWhile(predicate));
+          case Step.Done<A> _ -> new Step.Done<>();
+        };
       }
     };
   }
@@ -719,21 +719,19 @@ public interface VStream<A> extends VStreamKind<A> {
    */
   default VStream<A> dropWhile(Predicate<? super A> predicate) {
     Objects.requireNonNull(predicate, "predicate must not be null");
-    return new DerivedStream<A, A>(this) {
+    return new SteppedStream.Derived<A, A>(this) {
       @Override
-      public VTask<Step<A>> pull() {
-        return pullMap(
-            step ->
-                switch (step) {
-                  case Step.Emit<A> e ->
-                      Closing.testOrClose(predicate, e.value(), e.tail())
-                          ? new Step.Skip<>(e.tail().dropWhile(predicate))
-                          : new Step.Emit<>(e.value(), e.tail());
-                  case Step.Skip<A> s -> new Step.Skip<>(s.tail().dropWhile(predicate));
-                  // A failed element holds its place, and is dropped with the prefix
-                  case Step.Fail<A> failed -> new Step.Skip<>(failed.tail().dropWhile(predicate));
-                  case Step.Done<A> _ -> new Step.Done<>();
-                });
+      Step<A> step() throws Throwable {
+        return switch (Executing.pulled(upstream)) {
+          case Step.Emit<A> e ->
+              Closing.testOrClose(predicate, e.value(), e.tail())
+                  ? new Step.Skip<>(e.tail().dropWhile(predicate))
+                  : new Step.Emit<>(e.value(), e.tail());
+          case Step.Skip<A> s -> new Step.Skip<>(s.tail().dropWhile(predicate));
+          // A failed element holds its place, and is dropped with the prefix
+          case Step.Fail<A> failed -> new Step.Skip<>(failed.tail().dropWhile(predicate));
+          case Step.Done<A> _ -> new Step.Done<>();
+        };
       }
     };
   }
@@ -745,23 +743,21 @@ public interface VStream<A> extends VStreamKind<A> {
    * @return A new {@code VStream} limited to {@code n} elements. Never null.
    */
   default VStream<A> take(long n) {
-    return new DerivedStream<A, A>(this) {
+    return new SteppedStream.Derived<A, A>(this) {
       @Override
-      public VTask<Step<A>> pull() {
+      Step<A> step() throws Throwable {
         if (n <= 0) {
           // Nothing more is wanted, so close what is left
-          return upstream.close().map(unit -> new Step.Done<>());
+          upstream.close().execute();
+          return new Step.Done<>();
         }
-        return pullMap(
-            step ->
-                switch (step) {
-                  case Step.Emit<A> e -> new Step.Emit<>(e.value(), e.tail().take(n - 1));
-                  case Step.Skip<A> s -> new Step.Skip<>(s.tail().take(n));
-                  // The failed element counts as one taken
-                  case Step.Fail<A> failed ->
-                      new Step.Fail<>(failed.error(), failed.tail().take(n - 1));
-                  case Step.Done<A> _ -> new Step.Done<>();
-                });
+        return switch (Executing.pulled(upstream)) {
+          case Step.Emit<A> e -> new Step.Emit<>(e.value(), e.tail().take(n - 1));
+          case Step.Skip<A> s -> new Step.Skip<>(s.tail().take(n));
+          // The failed element counts as one taken
+          case Step.Fail<A> failed -> new Step.Fail<>(failed.error(), failed.tail().take(n - 1));
+          case Step.Done<A> _ -> new Step.Done<>();
+        };
       }
     };
   }
@@ -776,18 +772,16 @@ public interface VStream<A> extends VStreamKind<A> {
     if (n <= 0) {
       return this;
     }
-    return new DerivedStream<A, A>(this) {
+    return new SteppedStream.Derived<A, A>(this) {
       @Override
-      public VTask<Step<A>> pull() {
-        return pullMap(
-            step ->
-                switch (step) {
-                  case Step.Emit<A> e -> new Step.Skip<>(e.tail().drop(n - 1));
-                  case Step.Skip<A> s -> new Step.Skip<>(s.tail().drop(n));
-                  // A failed element holds its place, and is dropped as one of the n
-                  case Step.Fail<A> failed -> new Step.Skip<>(failed.tail().drop(n - 1));
-                  case Step.Done<A> _ -> new Step.Done<>();
-                });
+      Step<A> step() throws Throwable {
+        return switch (Executing.pulled(upstream)) {
+          case Step.Emit<A> e -> new Step.Skip<>(e.tail().drop(n - 1));
+          case Step.Skip<A> s -> new Step.Skip<>(s.tail().drop(n));
+          // A failed element holds its place, and is dropped as one of the n
+          case Step.Fail<A> failed -> new Step.Skip<>(failed.tail().drop(n - 1));
+          case Step.Done<A> _ -> new Step.Done<>();
+        };
       }
     };
   }
@@ -865,7 +859,7 @@ public interface VStream<A> extends VStreamKind<A> {
           VStream<A> current = self;
 
           try {
-            Step<A> step = Executing.executed(current.pull());
+            Step<A> step = Executing.pulled(current);
             while (true) {
               switch (step) {
                 case Step.Emit<A> e -> {
@@ -912,7 +906,8 @@ public interface VStream<A> extends VStreamKind<A> {
    * elements. An empty stream gives no chunks.
    *
    * <p>If an element fails, or reading fails, part-way through a chunk, the chunk so far is handed
-   * on first, as {@link #chunk(int)} describes.
+   * on first, as {@link #chunk(int)} describes. If {@code sameChunk} throws, the stream fails
+   * there, and the chunk so far is not given.
    *
    * @param sameChunk A predicate testing whether two adjacent elements belong in the same chunk.
    *     Must not be null.
@@ -927,7 +922,7 @@ public interface VStream<A> extends VStreamKind<A> {
           // Pull the first element
           VStream<A> current = self;
           try {
-            Step<A> step = Executing.executed(current.pull());
+            Step<A> step = Executing.pulled(current);
             while (true) {
               switch (step) {
                 case Step.Emit<A> e -> {
@@ -983,6 +978,103 @@ public interface VStream<A> extends VStreamKind<A> {
         .flatMap(
             chunk ->
                 VStream.fromList(Objects.requireNonNull(f.apply(chunk), "f must not return null")));
+  }
+
+  // =====================================================================
+  // Windows over time
+  // =====================================================================
+
+  /**
+   * Groups elements into windows by when each happened, rather than by how many there are, as
+   * {@link #chunk(int)} does. These are tumbling windows over event time: {@code size} long and
+   * side by side, so each element belongs to one, the one its own time falls in, whenever it
+   * arrives.
+   *
+   * <pre>{@code
+   * VStream<Windowed<Reading>> windows =
+   *     readings.windowByTime(
+   *         Duration.ofSeconds(5),
+   *         Reading::takenAt,
+   *         Watermark.boundedLateness(Duration.ofMillis(500)));
+   * }</pre>
+   *
+   * <p><b>Windows:</b> A window holds the times from its start up to but not including its end.
+   * Windows are counted from 1970-01-01T00:00Z, so five-second windows start on multiples of five
+   * seconds, and one-day windows at midnight UTC. A window that no element falls in is not given.
+   *
+   * <p><b>When a window is given:</b> A window closes, and is given as a {@link Windowed.Window},
+   * when the {@link Watermark} reaches its end. Windows are given in time order, each with its
+   * elements in the order they arrived. When the stream ends, the windows still open are given.
+   * Only an element, or the end, closes a window: while a source is quiet its last windows stay
+   * open, since no clock closes them.
+   *
+   * <p><b>Late elements:</b> An element whose window has already closed is given as a {@link
+   * Windowed.Late}, in its place in the stream, so it is not lost and no window is given twice. An
+   * element behind the watermark is not late while its window is open. One element with a time far
+   * ahead of the others moves the watermark there, which closes every window that ends by then. The
+   * elements after it are late until their times reach a window that is not closed. Leave such an
+   * element out first, with a {@link #filter} that refuses a time well past the present.
+   *
+   * <p><b>Order:</b> The lateness has to cover how far out of order the elements arrive here. It is
+   * measured in the elements' own times, not in how long they take to arrive: a source replayed
+   * from a log can give an hour of elements in a second. How far that is depends on what comes
+   * before this:
+   *
+   * <ul>
+   *   <li>{@link #map}, {@link #mapTask} and {@link VStreamPar#parEvalMap} keep the order, so it is
+   *       how far out of order the source is.
+   *   <li>{@link VStreamPar#parEvalMapUnordered} adds to that how far the times of other elements
+   *       run on while a slow task holds one back.
+   *   <li>{@link #flatMap} reads each element's stream to its end before the next. So it is how far
+   *       out of order any one of those streams is, or how far one reaches past the earliest time
+   *       in any later one, whichever is more.
+   *   <li>{@link VStreamPar#merge} adds how far one source can run ahead of another to how far out
+   *       of order each one is.
+   * </ul>
+   *
+   * <p>After this, {@code flatMap} and {@code parEvalMap} keep the windows in time order, and
+   * {@code parEvalMapUnordered} does not. {@code parEvalMap} waits for a batch of windows before it
+   * gives the first, so {@link #mapTask} suits a live source, where each window is wanted as it
+   * closes.
+   *
+   * <p><b>Memory:</b> The windows still open are held in memory with every element in them, so what
+   * is held grows with the lateness as well as with the size: with 100 elements to each second of
+   * their own time and windows of five seconds, about 550 elements with a lateness of 500
+   * milliseconds, and 6,500 with a minute. Only a later time closes a window, so while the times do
+   * not move on, what is held grows without a limit. A stream whose times span less than the
+   * lateness is held whole, until its end. Windows that close together are given one after another,
+   * and are all held until the last is. Closing one takes time in proportion to the windows left
+   * open, so a lateness thousands of times the size is slow.
+   *
+   * <p><b>Failures:</b> A failed element, such as one whose {@link #mapTask} task failed, is passed
+   * on in its place, and the open windows are kept for the elements after it. A {@link #recover}
+   * goes on with them. Put it after the step that turns each {@code Windowed} into a result, since
+   * directly after this it would have to give a {@code Windowed}. With no recovery the run fails
+   * there, and the open windows are not given. A {@link #recoverWith} belongs before this: it
+   * replaces the rest of the stream, so after this it loses the open windows, and nothing fails to
+   * say so.
+   *
+   * <p>If reading fails, {@code timeOf} throws or returns null, or an {@link Instant} cannot hold
+   * the window's start or end, the windows still open are given first, then the failure, which ends
+   * the stream. An interrupt stops the stream without giving them.
+   *
+   * @param size How long each window is. Must be positive.
+   * @param timeOf Gives the time an element happened. It is called again if a tail is pulled again,
+   *     so it must give the same time for the same element. Must not be null or return null.
+   * @param watermark How far out of order elements may arrive. Must not be null.
+   * @return A new {@code VStream} of windows and late elements. Never null.
+   * @throws NullPointerException if {@code size}, {@code timeOf} or {@code watermark} is null.
+   * @throws IllegalArgumentException if {@code size} is not positive.
+   */
+  default VStream<Windowed<A>> windowByTime(
+      Duration size, Function<? super A, Instant> timeOf, Watermark watermark) {
+    Objects.requireNonNull(size, "size must not be null");
+    Objects.requireNonNull(timeOf, "timeOf must not be null");
+    Objects.requireNonNull(watermark, "watermark must not be null");
+    if (!size.isPositive()) {
+      throw new IllegalArgumentException("window size must be positive, got: " + size);
+    }
+    return new WindowedStream<>(this, timeOf, OpenWindows.none(size, watermark));
   }
 
   // =====================================================================
@@ -1084,21 +1176,18 @@ public interface VStream<A> extends VStreamKind<A> {
    */
   default VStream<A> peek(Consumer<? super A> action) {
     Objects.requireNonNull(action, "action must not be null");
-    return new DerivedStream<A, A>(this) {
+    return new SteppedStream.Derived<A, A>(this) {
       @Override
-      public VTask<Step<A>> pull() {
-        return pullMap(
-            step ->
-                switch (step) {
-                  case Step.Emit<A> e -> {
-                    Closing.acceptOrClose(action, e.value(), e.tail());
-                    yield new Step.Emit<>(e.value(), e.tail().peek(action));
-                  }
-                  case Step.Skip<A> s -> new Step.Skip<>(s.tail().peek(action));
-                  case Step.Fail<A> failed ->
-                      new Step.Fail<>(failed.error(), failed.tail().peek(action));
-                  case Step.Done<A> _ -> new Step.Done<>();
-                });
+      Step<A> step() throws Throwable {
+        return switch (Executing.pulled(upstream)) {
+          case Step.Emit<A> e -> {
+            Closing.acceptOrClose(action, e.value(), e.tail());
+            yield new Step.Emit<>(e.value(), e.tail().peek(action));
+          }
+          case Step.Skip<A> s -> new Step.Skip<>(s.tail().peek(action));
+          case Step.Fail<A> failed -> new Step.Fail<>(failed.error(), failed.tail().peek(action));
+          case Step.Done<A> _ -> new Step.Done<>();
+        };
       }
     };
   }
@@ -1112,21 +1201,19 @@ public interface VStream<A> extends VStreamKind<A> {
    */
   default VStream<A> onComplete(Runnable action) {
     Objects.requireNonNull(action, "action must not be null");
-    return new DerivedStream<A, A>(this) {
+    return new SteppedStream.Derived<A, A>(this) {
       @Override
-      public VTask<Step<A>> pull() {
-        return pullMap(
-            step ->
-                switch (step) {
-                  case Step.Emit<A> e -> new Step.Emit<>(e.value(), e.tail().onComplete(action));
-                  case Step.Skip<A> s -> new Step.Skip<>(s.tail().onComplete(action));
-                  case Step.Fail<A> failed ->
-                      new Step.Fail<>(failed.error(), failed.tail().onComplete(action));
-                  case Step.Done<A> _ -> {
-                    action.run();
-                    yield new Step.Done<>();
-                  }
-                });
+      Step<A> step() throws Throwable {
+        return switch (Executing.pulled(upstream)) {
+          case Step.Emit<A> e -> new Step.Emit<>(e.value(), e.tail().onComplete(action));
+          case Step.Skip<A> s -> new Step.Skip<>(s.tail().onComplete(action));
+          case Step.Fail<A> failed ->
+              new Step.Fail<>(failed.error(), failed.tail().onComplete(action));
+          case Step.Done<A> _ -> {
+            action.run();
+            yield new Step.Done<>();
+          }
+        };
       }
     };
   }
@@ -1271,7 +1358,7 @@ public interface VStream<A> extends VStreamKind<A> {
       Optional<A> last = Optional.empty();
       VStream<A> current = this;
       try {
-        Step<A> step = Executing.executed(current.pull());
+        Step<A> step = Executing.pulled(current);
         while (true) {
           switch (step) {
             case Step.Emit<A> e -> {
@@ -1365,7 +1452,7 @@ public interface VStream<A> extends VStreamKind<A> {
       Executing.stopIfInterrupted();
       VStream<A> current = this;
       try {
-        Step<A> step = Executing.executed(current.pull());
+        Step<A> step = Executing.pulled(current);
         while (true) {
           switch (step) {
             case Step.Emit<A> e -> {
@@ -1434,10 +1521,10 @@ public interface VStream<A> extends VStreamKind<A> {
    * it with the other stream's element, and {@code throttle} and {@code metered} pace it. {@code
    * filter} and {@code takeWhile}, which have no value to test, pass it on. An operator that reads
    * ahead, such as {@code chunk} or {@code VStreamPar.parEvalMap}, hands on what it read before the
-   * failed element first, then reads afresh after it. {@code VStreamPar.merge} of several streams
-   * stops every source at a failure, so a {@code recover} after it ends the stream. A finaliser
-   * between them runs when the stream after the failed element ends or is closed, not at the
-   * failure.
+   * failed element first, then reads afresh after it. {@code windowByTime} keeps its open windows
+   * instead, and gives each when it is complete. {@code VStreamPar.merge} of several streams stops
+   * every source at a failure, so a {@code recover} after it ends the stream. A finaliser between
+   * them runs when the stream after the failed element ends or is closed, not at the failure.
    *
    * @param recoveryFunction A function that produces a recovery value from the error. Must not be
    *     null. It must not return null.
@@ -1446,40 +1533,37 @@ public interface VStream<A> extends VStreamKind<A> {
    */
   default VStream<A> recover(Function<? super Throwable, ? extends A> recoveryFunction) {
     Objects.requireNonNull(recoveryFunction, "recoveryFunction must not be null");
-    return new DerivedStream<A, A>(this) {
+    return new SteppedStream.Derived<A, A>(this) {
       @Override
-      public VTask<Step<A>> pull() {
-        VTask<Step<A>> pulled = upstream.pull();
-        return () -> {
-          Step<A> step;
-          try {
-            step = pulled.execute();
-          } catch (Throwable error) {
-            if (Executing.isInterrupt(error)) {
-              // A stop, not a failure, so it goes on unchanged, for the holder to close
-              throw error;
-            }
-            // The stream itself failed, so it ends here: close what this was reading
-            Closing.closeAfterFailure(upstream, error);
-            return new Step.Emit<>(
-                Objects.requireNonNull(
-                    recoveryFunction.apply(error), "recoveryFunction must not return null"),
-                VStream.empty());
+      Step<A> step() throws Throwable {
+        Step<A> step;
+        try {
+          step = Executing.pulled(upstream);
+        } catch (Throwable error) {
+          if (Executing.isInterrupt(error)) {
+            // A stop, not a failure, so it goes on unchanged, for the holder to close
+            throw error;
           }
-          return switch (step) {
-            case Step.Emit<A> e -> new Step.Emit<>(e.value(), e.tail().recover(recoveryFunction));
-            case Step.Skip<A> s -> new Step.Skip<>(s.tail().recover(recoveryFunction));
-            // An element failed: its recovery value takes its place, and the stream goes on
-            case Step.Fail<A> failed ->
-                new Step.Emit<>(
-                    Closing.applyNonNullOrClose(
-                        recoveryFunction,
-                        failed.error(),
-                        failed.tail(),
-                        "recoveryFunction must not return null"),
-                    failed.tail().recover(recoveryFunction));
-            case Step.Done<A> d -> d;
-          };
+          // The stream itself failed, so it ends here: close what this was reading
+          Closing.closeAfterFailure(upstream, error);
+          return new Step.Emit<>(
+              Objects.requireNonNull(
+                  recoveryFunction.apply(error), "recoveryFunction must not return null"),
+              VStream.empty());
+        }
+        return switch (step) {
+          case Step.Emit<A> e -> new Step.Emit<>(e.value(), e.tail().recover(recoveryFunction));
+          case Step.Skip<A> s -> new Step.Skip<>(s.tail().recover(recoveryFunction));
+          // An element failed: its recovery value takes its place, and the stream goes on
+          case Step.Fail<A> failed ->
+              new Step.Emit<>(
+                  Closing.applyNonNullOrClose(
+                      recoveryFunction,
+                      failed.error(),
+                      failed.tail(),
+                      "recoveryFunction must not return null"),
+                  failed.tail().recover(recoveryFunction));
+          case Step.Done<A> d -> d;
         };
       }
     };
@@ -1499,42 +1583,37 @@ public interface VStream<A> extends VStreamKind<A> {
   default VStream<A> recoverWith(
       Function<? super Throwable, ? extends VStream<A>> recoveryFunction) {
     Objects.requireNonNull(recoveryFunction, "recoveryFunction must not be null");
-    return new DerivedStream<A, A>(this) {
+    return new SteppedStream.Derived<A, A>(this) {
       @Override
-      public VTask<Step<A>> pull() {
-        VTask<Step<A>> pulled = upstream.pull();
-        return () -> {
-          Step<A> step;
-          try {
-            step = pulled.execute();
-          } catch (Throwable error) {
-            if (Executing.isInterrupt(error)) {
-              // A stop, not a failure, so it goes on unchanged, for the holder to close
-              throw error;
-            }
-            // The recovery replaces the rest of the stream, so close what this was reading
-            Closing.closeAfterFailure(upstream, error);
-            return recovering(error);
+      Step<A> step() throws Throwable {
+        Step<A> step;
+        try {
+          step = Executing.pulled(upstream);
+        } catch (Throwable error) {
+          if (Executing.isInterrupt(error)) {
+            // A stop, not a failure, so it goes on unchanged, for the holder to close
+            throw error;
           }
-          return switch (step) {
-            case Step.Emit<A> e ->
-                new Step.Emit<>(e.value(), e.tail().recoverWith(recoveryFunction));
-            case Step.Skip<A> s -> new Step.Skip<>(s.tail().recoverWith(recoveryFunction));
-            case Step.Fail<A> failed -> {
-              // The recovery replaces the rest of the stream after the failed element
-              Closing.closeAfterFailure(failed.tail(), failed.error());
-              yield recovering(failed.error());
-            }
-            case Step.Done<A> d -> d;
-          };
+          // The recovery replaces the rest of the stream, so close what this was reading
+          Closing.closeAfterFailure(upstream, error);
+          return recovering(error);
+        }
+        return switch (step) {
+          case Step.Emit<A> e -> new Step.Emit<>(e.value(), e.tail().recoverWith(recoveryFunction));
+          case Step.Skip<A> s -> new Step.Skip<>(s.tail().recoverWith(recoveryFunction));
+          case Step.Fail<A> failed -> {
+            // The recovery replaces the rest of the stream after the failed element
+            Closing.closeAfterFailure(failed.tail(), failed.error());
+            yield recovering(failed.error());
+          }
+          case Step.Done<A> d -> d;
         };
       }
 
       private Step<A> recovering(Throwable error) throws Throwable {
-        return Objects.requireNonNull(
-                recoveryFunction.apply(error), "recoveryFunction must not return null")
-            .pull()
-            .execute();
+        return Executing.pulled(
+            Objects.requireNonNull(
+                recoveryFunction.apply(error), "recoveryFunction must not return null"));
       }
     };
   }
@@ -1552,25 +1631,22 @@ public interface VStream<A> extends VStreamKind<A> {
    */
   default VStream<A> mapError(Function<? super Throwable, ? extends Throwable> f) {
     Objects.requireNonNull(f, "f must not be null");
-    return new DerivedStream<A, A>(this) {
+    return new SteppedStream.Derived<A, A>(this) {
       @Override
-      public VTask<Step<A>> pull() {
-        VTask<Step<A>> pulled = upstream.pull();
-        return () -> {
-          Step<A> step;
-          try {
-            step = pulled.execute();
-          } catch (Throwable error) {
-            // An interrupt is a stop, not a failure, so it goes on unmapped
-            throw Executing.isInterrupt(error) ? error : mapped(error);
-          }
-          return switch (step) {
-            case Step.Emit<A> e -> new Step.Emit<>(e.value(), e.tail().mapError(f));
-            case Step.Skip<A> s -> new Step.Skip<>(s.tail().mapError(f));
-            case Step.Fail<A> failed ->
-                new Step.Fail<>(mapped(failed.error()), failed.tail().mapError(f));
-            case Step.Done<A> d -> d;
-          };
+      Step<A> step() throws Throwable {
+        Step<A> step;
+        try {
+          step = Executing.pulled(upstream);
+        } catch (Throwable error) {
+          // An interrupt is a stop, not a failure, so it goes on unmapped
+          throw Executing.isInterrupt(error) ? error : mapped(error);
+        }
+        return switch (step) {
+          case Step.Emit<A> e -> new Step.Emit<>(e.value(), e.tail().mapError(f));
+          case Step.Skip<A> s -> new Step.Skip<>(s.tail().mapError(f));
+          case Step.Fail<A> failed ->
+              new Step.Fail<>(mapped(failed.error()), failed.tail().mapError(f));
+          case Step.Done<A> d -> d;
         };
       }
 
@@ -1597,25 +1673,22 @@ public interface VStream<A> extends VStreamKind<A> {
    */
   default VStream<A> onError(Consumer<? super Throwable> action) {
     Objects.requireNonNull(action, "action must not be null");
-    return new DerivedStream<A, A>(this) {
+    return new SteppedStream.Derived<A, A>(this) {
       @Override
-      public VTask<Step<A>> pull() {
-        VTask<Step<A>> pulled = upstream.pull();
-        return () -> {
-          Step<A> step;
-          try {
-            step = pulled.execute();
-          } catch (Throwable error) {
-            // An interrupt is a stop, not a failure, so the action does not see it
-            throw Executing.isInterrupt(error) ? error : observed(error);
-          }
-          return switch (step) {
-            case Step.Emit<A> e -> new Step.Emit<>(e.value(), e.tail().onError(action));
-            case Step.Skip<A> s -> new Step.Skip<>(s.tail().onError(action));
-            case Step.Fail<A> failed ->
-                new Step.Fail<>(observed(failed.error()), failed.tail().onError(action));
-            case Step.Done<A> d -> d;
-          };
+      Step<A> step() throws Throwable {
+        Step<A> step;
+        try {
+          step = Executing.pulled(upstream);
+        } catch (Throwable error) {
+          // An interrupt is a stop, not a failure, so the action does not see it
+          throw Executing.isInterrupt(error) ? error : observed(error);
+        }
+        return switch (step) {
+          case Step.Emit<A> e -> new Step.Emit<>(e.value(), e.tail().onError(action));
+          case Step.Skip<A> s -> new Step.Skip<>(s.tail().onError(action));
+          case Step.Fail<A> failed ->
+              new Step.Fail<>(observed(failed.error()), failed.tail().onError(action));
+          case Step.Done<A> d -> d;
         };
       }
 

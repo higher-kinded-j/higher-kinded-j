@@ -454,7 +454,7 @@ public class TutorialCapstone_OneLineSixLayersGrowsUp {
    *   ✓ How ForPath names the values of a chain
    *   ✓ How a switch over a sealed error recovers one error and passes the others on
    *
-   * Next: the Effect API journey for every Path type and the resilience methods, and the One
-   * Line, Six Layers page in the Foundations chapter.
+   * Next: the Effect API journey, which follows one order service through more of the Path types,
+   * and the One Line, Six Layers page in the Foundations chapter.
    */
 }

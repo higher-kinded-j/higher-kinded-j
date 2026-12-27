@@ -11,7 +11,7 @@ Side-by-side translations from imperative Java and the Effect Path API into raw 
 ~~~
 
 ~~~admonish note title="Path First, Stack Later"
-Most readers should migrate to the [Effect Path API](../effect/ch_intro.md) first. The Path types wrap these transformers in a fluent interface that hides the witness types and `Kind` widening. Reach for the raw transformer only when you need a different outer monad (`CompletableFuture`, `IO`, custom) or when you are writing polymorphic code that names an MTL capability.
+Most readers should migrate to the [Effect Path API](../effect/ch_intro.md) first. Most Path types carry one effect with no outer monad, so there are no witness types and no `Kind` widening. The [Effect Contexts](../effect/effect_contexts.md) wrap the transformers themselves. Reach for the raw transformer only when you need a different outer monad (`CompletableFuture`, custom) or when you are writing polymorphic code that names an MTL capability.
 ~~~
 
 ---
@@ -275,7 +275,7 @@ var workflow = For.from(stateTMonad, push(10))
 
 The Path types are the recommended starting point. You only drop down to a raw transformer when one of these signals applies:
 
-- **The outer monad is wrong.** Path types choose their outer monad for you. If your stack needs to live inside `CompletableFuture`, `IO`, `VTask`, or a third-party monad that Path does not wrap, the transformer gives you that choice.
+- **No Path or context holds your combination.** `VResultPath` holds typed errors on a `VTask`, and `ErrorContext` holds them on an `IO`. `CompletableFuturePath` holds a future with no typed error. For an `Either` inside a `CompletableFuture`, or inside a third-party monad, the transformer gives you that choice.
 - **You are writing a polymorphic library.** Code that names an MTL capability (`MonadReader`, `MonadState`, `MonadWriter`) works with any stack the caller provides. Path types are concrete and do not abstract over the outer monad.
 - **You need to interoperate with `Kind<F, ...>` directly.** If a downstream API or type class instance already exposes `Kind`, the transformer's `Kind` form is the natural meeting point.
 
@@ -303,8 +303,8 @@ If none of these apply, stay with the Path type.
 
 ```
                    ┌────────────────────────────────────┐
-                   │  Is the outer monad fixed and one  │
-                   │  the Path API already wraps?       │
+                   │  Does one Path, or one context,    │
+                   │  hold every effect you need?       │
                    └──────────┬─────────────────────────┘
                               │
                   ┌───────────┴───────────┐
@@ -312,8 +312,8 @@ If none of these apply, stay with the Path type.
                  Yes                      No
                   │                       │
                   ▼                       ▼
-           Use the Path type     ┌────────────────────────┐
-           directly.             │  Are you writing       │
+           Use the Path or       ┌────────────────────────┐
+           context directly.     │  Are you writing       │
                                  │  polymorphic library   │
                                  │  code?                 │
                                  └──────────┬─────────────┘

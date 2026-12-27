@@ -149,15 +149,13 @@ Each interpreter extends the generated abstract skeleton. Handle each operation 
 public class IOConsoleInterpreter extends ConsoleOpInterpreter<IOKind.Witness> {
 
     @Override
-    protected <A> Kind<IOKind.Witness, A> handleReadLine(ConsoleOp.ReadLine<A> op) {
-        return IOKindHelper.IO_OP.widen(
-            IO.delay(() -> op.k().apply(scanner.nextLine())));
+    protected <A> IO<A> handleReadLine(ConsoleOp.ReadLine<A> op) {
+        return IO.delay(() -> op.k().apply(scanner.nextLine()));
     }
 
     @Override
-    protected <A> Kind<IOKind.Witness, A> handlePrintLine(ConsoleOp.PrintLine<A> op) {
-        return IOKindHelper.IO_OP.widen(
-            IO.delay(() -> { System.out.println(op.message()); return op.k().apply(Unit.INSTANCE); }));
+    protected <A> IO<A> handlePrintLine(ConsoleOp.PrintLine<A> op) {
+        return IO.delay(() -> { System.out.println(op.message()); return op.k().apply(Unit.INSTANCE); });
     }
 }
 ```
@@ -171,13 +169,13 @@ public class TestConsoleInterpreter extends ConsoleOpInterpreter<IdKind.Witness>
 
     @Override
     protected <A> Kind<IdKind.Witness, A> handleReadLine(ConsoleOp.ReadLine<A> op) {
-        return IdKindHelper.ID.widen(Id.of(op.k().apply(inputs.poll())));
+        return Id.of(op.k().apply(inputs.poll()));
     }
 
     @Override
     protected <A> Kind<IdKind.Witness, A> handlePrintLine(ConsoleOp.PrintLine<A> op) {
         outputs.add(op.message());
-        return IdKindHelper.ID.widen(Id.of(op.k().apply(Unit.INSTANCE)));
+        return Id.of(op.k().apply(Unit.INSTANCE));
     }
 }
 ```

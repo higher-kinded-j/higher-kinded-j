@@ -1,7 +1,7 @@
 # Monad Transformers Journey
 
-**Tutorials**: 4 | **Exercises**: 29
-<!-- exercises: transformers/Tutorial01_WhenPathIsNotEnough transformers/Tutorial02_AsyncWithAbsence transformers/Tutorial03_StackingTransformers transformers/Tutorial04_PolymorphicCapabilities -->
+**Tutorials**: 5 | **Exercises**: 33
+<!-- exercises: transformers/Tutorial01_WhenPathIsNotEnough transformers/Tutorial02_AsyncWithAbsence transformers/Tutorial03_StackingTransformers transformers/Tutorial04_PolymorphicCapabilities transformers/Tutorial05_EffectContexts -->
 
 ~~~admonish info title="When to Take This Journey"
 The Effect Path API ([Tutorial 01: Effect Path Basics](../effect/effect_journey.md)) covers most workflows we will write in Java. Take this journey when we have hit one of the corners that Path types do not reach: integrating with code that returns a different outer monad, or writing library code that should work against any caller's effect stack.
@@ -39,13 +39,21 @@ The Monad Transformers Journey builds on the Effect Path API to cover the cases 
 - `MonadWriter`: append-only output accumulation
 - Writing polymorphic functions that accept capability interfaces, not concrete types
 
+**Tutorial 05: Effect Contexts**
+- `ErrorContext`: typed errors on work that waits to be run
+- `ConfigContext`: configuration passed in when the workflow is run
+- `MutableContext`: state that belongs to one workflow
+- Building the whole workflow first, and running it once
+
+Tutorial 05 needs only the Effect API journey, so we may take it first.
+
 ## Why Transformers Second?
 
 The Effect Path API is designed to be the primary interface. Reach for raw transformers only when:
 
 1. You need to integrate with code that already returns a different outer monad
 2. You are writing a library and want callers to plug in their own effect stack
-3. You need an outer monad that no Path type wraps
+3. You need a combination of effects that no Path type or Effect Context holds
 
 If none of those apply, stay on the Path API. Your code will be shorter and clearer.
 
@@ -109,6 +117,28 @@ static <F extends WitnessArity<TypeArity.Unary>> Kind<F, String> buildUrl(
 }
 ```
 
+### Tutorial 05: Effect Contexts
+
+**File**: `Tutorial05_EffectContexts.java` | **Exercises**: 4
+
+An [Effect Context](../../effect/effect_contexts.md) puts a Path's `map` and `via` on a transformer. In a chain there is no witness type to write. A variable declared with `?` still takes `map`; to call `via` on it, declare `IOKind.Witness` in place of the `?`. The tutorial takes three:
+
+| Context | Wraps | Use for |
+|---------|-------|---------|
+| `ErrorContext<?, E, A>` | `EitherT` (typed error + IO) | Work that waits to be run, and may fail with a domain error |
+| `ConfigContext<?, R, A>` | `ReaderT` | Threading configuration through a workflow without DI |
+| `MutableContext<?, S, A>` | `StateT` | Workflow-local state without `ThreadLocal` or mutable fields |
+
+All three chain with `map` and `via`, as the Path API does, and `ErrorContext` also has `recover`. They differ in how we run the workflow at the boundary:
+
+<!-- verify -->
+```java
+errorCtx.runIO().unsafeRun();         // -> Either<E, A>
+configCtx.runWithSync(config);        // -> A
+mutableCtx.runWith(initial)           // -> StateTuple<S, A>
+         .unsafeRun();
+```
+
 ## Prerequisites
 
 Before starting this journey, you should:
@@ -129,6 +159,7 @@ Before starting this journey, you should:
 ./gradlew :hkj-examples:tutorialTest --tests "*Tutorial02_AsyncWithAbsence*"
 ./gradlew :hkj-examples:tutorialTest --tests "*Tutorial03_StackingTransformers*"
 ./gradlew :hkj-examples:tutorialTest --tests "*Tutorial04_PolymorphicCapabilities*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial05_EffectContexts*"
 ```
 
 `tutorialTest` reports a failing exercise but does not fail the build, so read its report at `hkj-examples/build/reports/tests/tutorialTest/index.html` after each run: the next run replaces it. The reference solutions are under `tutorial/solutions/transformers/`.
@@ -141,6 +172,7 @@ After completing this journey, explore:
 - [Stack Archetypes](../../transformers/archetypes.md), seven named patterns
 - [Migration Cookbook](../../transformers/migration_cookbook.md), imperative and Path translations
 - [MTL Capabilities](../../transformers/mtl_capabilities.md), the conceptual reference for Tutorial 04
+- [Effect Contexts](../../effect/effect_contexts.md), the pages behind Tutorial 05
 - [EitherT](../../transformers/eithert_transformer.md), [OptionalT](../../transformers/optionalt_transformer.md), [MaybeT](../../transformers/maybet_transformer.md), [ReaderT](../../transformers/readert_transformer.md), [StateT](../../transformers/statet_transformer.md), [WriterT](../../transformers/writert_transformer.md), the per-transformer reference pages
 
 ## What's Next?

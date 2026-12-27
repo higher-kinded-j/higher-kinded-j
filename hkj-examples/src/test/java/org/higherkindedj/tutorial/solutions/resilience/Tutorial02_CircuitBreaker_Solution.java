@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /**
- * Solution for Tutorial01 CircuitBreaker — teaching-solution format.
+ * Solution for Tutorial02 CircuitBreaker — teaching-solution format.
  *
  * <p>This solution file follows the chapter's <em>teaching solution</em> conventions established by
  * the Foundations journey: read the working code first, then the commentary on <em>why</em> the
@@ -33,8 +33,8 @@ import org.junit.jupiter.api.Test;
  * href="../../../../../../../../../hkj-book/src/tutorials/solutions_guide.md">Solutions Guide</a>
  * in the book.
  */
-@DisplayName("Tutorial 01: Circuit Breaker Pattern (Solutions)")
-public class Tutorial01_CircuitBreaker_Solution {
+@DisplayName("Tutorial 02: Circuit Breaker Pattern (Solutions)")
+public class Tutorial02_CircuitBreaker_Solution {
 
   @Nested
   @DisplayName("Part 1: Creating and Configuring a Circuit Breaker")

@@ -389,8 +389,8 @@ book. The deliberate ones are pseudo-code (`hkts/draughts.md`, `glossary/type-sy
   the shape of a comprehension, a `EitherPath<Error, User>` followed by the calls that would chain
   off it, a `HELPER.narrow(monad.operationName(HELPER.widen(input), ...))` template with the
   operation left blank, and generated classes shown with `{ ... }` bodies. The blocks on both pages
-  that are real code - running a context to its answer, the service the path bridge generates from,
-  the widen/narrow round trip, the composed optic paths - are gated.
+  that are real code - the service the path bridge generates from, the widen/narrow round trip, the
+  composed optic paths - are gated.
 - **The source of a library class.** A page about one, such as `effect/context_security.md`,
   describes its members in a table or in prose, and marks snippets that *use* it. Its fixture
   imports the real class, and declares neither the class nor an exception it throws: a stand-in

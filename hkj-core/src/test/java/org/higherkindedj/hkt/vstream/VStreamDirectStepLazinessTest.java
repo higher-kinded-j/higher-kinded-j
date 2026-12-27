@@ -5,6 +5,8 @@ package org.higherkindedj.hkt.vstream;
 import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.AbstractList;
 import java.util.List;
 import java.util.Optional;
@@ -39,6 +41,27 @@ class VStreamDirectStepLazinessTest {
             (Function<VStream<Integer>, VStream<Integer>>) s -> s.mapTask(VTask::succeed)),
         arguments(
             "flatMap", (Function<VStream<Integer>, VStream<Integer>>) s -> s.flatMap(VStream::of)),
+        arguments("take", (Function<VStream<Integer>, VStream<Integer>>) s -> s.take(3)),
+        arguments(
+            "takeWhile",
+            (Function<VStream<Integer>, VStream<Integer>>) s -> s.takeWhile(n -> true)),
+        arguments(
+            "dropWhile",
+            (Function<VStream<Integer>, VStream<Integer>>) s -> s.dropWhile(n -> false)),
+        arguments("peek", (Function<VStream<Integer>, VStream<Integer>>) s -> s.peek(n -> {})),
+        arguments(
+            "onComplete",
+            (Function<VStream<Integer>, VStream<Integer>>) s -> s.onComplete(() -> {})),
+        arguments(
+            "recover", (Function<VStream<Integer>, VStream<Integer>>) s -> s.recover(e -> -1)),
+        arguments(
+            "recoverWith",
+            (Function<VStream<Integer>, VStream<Integer>>) s -> s.recoverWith(e -> VStream.of(-1))),
+        arguments(
+            "mapError", (Function<VStream<Integer>, VStream<Integer>>) s -> s.mapError(e -> e)),
+        arguments(
+            "onError", (Function<VStream<Integer>, VStream<Integer>>) s -> s.onError(e -> {})),
+        arguments("distinct", (Function<VStream<Integer>, VStream<Integer>>) s -> s.distinct()),
         arguments(
             "concat",
             (Function<VStream<Integer>, VStream<Integer>>) s -> s.concat(VStream.of(99))));
@@ -62,6 +85,34 @@ class VStreamDirectStepLazinessTest {
       assertThat(read).hasValue(1);
     }
     assertThat(step).isInstanceOf(VStream.Step.Emit.class);
+  }
+
+  @Test
+  @DisplayName("drop defers its pull and reads one element for each skip")
+  void dropReadsOneElementPerPull() throws Throwable {
+    AtomicInteger read = new AtomicInteger();
+    var pull = VStream.fromList(countedList(read)).drop(2).pull();
+    assertThat(read).hasValue(0);
+    var step = pull.execute();
+    assertThat(step).isInstanceOf(VStream.Step.Skip.class);
+    assertThat(read).hasValue(1);
+  }
+
+  @Test
+  @DisplayName("windowByTime defers its pull and reads one element for each skip")
+  void windowByTimeReadsOneElementPerPull() throws Throwable {
+    AtomicInteger read = new AtomicInteger();
+    var pull =
+        VStream.fromList(countedList(read))
+            .windowByTime(
+                Duration.ofDays(1),
+                Instant::ofEpochSecond,
+                Watermark.boundedLateness(Duration.ZERO))
+            .pull();
+    assertThat(read).hasValue(0);
+    var step = pull.execute();
+    assertThat(step).isInstanceOf(VStream.Step.Skip.class);
+    assertThat(read).hasValue(1);
   }
 
   @Test

@@ -324,7 +324,7 @@ A tutorial's size is its exercise count, and `bookVerify` checks every count the
 Use `// TODO:` comments to mark where students need to write code:
 
 ```java
-// TODO: Replace null with code that uses nameLens.get() to extract the name
+// TODO: Take the name out of the person
 String name = answerRequired();
 ```
 
@@ -359,12 +359,14 @@ Conventions:
 - **Strategy** — names the method, helper, or value involved
 - **Spoiler** — the literal expression the student would type
 
+The Strategy names the method, but never completes the expression. The Spoiler is the expression itself, never a pointer back to the Strategy. A TODO says what to build, not the code that builds it. `TutorialHintLadderTest` holds all three in a file that has hint ladders, with a ceiling per track for the ladders written before the rule. When you mend some of those, lower the track's figures.
+
 Align the three labels so the file reads as a table. When a tutorial uses tiered hints, mention the convention once at class level so readers know they can stop early.
 
 The older single-line `// Hint:` comment style is still acceptable for short utility tutorials, but tiered hints are preferred for any tutorial whose exercises have more than one plausible approach:
 
 ```java
-// TODO: Replace null with chained flatMap operations
+// TODO: Parse the input, check that it is positive, and divide 100 by it
 // Hint: input.flatMap(parse).flatMap(validatePositive).flatMap(divideHundredBy)
 Either<String, Double> result = answerRequired();
 ```
@@ -486,7 +488,7 @@ Solution files mirror the tutorial files exactly, with these differences:
 
 ```java
 // Tutorial file:
-// TODO: Replace null with code that uses EITHER.widen()
+// TODO: Turn the Either into a Kind
 Kind<EitherKind.Witness<String>, Integer> kind = answerRequired();
 
 // Solution file:

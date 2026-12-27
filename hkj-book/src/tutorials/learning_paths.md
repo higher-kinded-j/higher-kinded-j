@@ -12,7 +12,7 @@ Each journey covers one topic. The [recommended paths](#recommended-paths) put t
 | [Core: Error Handling](coretypes/error_handling_journey.md) | 26 | Intermediate |
 | [Core: Advanced Patterns](coretypes/advanced_journey.md) | 26 | Advanced |
 | [Effect API](effect/effect_journey.md) | 17 | All Levels |
-| [Monad Transformers](transformers/transformers_journey.md) | 29 | Advanced |
+| [Monad Transformers](transformers/transformers_journey.md) | 33 | Advanced |
 | [Concurrency: VTask](concurrency/vtask_journey.md) | 28 | Intermediate |
 | [Concurrency: Scope & Resource](concurrency/scope_resource_journey.md) | 20 | Intermediate |
 | [Context](context/ch_intro.md) | 59 | Advanced |
@@ -25,7 +25,7 @@ Each journey covers one topic. The [recommended paths](#recommended-paths) put t
 | [Optics: Boundary Mapping](optics/boundary_mapping_journey.md) | 24 | Intermediate |
 | [Expression: ForState](expression/forstate_journey.md) | 13 | Intermediate |
 | [Expression: ForPath Parallel](expression/forpath_parallel_journey.md) | 9 | Intermediate |
-| [Resilience Patterns](resilience/resilience_journey.md) | 24 | Intermediate |
+| [Resilience Patterns](resilience/resilience_journey.md) | 25 | Intermediate |
 | [Capstone: One Line, Six Layers Grows Up](capstone/capstone_journey.md) | 7 | Intermediate |
 
 ---
@@ -37,14 +37,14 @@ Each journey covers one topic. The [recommended paths](#recommended-paths) put t
 ~~~
 
 ### Path A: Effect-First (Recommended)
-*The modern approach: start with the user-friendly Effect API.*
+*Start with the user-friendly Effect API, and look underneath it before ForState needs it.*
 
 | Session | Journey |
 |---------|---------|
-| 1 | [Core: Foundations](coretypes/foundations_journey.md) |
-| 2 | [Effect API: Fundamentals](effect/effect_journey.md#part-1-fundamentals) |
-| 3 | [Effect API: Advanced](effect/effect_journey.md#part-2-advanced) |
-| 4 | [Optics: Lens & Prism](optics/lens_prism_journey.md) |
+| 1 | [Effect API: Fundamentals](effect/effect_journey.md#part-1-fundamentals) |
+| 2 | [Effect API: Advanced](effect/effect_journey.md#part-2-advanced) |
+| 3 | [Optics: Lens & Prism](optics/lens_prism_journey.md) |
+| 4 | [Core: Foundations](coretypes/foundations_journey.md) |
 | 5 | [Expression: ForState](expression/forstate_journey.md) |
 
 **Total**: 5 sessions
@@ -58,8 +58,8 @@ Each journey covers one topic. The [recommended paths](#recommended-paths) put t
 
 | Session | Journey |
 |---------|---------|
-| 1 | [Core: Foundations](coretypes/foundations_journey.md) |
-| 2 | [Effect API: Fundamentals](effect/effect_journey.md#part-1-fundamentals) |
+| 1 | [Effect API: Fundamentals](effect/effect_journey.md#part-1-fundamentals) |
+| 2 | [Effect API: Advanced](effect/effect_journey.md#part-2-advanced) |
 
 **Total**: 2 sessions
 
@@ -166,7 +166,7 @@ Focus: Master both the Free Monad DSL and the Focus DSL together.
 ### Effect API Complete
 Combine [Effect API: Fundamentals](effect/effect_journey.md#part-1-fundamentals) + [Effect API: Advanced](effect/effect_journey.md#part-2-advanced)
 
-Focus: Master the complete Effect Path API from basics to advanced contexts and annotations.
+Focus: Master the Effect Path API on one order service, from a first Path to a payment with a time limit.
 
 ### Concurrency Complete
 Combine [Concurrency: VTask](concurrency/vtask_journey.md) + [Concurrency: Scope & Resource](concurrency/scope_resource_journey.md)

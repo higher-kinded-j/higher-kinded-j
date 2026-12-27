@@ -126,10 +126,39 @@ public final class Bulkhead {
 
   /**
    * Takes a permit, waiting up to {@code waitTimeout} for one, or throws {@link
-   * BulkheadFullException} when the wait queue is full, the time runs out or the wait is
-   * interrupted.
+   * BulkheadFullException} when the wait queue is full, the time runs out or the caller is
+   * interrupted. A caller that gets a permit at once never joins the queue, so {@code maxWait} does
+   * not limit it. With {@code fairness} a free permit goes to the callers in the queue first.
    */
   private void acquire(Duration waitTimeout) {
+    try {
+      // tryAcquire() would go ahead of the callers a fair semaphore has queued, and would hand a
+      // permit to an interrupted caller. The timed form does neither, even with no time to wait.
+      if (semaphore.tryAcquire(0, TimeUnit.NANOSECONDS)) {
+        return;
+      }
+      joinQueue();
+      try {
+        boolean acquired =
+            semaphore.tryAcquire(TimeUnit.NANOSECONDS.convert(waitTimeout), TimeUnit.NANOSECONDS);
+        if (!acquired) {
+          throw new BulkheadFullException(config.maxConcurrent(), waitingCount.get() - 1);
+        }
+      } finally {
+        waitingCount.decrementAndGet();
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw InterruptedWaitReports.record(
+          new BulkheadFullException(config.maxConcurrent(), waitingCount.get()));
+    }
+  }
+
+  /**
+   * Counts the caller as waiting, or throws {@link BulkheadFullException} when {@code maxWait}
+   * callers already are.
+   */
+  private void joinQueue() {
     // Atomically check-and-increment to prevent TOCTOU race on waitingCount.
     // Multiple threads could otherwise pass the check simultaneously and all increment,
     // exceeding the maxWait limit.
@@ -147,19 +176,6 @@ public final class Bulkhead {
       }
     } else {
       waitingCount.incrementAndGet();
-    }
-    try {
-      boolean acquired =
-          semaphore.tryAcquire(TimeUnit.NANOSECONDS.convert(waitTimeout), TimeUnit.NANOSECONDS);
-      if (!acquired) {
-        throw new BulkheadFullException(config.maxConcurrent(), waitingCount.get() - 1);
-      }
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw InterruptedWaitReports.record(
-          new BulkheadFullException(config.maxConcurrent(), waitingCount.get() - 1));
-    } finally {
-      waitingCount.decrementAndGet();
     }
   }
 

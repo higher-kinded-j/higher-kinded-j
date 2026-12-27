@@ -28,6 +28,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.context.request.async.DeferredResult;
 import org.springframework.web.context.request.async.WebAsyncUtils;
@@ -52,7 +53,7 @@ import tools.jackson.databind.json.JsonMapper;
  *       virtual thread blocking
  *   <li>Virtual threads: Each element pull executes on a virtual thread for scalable concurrency
  *   <li>Lazy: The stream pipeline is not evaluated until the handler starts pulling
- *   <li>SSE format: Each element is emitted as a {@code data:} line followed by a blank line
+ *   <li>SSE format: Each element is written as one event, which a blank line ends
  *   <li>No Reactor/WebFlux required: Streaming in Spring MVC without reactive complexity
  * </ul>
  *
@@ -60,6 +61,8 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <ul>
  *   <li>Each emitted element → SSE {@code data:} event with JSON payload
+ *   <li>An element that is a Spring {@link ServerSentEvent} → an event with its id, name, retry
+ *       time and comment, and its data as the JSON payload
  *   <li>Stream completion → Final SSE {@code event: complete} and connection close
  *   <li>Error on the first pull → configured failure status (default 500) with a JSON error body;
  *       the response commits (and SSE headers flush) once the first step resolves, so streams that
@@ -389,13 +392,7 @@ public class VStreamPathReturnValueHandler
       }
       switch (step) {
         case VStream.Step.Emit<?> emit -> {
-          String json;
-          try {
-            json = eventWriter.writeValueAsString(emit.value());
-          } catch (Exception e) {
-            throw new RuntimeException("Failed to serialise stream element", e);
-          }
-          writer.write("data: " + json + "\n\n");
+          writer.write(eventFor(emit.value()));
           // PrintWriter swallows IOExceptions; checkError() (which also flushes) is the only
           // disconnect signal. Without it an infinite stream would keep a virtual thread
           // pulling forever.
@@ -470,6 +467,28 @@ public class VStreamPathReturnValueHandler
     if (metricsService != null) {
       metricsService.recordVStreamError(errorType);
       metricsService.recordVStreamElements(elements);
+    }
+  }
+
+  /**
+   * The event an element is written as: its JSON on a {@code data:} line. A {@link ServerSentEvent}
+   * gives its own id, name, retry time and comment, and its data is what is written as JSON.
+   */
+  private String eventFor(Object element) {
+    if (!(element instanceof ServerSentEvent<?> event)) {
+      return "data: " + json(element) + "\n\n";
+    }
+    // Its fields, and "data:" when it has data
+    String fields = event.format();
+    Object data = event.data();
+    return data == null ? fields + "\n" : fields + " " + json(data) + "\n\n";
+  }
+
+  private String json(Object value) {
+    try {
+      return eventWriter.writeValueAsString(value);
+    } catch (Exception e) {
+      throw new RuntimeException("Failed to serialise stream element", e);
     }
   }
 
