@@ -178,7 +178,8 @@ table gives it, when it is next rewritten.
 | notify | the customer is told, and a failed notice does not fail the order | Capstone: Placing an Order (`capstone.md`), which also runs all six in one method |
 
 The roles those steps call live in `org.higherkindedj.example.book.effect`, the parent of the page
-packages, so every page shares them:
+packages, so every page shares them. The Effect API journey's exercises, in `tutorial/effect`, call
+them too, so a change to a role changes the exercises and their solutions:
 
 - `JpaOrders`, with `InMemoryJpaOrders`: a repository shaped like Spring Data's, whose search gives
   an `Optional` and whose save refuses nothing. Foundations' `OrderRepository` fills the same role
@@ -241,10 +242,12 @@ does, is still drawn by hand.
 
 ## Railway Diagrams
 
-The Style Guide's [Diagrams](STYLE-GUIDE.md#diagrams) rules hold here, and its
-[Diagram Law](STYLE-GUIDE.md#the-diagram-law) says how a railway is marked up: the `<pre>` it sits
-in, its `aria-label`, and the classes that colour its tracks. A new or redrawn railway keeps two
-more rules:
+The Style Guide's [Diagrams](STYLE-GUIDE.md#diagrams) rules hold here.
+`hkj-book/check.sh` and Book Checks hold the chapter, its Resilience pages included, to the
+[Diagram Law](STYLE-GUIDE.md#the-diagram-law): they fail line art outside an accessible `<pre>`, and
+a flowchart or state node whose class sets no fill or no text colour. The law also says how a
+railway is marked up: the `<pre>` it sits in, its `aria-label`, and the classes that colour its
+tracks. A new or redrawn railway keeps two more rules:
 
 - it is at most 44 columns wide, so it fits a phone;
 - each track carries a word that names what it holds, such as `Right` and `Left`, so the figure

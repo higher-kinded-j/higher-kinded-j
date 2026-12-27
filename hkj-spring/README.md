@@ -206,9 +206,12 @@ error type decodes with no extra annotations; a sealed `DomainError` hierarchy n
 `@JsonTypeInfo`/`@JsonSubTypes`. The decoder is a replaceable `ResponseErrorDecoderFactory` bean.
 
 **Talking to non-HKJ servers.** The default decoder expects the `{"success":false,"error":…}`
-envelope. Against a server that doesn't emit it (or an empty/foreign body) it raises
-`ResponseErrorDecodeException`; supply a custom `ResponseErrorDecoder` (or `ResponseErrorDecoderFactory`
-bean) that maps the status/body to your error type instead. A client-only app without the server-side
+envelope. For an empty body, or one that does not bind to your error type, it raises
+`ResponseErrorDecodeException`, unless the error type says what such a response becomes, in a static
+method marked `@OnUndecodable` (see the
+[HTTP Client Reference](HTTP_CLIENT.md#undecodable-bodies-onundecodable)). For a server whose errors
+never bind, supply a custom `ResponseErrorDecoder` (or `ResponseErrorDecoderFactory` bean) that maps
+the status/body to your error type instead. A client-only app without the server-side
 auto-configuration should register `HkjJacksonModule` on its `JsonMapper` so nested `Either`/`Validated`
 errors deserialise. A `Unit` error type reads no body, so it never raises this and needs no module.
 Declare `Unit`, not `Void`, for errors that carry nothing: a `Void` error type is a compile error.
@@ -316,6 +319,7 @@ hkj-spring/
 │   ├── HkjHttpClient                   # The annotation
 │   ├── HkjClientExchange               # either / eitherVTask / maybe translators
 │   ├── ResponseErrorDecoder            # Pluggable status/body -> typed error
+│   ├── OnUndecodable                   # The error type's method for a body the decoder cannot read
 │   └── JsonResponseErrorDecoder…       # Default envelope decoder + factory
 ├── client-processor/  # @HkjHttpClient annotation processor (codegen)
 ├── openapi/           # Optional: teaches springdoc-openapi what the handlers write

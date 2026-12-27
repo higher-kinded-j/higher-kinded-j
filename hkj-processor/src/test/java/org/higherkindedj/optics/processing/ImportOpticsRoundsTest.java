@@ -849,6 +849,59 @@ class ImportOpticsRoundsTest {
     }
 
     @Test
+    @DisplayName("a wither taking a written type with other type arguments is refused for them")
+    void witherTakingOtherTypeArgumentsIsRefused(@TempDir Path tmp) throws IOException {
+      // Order's class file names LaterLine, so javac hides it, and the two are compared as written.
+      String line = "package com.myapp;\n\npublic record LaterLine<T>(T id) {}\n";
+      Compilation upstream =
+          javac()
+              .compile(
+                  source("com.myapp.LaterLine", line),
+                  source(
+                      "com.myapp.Order",
+                      """
+                      package com.myapp;
+
+                      public class Order {
+                          public LaterLine<String> line() { return null; }
+                          public Order withLine(LaterLine<Integer> line) { return this; }
+                      }
+                      """));
+      assertThat(upstream).succeeded();
+
+      var compilation =
+          javac()
+              .withProcessors(
+                  new TypeWriter(Map.of("com.myapp.LaterLine", line)), new ImportOpticsProcessor())
+              .withClasspath(
+                  GeneratorTestHelper.classpathWith(
+                      GeneratorTestHelper.classDirectoryWithout(
+                          upstream, tmp, "com.myapp.LaterLine")))
+              .compile(
+                  source(
+                      "com.myapp.OrderOpticsSpec",
+                      """
+                      package com.myapp;
+
+                      import org.higherkindedj.optics.Lens;
+                      import org.higherkindedj.optics.annotations.ImportOptics;
+                      import org.higherkindedj.optics.annotations.OpticsSpec;
+                      import org.higherkindedj.optics.annotations.Wither;
+
+                      @ImportOptics
+                      interface OrderOpticsSpec extends OpticsSpec<Order> {
+                          @Wither("withLine")
+                          Lens<Order, LaterLine<String>> line();
+                      }
+                      """));
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "No method 'withLine' of 'Order' takes the lens's focus type 'LaterLine<String>'");
+    }
+
+    @Test
     @DisplayName("an interface listing classes waits to know whether it is a spec")
     void anInterfaceListingClassesWaitsForWhatItExtends() {
       var importer =

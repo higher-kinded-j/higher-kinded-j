@@ -21,9 +21,8 @@ import org.higherkindedj.example.payment.model.PaymentMethod;
 import org.higherkindedj.example.payment.model.PaymentResult;
 import org.higherkindedj.example.payment.model.RiskScore;
 import org.higherkindedj.example.payment.service.PaymentService;
+import org.higherkindedj.hkt.effect.boundary.TestBoundary;
 import org.higherkindedj.hkt.eitherf.Interpreters;
-import org.higherkindedj.hkt.id.Id;
-import org.higherkindedj.hkt.id.IdKindHelper;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.io.IOKindHelper;
@@ -125,10 +124,7 @@ public final class PaymentProcessingExample {
 
     var interpreter = Interpreters.combine(gateway, fraud, ledger, notification);
 
-    Id<PaymentResult> id =
-        IdKindHelper.ID.narrow(
-            PaymentEffectsWiring.interpret(program, interpreter, Instances.monad(id())));
-    PaymentResult result = id.value();
+    PaymentResult result = TestBoundary.of(interpreter).run(program);
 
     System.out.println("  Result: " + result);
     System.out.println("  Gateway calls: " + gateway.calls());
@@ -152,10 +148,7 @@ public final class PaymentProcessingExample {
 
     var interpreter = Interpreters.combine(gateway, fraud, ledger, notification);
 
-    Id<PaymentResult> id =
-        IdKindHelper.ID.narrow(
-            PaymentEffectsWiring.interpret(program, interpreter, Instances.monad(id())));
-    PaymentResult result = id.value();
+    PaymentResult result = TestBoundary.of(interpreter).run(program);
 
     System.out.println("  Result: " + result);
     if (result instanceof PaymentResult.Approved approved) {
@@ -177,10 +170,7 @@ public final class PaymentProcessingExample {
 
     var interpreter = Interpreters.combine(gateway, fraud, ledger, notification);
 
-    Id<PaymentResult> id =
-        IdKindHelper.ID.narrow(
-            PaymentEffectsWiring.interpret(program, interpreter, Instances.monad(id())));
-    PaymentResult result = id.value();
+    PaymentResult result = TestBoundary.of(interpreter).run(program);
 
     System.out.println("  Result: " + result);
     System.out.println("  Gateway calls: " + gateway.calls() + " (no charges attempted)");

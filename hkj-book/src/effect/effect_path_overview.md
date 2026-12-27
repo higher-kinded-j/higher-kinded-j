@@ -4,7 +4,8 @@
 
 _Effect Path Overview: one model for every Path, with a success track and a failure track._
 
-> *"There is no real direction here, neither lines of power nor cooperation.
+<!-- source: Thomas Pynchon, Gravity's Rainbow (1973); the novel has a dash where this has a semicolon -->
+> *"There's no real direction here, neither lines of power nor cooperation.
 > Decisions are never really made; at best they manage to emerge, from a chaos
 > of peeves, whims, hallucinations and all-round assholery."*
 >

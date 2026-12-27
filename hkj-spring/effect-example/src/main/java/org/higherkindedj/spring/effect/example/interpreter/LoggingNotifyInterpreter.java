@@ -10,7 +10,6 @@ import org.higherkindedj.hkt.Natural;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.io.IOKind;
-import org.higherkindedj.hkt.io.IOKindHelper;
 import org.higherkindedj.spring.autoconfigure.effect.Interpreter;
 import org.higherkindedj.spring.effect.example.effect.NotifyOp;
 import org.higherkindedj.spring.effect.example.effect.NotifyOpKind;
@@ -32,19 +31,18 @@ public class LoggingNotifyInterpreter implements Natural<NotifyOpKind.Witness, I
 
   @Override
   @SuppressWarnings("unchecked")
-  public <A> Kind<IOKind.Witness, A> apply(Kind<NotifyOpKind.Witness, A> fa) {
+  public <A> IO<A> apply(Kind<NotifyOpKind.Witness, A> fa) {
     NotifyOp<A> op = NotifyOpKindHelper.NOTIFY_OP.narrow(fa);
     return switch (op) {
       case NotifyOp.SendConfirmation<A> send ->
-          IOKindHelper.IO_OP.widen(
-              IO.delay(
-                  () -> {
-                    String message =
-                        "Order " + send.orderId() + " confirmed for customer " + send.customerId();
-                    log.info("[Notify] {}", message);
-                    sentNotifications.add(message);
-                    return send.k().apply(Unit.INSTANCE);
-                  }));
+          IO.delay(
+              () -> {
+                String message =
+                    "Order " + send.orderId() + " confirmed for customer " + send.customerId();
+                log.info("[Notify] {}", message);
+                sentNotifications.add(message);
+                return send.k().apply(Unit.INSTANCE);
+              });
     };
   }
 

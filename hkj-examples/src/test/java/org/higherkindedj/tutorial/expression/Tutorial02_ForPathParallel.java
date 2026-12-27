@@ -24,8 +24,8 @@ import org.junit.jupiter.api.Test;
  * accumulate errors, or run them concurrently with {@link VTaskPath}.
  *
  * <pre>
- *   // Sequential (Tutorial 01 of the Effect API journey):
- *   var seq = ForPath.from(Path.right("25")).from(parseAge).from(...);
+ *   // Sequential (Tutorial 02 of the Effect API journey):
+ *   var seq = ForPath.from(parseAge.apply("25")).from(age -&gt; findOffers(age)).yield(...);
  *
  *   // Parallel (this tutorial):
  *   var par = ForPath.par(parseAge.apply("25"), parseHeight.apply("180"))

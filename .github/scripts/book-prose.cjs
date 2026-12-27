@@ -126,10 +126,11 @@ function summaryChapters(bookSrc) {
 
 /**
  * The chapters held to the Style Guide's diagram law, by slug: Foundations
- * (`hkts`) and Optics. A chapter joins once every one of its pages complies;
- * its chapter guide then says so.
+ * (`hkts`), Optics, and Effect, whose pages include the Resilience ones. A
+ * chapter joins once every one of its pages complies; its chapter guide then
+ * says so.
  */
-const DIAGRAM_LAW_CHAPTERS = ["hkts", "optics"];
+const DIAGRAM_LAW_CHAPTERS = ["hkts", "optics", "effect"];
 
 /** The pages of the chapters held to the diagram law, as paths under the source directory. */
 function diagramLawPages(bookSrc) {

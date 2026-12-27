@@ -14,7 +14,7 @@ The solution files mirror the structure of the tutorial files, but with all `ans
 |-----------|-----------|----------------------------|
 | `coretypes/` | 14 | `tutorial/coretypes/` |
 | `effect/` | 2 | `tutorial/effect/` |
-| `transformers/` | 4 | `tutorial/transformers/` |
+| `transformers/` | 5 | `tutorial/transformers/` |
 | `concurrency/` | 10 | `tutorial/concurrency/` |
 | `optics/` | 29 | `tutorial/optics/` |
 | `expression/` | 5 | `tutorial/expression/` |

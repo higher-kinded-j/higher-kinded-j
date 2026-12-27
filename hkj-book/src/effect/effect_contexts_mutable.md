@@ -1,10 +1,11 @@
 # MutableContext: Stateful Computation Made Pure
 
-> *"Its the same thing every time. The stoan you find aint the stoan you thot youd be looking for."*
+<!-- source: Russell Hoban, Riddley Walker (1980); wording checked in the novel -->
+> *"O what we ben! And what we come to!"*
 >
 > — Russell Hoban, *Riddley Walker*
 
-State transforms as you work with it. The counter you started with isn't the counter you end with. The accumulator grows. The traversal position shifts. `MutableContext` lets you write code that *feels* like mutation (get the current value, update it, continue) while remaining purely functional underneath. The state you find at the end isn't the state you started with, but the transformation is explicit and controlled.
+State has a before and an after: what it was, and what it has come to. A counter goes up, an accumulator grows, a position moves on. `MutableContext` lets you write code that *feels* like mutation (get the current value, update it, continue), while each step returns a new state.
 
 ~~~admonish info title="What You'll Learn"
 - Threading state through effectful computations
@@ -450,7 +451,7 @@ StateT<Counter, IOKind.Witness, Integer> transformer = ctx.toStateT();
 | `evalWith(initialState)` | Get only the value | `IOPath<A>` |
 | `execWith(initialState)` | Get only the final state | `IOPath<S>` |
 
-`MutableContext` reconciles the intuition of stateful programming with the safety of pure functions. You write code that reads state, updates state, and produces values, but the state never mutates in place. Each step produces a new state, and the transformation is explicit. The stone you find isn't the stone you started with, but you can trace every change that got you there.
+`MutableContext` reconciles the intuition of stateful programming with the safety of pure functions. You write code that reads state, updates state, and produces values, but the state never mutates in place. Each step produces a new state, and the transformation is explicit. You start with one state and end with another, and you can trace every change between them.
 
 ~~~admonish tip title="See Also"
 - [StateT Transformer](../transformers/statet_transformer.md) - The underlying transformer

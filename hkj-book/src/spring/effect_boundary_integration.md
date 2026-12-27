@@ -198,20 +198,18 @@ public class StripeGatewayInterpreter
     }
 
     @Override
-    protected <A> Kind<IOKind.Witness, A> handleCharge(PaymentGatewayOp.Charge<A> op) {
-        return IO_OP.widen(IO.delay(() -> op.k().apply(client.charge(op.amount(), op.method()))));
+    protected <A> IO<A> handleCharge(PaymentGatewayOp.Charge<A> op) {
+        return IO.delay(() -> op.k().apply(client.charge(op.amount(), op.method())));
     }
 
     @Override
-    protected <A> Kind<IOKind.Witness, A> handleAuthorise(PaymentGatewayOp.Authorise<A> op) {
-        return IO_OP.widen(
-            IO.delay(() -> op.k().apply(client.authorise(op.amount(), op.method()))));
+    protected <A> IO<A> handleAuthorise(PaymentGatewayOp.Authorise<A> op) {
+        return IO.delay(() -> op.k().apply(client.authorise(op.amount(), op.method())));
     }
 
     @Override
-    protected <A> Kind<IOKind.Witness, A> handleRefund(PaymentGatewayOp.Refund<A> op) {
-        return IO_OP.widen(
-            IO.delay(() -> op.k().apply(client.refund(op.transactionId(), op.amount()))));
+    protected <A> IO<A> handleRefund(PaymentGatewayOp.Refund<A> op) {
+        return IO.delay(() -> op.k().apply(client.refund(op.transactionId(), op.amount())));
     }
 }
 ```
@@ -227,21 +225,18 @@ public class StubGatewayInterpreter
     private static final TransactionId STUB = new TransactionId("STUB-TXN-001");
 
     @Override
-    protected <A> Kind<IOKind.Witness, A> handleCharge(PaymentGatewayOp.Charge<A> op) {
-        return IO_OP.widen(
-            IO.delay(() -> op.k().apply(ChargeResult.success(STUB, op.amount()))));
+    protected <A> IO<A> handleCharge(PaymentGatewayOp.Charge<A> op) {
+        return IO.delay(() -> op.k().apply(ChargeResult.success(STUB, op.amount())));
     }
 
     @Override
-    protected <A> Kind<IOKind.Witness, A> handleAuthorise(PaymentGatewayOp.Authorise<A> op) {
-        return IO_OP.widen(
-            IO.delay(() -> op.k().apply(new AuthorisationToken("STUB-AUTH", op.amount()))));
+    protected <A> IO<A> handleAuthorise(PaymentGatewayOp.Authorise<A> op) {
+        return IO.delay(() -> op.k().apply(new AuthorisationToken("STUB-AUTH", op.amount())));
     }
 
     @Override
-    protected <A> Kind<IOKind.Witness, A> handleRefund(PaymentGatewayOp.Refund<A> op) {
-        return IO_OP.widen(
-            IO.delay(() -> op.k().apply(ChargeResult.success(op.transactionId(), op.amount()))));
+    protected <A> IO<A> handleRefund(PaymentGatewayOp.Refund<A> op) {
+        return IO.delay(() -> op.k().apply(ChargeResult.success(op.transactionId(), op.amount())));
     }
 }
 ```

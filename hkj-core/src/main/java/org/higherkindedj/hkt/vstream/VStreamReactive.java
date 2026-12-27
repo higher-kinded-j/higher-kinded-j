@@ -595,7 +595,7 @@ public final class VStreamReactive {
           return null;
         }
         pulled = true;
-        step = Executing.executed(current.pull());
+        step = Executing.pulled(current);
       } finally {
         puller = null;
       }
