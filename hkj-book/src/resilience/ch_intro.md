@@ -1,12 +1,13 @@
 # Resilience Patterns
 
-> *"Success consists of going from failure to failure without loss of enthusiasm."*
+<!-- source: Joseph Heller, Catch-22 (1961), Chapter 3, of Yossarian; wording checked in four studies that quote it -->
+> *"He had decided to live forever or die in the attempt, and his only mission each time he went up was to come down alive."*
 >
-> — attributed to Winston Churchill
+> — Joseph Heller, *Catch-22*
 
 ---
 
-A retry loop, distilled to its essence. Churchill was describing political life, but the sentiment maps precisely onto what a well-designed distributed system does dozens of times per second. The database times out; the system retries with a longer delay. The upstream service returns a 503; the circuit breaker trips, waits, then cautiously probes again. Each failure is met not with panic but with a policy: how long to wait, how many times to try, when to stop trying, and what to do instead.
+Yossarian goes up again and again, and each time the aim is only to come back. A call to another service is guarded in the same spirit. The database times out, and the system retries after a longer delay. Calls to the upstream service keep failing with a 503, and the circuit breaker opens, waits, then lets a call through as a probe. Each failure meets a policy: how long to wait, how many times to try, when to stop trying, and what to do instead.
 
 This chapter introduces four resilience patterns that encode this discipline into your code. A **Retry** policy re-attempts transient failures with configurable backoff strategies. A **Circuit Breaker** remembers recent failures and prevents your system from wasting effort on a dependency that is clearly down. A **Bulkhead** limits how many concurrent callers can access a shared resource, so that one slow service cannot consume all available capacity. A **Saga** coordinates multi-step operations with compensation logic, so that when step four of five fails, the earlier steps are automatically undone. A fifth tool, the plain **timeout**, bounds them all; it has no page of its own and lives with the layering rules in [Combined Patterns](combined.md).
 
@@ -27,7 +28,7 @@ VResultPath<OrderError, Reservation> guarded =
 
 Fluent order is nesting order: each combinator wraps everything before it, so here the timeout bounds the whole retry loop, including its backoff waits, which is exactly the position a timeout belongs in. [Combined Patterns](combined.md) has the full layering rules.
 
-Resilience here is not an annotation or a wrapper class: it is the same fluent vocabulary you already use for `map` and `via` (`withCircuitBreaker`, `withRetry`, `withBulkhead`, `withTimeout`), lazy and composable across the Path family. (One wrinkle, the eager `EitherPath` taking each step as a `Supplier`, is explained on the [Retry](retry.md) page.)
+A saga is built on its own, with `Saga.of()` or `SagaBuilder`. You add the others as steps in the chain, the way you add `map` or `via`: `withCircuitBreaker`, `withRetry`, `withBulkhead` or `withTimeout`. (One wrinkle, the eager `EitherPath` taking each step as a `Supplier`, is explained on the [Retry](retry.md) page.)
 
 ~~~admonish tip title="Why this matters"
 On the typed-error carriers the combinators are **railway-aware**: a business `Left` ("card declined", "out of stock") is an answer, not a fault, so it is never retried and never counts as a circuit-breaker failure. [Retry](retry.md) and [Circuit Breaker](circuit_breaker.md) each show what that buys.

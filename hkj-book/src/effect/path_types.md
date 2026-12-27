@@ -2,14 +2,16 @@
 
 # Path Types
 
-> *"It is not down on any map; true places never are."*
+<!-- source: Herman Melville, Moby-Dick (1851), Chapter XII, "Biographical"; text checked against Project Gutenberg eBook #2701 -->
+> *"It is not down in any map; true places never are."*
 >
 > — Herman Melville, *Moby-Dick*
 
-Melville was speaking of Queequeg's island home, but the observation applies
-to software: the territory you're navigating (nullable returns, network
-failures, validation errors, deferred effects) isn't marked on any class
-diagram. You need to choose your vessel before setting sail.
+Melville was speaking of Queequeg's island home. The ways a method can fail
+are not down in any map either: its signature seldom says that it may return
+null, lose its connection or reject the input. A Path type can say so. A
+`MaybePath<User>` may be empty, and an `EitherPath<OrderError, User>` may hold
+an `OrderError`.
 
 The pages in this group take one Path type each. This page answers the
 question that comes first: *which one do you need?*

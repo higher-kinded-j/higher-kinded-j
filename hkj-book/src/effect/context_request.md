@@ -2,17 +2,19 @@
 
 # RequestContext: Request-Scoped Patterns
 
+<!-- source: Captain Willard (Martin Sheen), Apocalypse Now (1979), directed by Francis Ford Coppola, screenplay by John Milius and Coppola, narration by Michael Herr -->
 > *"Never get out of the boat. Absolutely goddamn right. Unless you were goin' all the way."*
 >
 > — Captain Willard, *Apocalypse Now*
 
-A request enters your system and begins its journey through layers of services, queues, and databases. At each step, you need to know where it came from, where it's going, and how to find it again when something goes wrong. The trace ID is your boat; stay in it, and you can navigate any complexity. Lose it, and you're swimming blind in hostile waters.
+A request passes through services, queues and databases. At each step, you need to know where it came from, where it is going, and how to find it again when something goes wrong. The trace ID is the boat: once a step leaves it behind, nothing ties that step's work to the request.
 
-> *"Keep a little fire burning; however small, however hidden."*
+<!-- source: Cormac McCarthy, The Road (2006), the father to the boy; wording checked in three books that quote the passage -->
+> *"You have to carry the fire."*
 >
 > — Cormac McCarthy, *The Road*
 
-That small fire is the context you propagate: trace IDs, correlation identifiers, locale preferences, timing information. It may seem like overhead, but when a production incident strikes at 3 AM, that carefully preserved context is the difference between a five-minute diagnosis and a five-hour nightmare.
+The fire is the context you propagate: trace IDs, correlation identifiers, locale preferences, timing information. It looks like overhead until an incident at 3 AM, when it is how you find the one request that failed.
 
 `RequestContext` provides pre-built patterns for the most common request-scoped values. [`Par`](../monads/vtask_monad.md#parallel-composition-with-par) and [`Scope`](../monads/vtask_scope.md) run tasks at the same time on virtual threads, and the tasks they fork see these values too. [Integration with VTask and Scope](#integration-with-vtask-and-scope) says which threads do not.
 

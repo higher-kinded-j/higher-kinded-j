@@ -2,17 +2,19 @@
 
 # SecurityContext: Authentication and Authorisation Patterns
 
-> *"The thing about a shark, it's got lifeless eyes, black eyes, like a doll's eyes. When it comes at you it doesn't seem to be livin'... until he bites you."*
+<!-- source: Quint (Robert Shaw), Jaws (Universal Pictures, 1975), directed by Steven Spielberg, the USS Indianapolis speech; wording as in the Daily Jaws transcript; other transcripts have "a shark, he's got" -->
+> *"The thing about a shark is he's got lifeless eyes. Black eyes. Like a doll's eyes. When he comes at ya, doesn't seem to be livin'... until he bites ya."*
 >
 > — Quint, *Jaws*
 
 The unauthorised request looks just like any other. Same headers, same format, same endpoint. It doesn't seem malicious, until it's accessing data it shouldn't, performing actions reserved for administrators, or exfiltrating information that will cost you millions. By the time you notice, the damage is done.
 
-> *"You think when you wake up in the mornin yesterday don't count. But yesterday is all that does count."*
+<!-- source: Cormac McCarthy, No Country for Old Men (2005); wording checked in the novel -->
+> *"You think when you wake up in the mornin yesterday dont count. But yesterday is all that does count."*
 >
 > — Cormac McCarthy, *No Country for Old Men*
 
-Yesterday's unvalidated request is today's security incident. Yesterday's missing role check is today's data breach. Security isn't a feature you add later; it's context that must flow through every layer of your application, verified at every boundary, never assumed.
+Yesterday's unvalidated request is today's security incident. Yesterday's missing role check is today's data breach. So carry the signed-in user with the request, and check that user's rights again at each boundary.
 
 `SecurityContext` provides patterns for propagating authentication state and performing authorisation checks within the scoped context system. [`Par`](../monads/vtask_monad.md#parallel-composition-with-par) and [`Scope`](../monads/vtask_scope.md) run tasks at the same time on virtual threads, and a check in a task they fork reads the same user as the code that forked it. [Security Context in Concurrent Operations](#security-context-in-concurrent-operations) names the threads that see no user.
 

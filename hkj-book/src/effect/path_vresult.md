@@ -2,6 +2,7 @@
 
 # VResultPath
 
+<!-- source: Thomas Pynchon, The Crying of Lot 49 (1966), the last chapter; wording checked in studies that quote it -->
 > _"Behind the hieroglyphic streets there would either be a transcendent meaning, or only the earth."_
 >
 > — Thomas Pynchon, *The Crying of Lot 49*

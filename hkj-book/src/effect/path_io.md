@@ -15,8 +15,9 @@ _Work described now and run later, as many times as you run it._
 | **Choose it when** | the work should wait until the edge of the program, or must release a resource. For work on virtual threads, choose [VTaskPath](path_vtask.md); [Path Types Overview](path_types.md) compares the rest |
 ~~~
 
+<!-- source: Hunter S. Thompson, Fear and Loathing in Las Vegas (1971); wording checked in eight scanned copies of the novel, 1971 to 1996 -->
 > *"Buy the ticket, take the ride... and if it occasionally gets a little
-> heavier than what you had in mind, well... maybe chalk it up to forced
+> heavier than what you had in mind, well... maybe chalk it off to forced
 > consciousness expansion."*
 >
 > — Hunter S. Thompson, *Fear and Loathing in Las Vegas*

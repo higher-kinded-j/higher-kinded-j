@@ -1,5 +1,6 @@
 # Effect Handlers: Programs as Data
 
+<!-- source: Kurt Vonnegut, Slaughterhouse-Five (1969), Billy Pilgrim's letter about the Tralfamadorians; wording checked in studies that quote it -->
 > *"All moments, past, present, and future, always have existed, always will exist."*
 >
 > — Kurt Vonnegut, *Slaughterhouse-Five*
@@ -73,7 +74,7 @@ Higher-Kinded-J provides two core capabilities for modern Java:
 
 - **[Effect Path API](effect_path_overview.md)**: Composable error handling with railway-oriented pipelines. Success travels one track, failure travels another. Operations like `map`, `via`, and `recover` work identically across all effect types.
 
-- **[Focus DSL / Optics](../optics/focus_dsl.md)**: Type-safe immutable data navigation. Lenses, prisms, and traversals treat data access as first-class values, eliminating the verbose copy-and-update boilerplate that Java records require.
+- **[Focus DSL / Optics](../optics/focus_dsl.md)**: Reading and changing immutable data. A lens, a prism or a traversal holds the way to a part of a value, so a change deep inside a record needs no hand-written copy at each level.
 
 Effect Handlers open a third dimension. Each of the three answers a question of its own:
 
@@ -154,7 +155,7 @@ Java's evolution toward Data Oriented Programming provides exactly the building 
 | **Sealed interfaces** | Exhaustive type hierarchies | Closed sets of operations (effect algebras) |
 | **Pattern matching** | Deconstructing data | Interpreting operations in handlers |
 
-This is not exotic functional programming imported from Haskell. It is standard Java patterns applied to domain workflows. A `switch` expression over a sealed interface is how you write an interpreter:
+These are standard Java patterns, applied to domain workflows. A `switch` expression over a sealed interface is how you write an interpreter:
 
 <!-- verify -->
 ```java

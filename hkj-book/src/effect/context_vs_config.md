@@ -2,17 +2,19 @@
 
 # Context vs ConfigContext: Choosing the Right Tool
 
+<!-- source: Anton Chigurh (Javier Bardem), No Country for Old Men (2007), written and directed by Joel and Ethan Coen; the novel has "led you to this" -->
 > *"If the rule you followed brought you to this, of what use was the rule?"*
 >
 > — Anton Chigurh, *No Country for Old Men*
 
-Both `Context<R, A>` and `ConfigContext<F, R, A>` solve the problem of accessing environment values without threading parameters through every function. Both enable clean, composable code. Both support testing through dependency injection. Yet they solve subtly different problems, and using the wrong one leads to subtle bugs or unnecessary complexity.
+Both `Context<R, A>` and `ConfigContext<F, R, A>` let code read a value without passing it down through every method, and a test can supply its own. They suit different values, though, and the wrong choice costs you later. Request data in a `ConfigContext` does not follow a forked task into the methods it calls, so you pass it on yourself. Start-up configuration in a `Context` must be bound at every entry point, and a read fails at run time where it is not.
 
+<!-- source: Graham Greene, The End of the Affair (1951), the opening sentence -->
 > *"A story has no beginning or end: arbitrarily one chooses that moment of experience from which to look back or from which to look ahead."*
 >
 > — Graham Greene, *The End of the Affair*
 
-The choice between them isn't about which is "better"; it's about where your story begins. Does your environment value exist at application startup, passed through a call chain? Or does it belong to a request, and to the tasks forked for it? The answer determines your tool.
+Choose by where your story begins. Does your environment value exist at application startup, passed through a call chain? Or does it belong to a request, and to the tasks forked for it? The answer determines your tool.
 
 ~~~admonish info title="What You'll Learn"
 - The fundamental difference between Context and ConfigContext
