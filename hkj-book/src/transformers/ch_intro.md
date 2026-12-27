@@ -18,7 +18,7 @@ The result, `CompletableFuture<Either<DomainError, Result>>`, is technically cor
 Monad transformers solve this by wrapping the nested structure in a new type that provides a single, unified monadic interface. `EitherT<CompletableFutureKind.Witness, DomainError, Result>` is still `CompletableFuture<Either<DomainError, Result>>` underneath, but it offers one `flatMap` that sequences both the async and error-handling layers together. The nesting is hidden; the composition is restored.
 
 ~~~admonish note title="Path First, Stack Later"
-Most users do not need to read this chapter. The [Effect Path API](../effect/ch_intro.md) wraps these transformers into a fluent interface that handles composition for you. Start there. Come here when you need to build custom transformer stacks or understand what happens under the hood.
+Most users do not need to read this chapter. The [Effect Path API](../effect/ch_intro.md) covers the common combinations with one concrete type for each, and its [Effect Contexts](../effect/effect_contexts.md) wrap these transformers. Start there. Come here when you need to build custom transformer stacks or understand what happens under the hood.
 
 See [Stack Archetypes](archetypes.md) for named patterns that cover the most common use cases without requiring raw transformer manipulation.
 ~~~

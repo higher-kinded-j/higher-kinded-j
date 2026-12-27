@@ -370,6 +370,14 @@ class HkjOperationCustomizerTest {
     }
 
     @Test
+    @DisplayName("A VStreamPath of ServerSentEvent is an event stream of the events' data")
+    void eventStream() {
+      assertThat(
+              doc.schema("get", "/shop/events", "200", "text/event-stream").path("$ref").asString())
+          .isEqualTo(ref("Item"));
+    }
+
+    @Test
     @DisplayName("A VStreamPath of Unit still streams an event for each element")
     void unitStream() {
       assertThat(doc.response("get", "/shop/ticks", "200").path("content").has("text/event-stream"))

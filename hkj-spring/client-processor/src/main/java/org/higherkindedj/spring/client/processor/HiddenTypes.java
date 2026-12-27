@@ -35,13 +35,15 @@ import javax.lang.model.type.TypeMirror;
  * <p>No later round shows a hidden type, so a client naming one does not wait for it, as it does
  * for a type no round has brought yet. Where its name is all the client reads, as of a type a
  * signature restates, the client is generated as a clean build generates it. Where the client reads
- * more, it is refused with the cause and what to do ({@link #why}, {@link #fix}). One thing is lost
- * where it is generated: javac does not show whether such a type is generic, so one named raw is
- * not known to be, and the generated declarations do not suppress the {@code rawtypes} warning a
- * clean build suppresses there. A client nested in such a type is never met, as javac's annotation
- * scan passes over its members. Before a round has brought it, a type only a base read from a class
- * file names looks like one the classpath lacks, so the client waits for the last round before it
- * is refused for one, as {@link Restating.Refuse} says.
+ * more, it is refused with the cause and what to do ({@link #why}, {@link #fix}). Two things are
+ * lost where it is generated. javac does not show whether such a type is generic, so one named raw
+ * is not known to be, and the generated declarations do not suppress the {@code rawtypes} warning a
+ * clean build suppresses there. Nor does it show the method such an error type marks
+ * {@code @OnUndecodable}, so the client is generated without it, as {@link Fallback} says. A client
+ * nested in such a type is never met, as javac's annotation scan passes over its members. Before a
+ * round has brought it, a type only a base read from a class file names looks like one the
+ * classpath lacks, so the client waits for the last round before it is refused for one, as {@link
+ * Restating.Refuse} says.
  *
  * <p>A hidden type is told from a name javac could not find by the round that brought it: javac
  * hands each round the types it met as root elements, and one of those that reads as an error type

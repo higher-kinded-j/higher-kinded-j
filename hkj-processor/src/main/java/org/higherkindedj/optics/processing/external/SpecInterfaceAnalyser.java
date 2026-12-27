@@ -1055,7 +1055,8 @@ public class SpecInterfaceAnalyser {
         // Both hints generate the same build side, so the focus is held to the same requirement
         // whichever one narrowed it. Asked after the hint, so a method carrying none is told that
         // first: it is the nearer problem.
-        if (!typeUtils.isAssignable(focusType, sourceType)) {
+        if (focusType.getKind() != TypeKind.ERROR
+            && !typeUtils.isAssignable(focusType, sourceType)) {
           reportFocusThatCannotBuildTheSource(
               method,
               specInterface,

@@ -3,14 +3,21 @@
 package org.higherkindedj.benchmarks;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import org.higherkindedj.optics.Lens;
+import org.higherkindedj.optics.Traversal;
 import org.higherkindedj.optics.annotations.GenerateFocus;
 import org.higherkindedj.optics.each.EachInstances;
 import org.higherkindedj.optics.focus.FocusPath;
 import org.higherkindedj.optics.focus.TraversalPath;
+import org.higherkindedj.optics.util.Traversals;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Mode;
@@ -51,8 +58,15 @@ public class FocusPathCostBenchmark {
 
   private FocusPath<Parcel, String> town;
   private TraversalPath<Parcel, Integer> weights;
+  private Traversal<Parcel, Integer> weightsTraversal;
+  private TraversalPath<Packet[], Integer> arrayWeights;
+  private TraversalPath<Set<Packet>, Integer> setWeights;
+  private TraversalPath<Map<String, Packet>, Integer> mapWeights;
   private Parcel parcel;
   private Parcel loaded;
+  private Packet[] packetArray;
+  private Set<Packet> packetSet;
+  private Map<String, Packet> packetMap;
   private long otherPaths;
 
   @Setup
@@ -60,9 +74,25 @@ public class FocusPathCostBenchmark {
     otherPaths = runOtherPaths();
     town = ParcelFocus.sender().depot().town();
     weights = ParcelFocus.packets().weight();
+    weightsTraversal = weights.toTraversal();
+    arrayWeights =
+        FocusPath.<Packet[]>identity().each(EachInstances.arrayEach()).via(PacketFocus.weight());
+    setWeights =
+        FocusPath.<Set<Packet>>identity().each(EachInstances.setEach()).via(PacketFocus.weight());
+    mapWeights =
+        FocusPath.<Map<String, Packet>>identity()
+            .each(EachInstances.mapValuesEach())
+            .via(PacketFocus.weight());
     parcel = new Parcel(new Sender("Ada", new Depot("York", "YO1")), List.of());
     List<Packet> packets = IntStream.range(0, 1_000).mapToObj(i -> new Packet("p" + i, i)).toList();
     loaded = new Parcel(parcel.sender(), packets);
+    packetArray = packets.toArray(Packet[]::new);
+    packetSet = Collections.unmodifiableSet(new LinkedHashSet<>(packets));
+    Map<String, Packet> map = LinkedHashMap.newLinkedHashMap(packets.size());
+    for (Packet packet : packets) {
+      map.put(packet.label(), packet);
+    }
+    packetMap = Collections.unmodifiableMap(map);
   }
 
   @Benchmark
@@ -144,6 +174,55 @@ public class FocusPathCostBenchmark {
   @Benchmark
   public Parcel modifyAll() {
     return weights.modifyAll(weight -> weight + 1, loaded);
+  }
+
+  @Benchmark
+  public Parcel modifyAllBare() {
+    return Traversals.modify(weightsTraversal, weight -> weight + 1, loaded);
+  }
+
+  @Benchmark
+  public Packet[] modifyArrayHand() {
+    Packet[] result = new Packet[packetArray.length];
+    for (int i = 0; i < packetArray.length; i++) {
+      Packet packet = packetArray[i];
+      result[i] = new Packet(packet.label(), packet.weight() + 1);
+    }
+    return result;
+  }
+
+  @Benchmark
+  public Packet[] modifyArray() {
+    return arrayWeights.modifyAll(weight -> weight + 1, packetArray);
+  }
+
+  @Benchmark
+  public Set<Packet> modifySetHand() {
+    Set<Packet> result = LinkedHashSet.newLinkedHashSet(packetSet.size());
+    for (Packet packet : packetSet) {
+      result.add(new Packet(packet.label(), packet.weight() + 1));
+    }
+    return Collections.unmodifiableSet(result);
+  }
+
+  @Benchmark
+  public Set<Packet> modifySet() {
+    return setWeights.modifyAll(weight -> weight + 1, packetSet);
+  }
+
+  @Benchmark
+  public Map<String, Packet> modifyMapValuesHand() {
+    Map<String, Packet> result = LinkedHashMap.newLinkedHashMap(packetMap.size());
+    for (Map.Entry<String, Packet> entry : packetMap.entrySet()) {
+      Packet packet = entry.getValue();
+      result.put(entry.getKey(), new Packet(packet.label(), packet.weight() + 1));
+    }
+    return result;
+  }
+
+  @Benchmark
+  public Map<String, Packet> modifyMapValues() {
+    return mapWeights.modifyAll(weight -> weight + 1, packetMap);
   }
 
   /**

@@ -15,8 +15,9 @@ import org.springframework.http.HttpStatusCode;
  * "error":…}} envelope, or a payload that does not bind to the target type (typically when calling
  * a non-Higher-Kinded-J server).
  *
- * <p>Callers that must talk to such servers should supply a custom {@link ResponseErrorDecoder}
- * that maps the status code to one of their error types instead of relying on the JSON envelope.
+ * <p>In a generated client, an error type says what such a response becomes instead with a method
+ * marked {@link OnUndecodable}. A server whose errors never bind to the caller's type needs a
+ * custom {@link ResponseErrorDecoder}, which maps the status code and the body to that type.
  *
  * <p>As a {@link RetryAfterHint}, it carries the response's {@code Retry-After}, so a {@code
  * RetryPolicy} given {@code delayFrom(RetryAfterHint::read)} waits as long as a 429 or 503 from

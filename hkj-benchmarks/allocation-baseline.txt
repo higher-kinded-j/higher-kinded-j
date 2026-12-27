@@ -49,8 +49,8 @@ VStreamBenchmark.foldLeftExecution chainDepth=50,streamSize=1000 63759
 VStreamBenchmark.pipelineFilterMap chainDepth=50,streamSize=1000 106673
 VStreamBenchmark.pipelineMapFilterMap chainDepth=50,streamSize=1000 120738
 VStreamBenchmark.takeExecution chainDepth=50,streamSize=1000 54840
-EachRebuildBenchmark.focusEach elements=10000 727058
-EachRebuildBenchmark.arrayEach elements=10000 1096299
+EachRebuildBenchmark.focusEach elements=10000 198049
+EachRebuildBenchmark.arrayEach elements=10000 197985
 NavigatorPathBenchmark.setNavigator - 24
 NavigatorPathBenchmark.modifyNavigator - 24
 # This runs 10,000 elements, not 100: in some JVMs the JIT compiler keeps 128 more bytes of objects

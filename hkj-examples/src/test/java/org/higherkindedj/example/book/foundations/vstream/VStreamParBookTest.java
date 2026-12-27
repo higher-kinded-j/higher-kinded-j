@@ -3,22 +3,29 @@
 package org.higherkindedj.example.book.foundations.vstream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 import static org.higherkindedj.example.book.foundations.vstream.VStreamBook.FLAT_RATE;
 import static org.higherkindedj.example.book.foundations.vstream.VStreamBook.ORDERS;
 import static org.higherkindedj.example.book.foundations.vstream.VStreamBook.PATCHY_COURIER;
 import static org.higherkindedj.example.book.foundations.vstream.VStreamBook.customer;
 import static org.higherkindedj.example.book.foundations.vstream.VStreamBook.orders;
+import static org.higherkindedj.example.book.foundations.vstream.VStreamParBook.AS_THEY_ARRIVE;
 import static org.higherkindedj.example.book.foundations.vstream.VStreamParBook.WAREHOUSE;
 import static org.higherkindedj.example.book.foundations.vstream.VStreamParBook.ZONED_COURIER;
+import static org.higherkindedj.example.book.foundations.vstream.VStreamParBook.byMinute;
+import static org.higherkindedj.example.book.foundations.vstream.VStreamParBook.correctedCounts;
+import static org.higherkindedj.example.book.foundations.vstream.VStreamParBook.ordersPerMinute;
 import static org.higherkindedj.example.book.foundations.vstream.VStreamParBook.paidOrders;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -28,10 +35,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.example.book.foundations.vstream.VStreamBook.PagedFeed;
 import org.higherkindedj.example.book.optics.cast.Order;
+import org.higherkindedj.example.book.optics.cast.OrderLenses;
+import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vstream.VStreamPar;
+import org.higherkindedj.hkt.vstream.Watermark;
+import org.higherkindedj.hkt.vstream.Windowed;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -440,6 +451,108 @@ class VStreamParBookTest {
           paidOrders().mapChunked(3, batch -> List.of("a batch of " + batch.size())).toList().run();
 
       assertThat(sizes).containsExactly("a batch of 3", "a batch of 1");
+    }
+  }
+
+  @Nested
+  @DisplayName("windowByTime")
+  class Windows {
+
+    private static final Instant NINE = Instant.parse("2026-11-03T09:00:00Z");
+
+    @Test
+    @DisplayName("puts Edsger in the minute the order was placed, and gives Ken as late")
+    void byMinutePlaced() {
+      List<Windowed<Order>> windows =
+          byMinute(orders(new PagedFeed(AS_THEY_ARRIVE))).toList().run();
+
+      assertThat(windows)
+          .extracting(Windowed::start, Windowed::end, VStreamParBook::customers)
+          .containsExactly(
+              tuple(NINE, NINE.plusSeconds(60), "[Ada, Grace, Edsger]"),
+              tuple(NINE, NINE.plusSeconds(60), "late: Ken"),
+              tuple(NINE.plusSeconds(60), NINE.plusSeconds(120), "[Alan, Barbara]"));
+    }
+
+    @Test
+    @DisplayName("gives a window as soon as an order is placed the lateness after its end")
+    void givenOnceTheWatermarkPasses() {
+      AtomicInteger read = new AtomicInteger();
+      VStream<Order> arriving = VStream.fromList(AS_THEY_ARRIVE).peek(_ -> read.incrementAndGet());
+
+      byMinute(arriving).headOption().run();
+
+      // Barbara's order, the fifth, is the first placed ten seconds or more into the next minute
+      assertThat(read).hasValue(5);
+    }
+
+    @Test
+    @DisplayName("counts the orders in each minute, leaving Ken's out")
+    void perMinute() {
+      assertThat(ordersPerMinute(orders(new PagedFeed(AS_THEY_ARRIVE))).toList().run())
+          .containsExactly(3, 2);
+    }
+
+    @Test
+    @DisplayName("corrects a minute's count with a late order, even the first for its minute")
+    void correctedPerMinute() {
+      Instant nine = Instant.parse("2026-11-03T09:00:00Z");
+      Instant next = nine.plusSeconds(60);
+
+      assertThat(correctedCounts(orders(new PagedFeed(AS_THEY_ARRIVE))))
+          .containsExactly(Map.entry(nine, 4), Map.entry(next, 2));
+      // Barbara's order comes first, so Ken's is the first for the minute before
+      assertThat(correctedCounts(VStream.of(AS_THEY_ARRIVE.get(4), AS_THEY_ARRIVE.get(5))))
+          .containsExactly(Map.entry(nine, 1), Map.entry(next, 1));
+    }
+
+    @Test
+    @DisplayName("makes every order late after one from a wrong clock, unless it is refused first")
+    void oneWrongClock() {
+      Instant now = NINE.plusSeconds(90);
+      Order fromTheFuture =
+          OrderLenses.placedAt().set(NINE.plus(Duration.ofDays(365)), ORDERS.getFirst());
+      VStream<Order> feed = VStream.of(fromTheFuture).concat(orders(new PagedFeed(AS_THEY_ARRIVE)));
+      VStream<Order> refused = feed.filter(order -> order.placedAt().isBefore(now.plusSeconds(60)));
+
+      assertThat(ordersPerMinute(feed).toList().run()).containsExactly(1);
+      assertThat(ordersPerMinute(refused).toList().run()).containsExactly(3, 2);
+    }
+
+    /** Orders placed on the minute, a minute apart, counting each as it is read. */
+    private static VStream<Order> aMinuteApart(AtomicInteger read) {
+      return counted(read)
+          .map(n -> OrderLenses.placedAt().set(NINE.plusSeconds(60L * n), ORDERS.getFirst()));
+    }
+
+    @Test
+    @DisplayName(
+        "mapTask after it takes each window as it closes, and parEvalMap waits for a batch")
+    void parEvalMapWaitsForABatch() {
+      AtomicInteger oneAtATime = new AtomicInteger();
+      AtomicInteger batched = new AtomicInteger();
+
+      byMinute(aMinuteApart(oneAtATime)).mapTask(VTask::succeed).headOption().run();
+      VStreamPar.parEvalMap(byMinute(aMinuteApart(batched)), 4, VTask::succeed).headOption().run();
+
+      // The order two minutes after a window's start closes it, ten seconds of lateness included
+      assertThat(oneAtATime).hasValue(3);
+      assertThat(batched).hasValue(6);
+    }
+
+    @Test
+    @DisplayName("gives the same windows on a VStreamPath")
+    void onAPath() {
+      List<Windowed<Order>> viaPath =
+          Path.vstream(orders(new PagedFeed(AS_THEY_ARRIVE)))
+              .windowByTime(
+                  Duration.ofMinutes(1),
+                  Order::placedAt,
+                  Watermark.boundedLateness(Duration.ofSeconds(10)))
+              .toList()
+              .unsafeRun();
+
+      assertThat(viaPath).isEqualTo(byMinute(orders(new PagedFeed(AS_THEY_ARRIVE))).toList().run());
     }
   }
 

@@ -19,6 +19,7 @@ import com.palantir.javapoet.WildcardTypeName;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -85,10 +86,14 @@ import org.jspecify.annotations.Nullable;
  * MaybePath}. For an endpoint whose errors carry nothing, {@code E} is {@code Unit}: the default
  * decoder reads no error body and gives {@code Left(Unit.INSTANCE)}. {@code Void} is refused as
  * either type, and as an {@code @OnStatus} error type, since a success and an error always hold a
- * value.
+ * value. Where {@code E} marks a method {@code @OnUndecodable}, the client asks it for the error of
+ * a response its decoder cannot decode, as {@link Fallback} says.
  */
 @AutoService(Processor.class)
-@SupportedAnnotationTypes("org.higherkindedj.spring.client.HkjHttpClient")
+@SupportedAnnotationTypes({
+  "org.higherkindedj.spring.client.HkjHttpClient",
+  "org.higherkindedj.spring.client.OnUndecodable"
+})
 public class HkjHttpClientProcessor extends AbstractProcessor {
 
   private static final String EITHER_PATH = "org.higherkindedj.hkt.effect.EitherPath";
@@ -193,6 +198,14 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /** A validated {@link OnStatus} override: a status code mapped to an error subtype. */
   private record StatusOverride(int status, TypeMirror errorType) {}
 
+  /**
+   * How a method's error responses are decoded, beyond its declared error type.
+   *
+   * @param overrides the method's own {@link OnStatus} mappings
+   * @param fallback what the error type says a response becomes that cannot be decoded
+   */
+  private record ErrorDecoding(List<StatusOverride> overrides, Optional<Fallback> fallback) {}
+
   /** The clients waiting for a later round. */
   private final WaitingClients waiting = new WaitingClients();
 
@@ -201,6 +214,12 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
 
   /** What there is to say of the client being decided. */
   private final Reports reports = new Reports();
+
+  /**
+   * The check of each {@code @OnUndecodable} method where it is declared, in a compilation that
+   * holds no client too: a client that declares a type this has reported says nothing more of it.
+   */
+  private final MarkedMethods marked = new MarkedMethods();
 
   /** Creates a new processor. */
   public HkjHttpClientProcessor() {}
@@ -223,6 +242,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
     hidden.bring(roundEnv);
+    marked.check(roundEnv, processingEnv);
     TypeElement marker = processingEnv.getElementUtils().getTypeElement(HKJ_HTTP_CLIENT);
     if (marker == null) {
       return false;
@@ -281,7 +301,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     String packageName =
         processingEnv.getElementUtils().getPackageOf(iface).getQualifiedName().toString();
     List<ReturnInfo> infos = new ArrayList<>();
-    List<List<StatusOverride>> overrides = new ArrayList<>();
+    List<ErrorDecoding> decodings = new ArrayList<>();
+    Map<TypeElement, Optional<Fallback>> fallbacks = new HashMap<>();
     HttpExchanges.Inherited inherited =
         HttpExchanges.inheritedBy(iface, copyingInto(packageName)::springCouldRead);
     List<Copying.Carried> typeLevel = typeLevelOf(iface, inherited);
@@ -332,10 +353,13 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         valid = false;
       }
       infos.add(info);
-      overrides.add(readStatusOverrides(iface, method.element(), info));
+      decodings.add(
+          new ErrorDecoding(
+              readStatusOverrides(iface, method.element(), info),
+              readFallback(iface, method.element(), info, packageName, fallbacks)));
     }
-    // An @OnStatus refused for a class that may yet come holds the client too; any other is left
-    // out of the client, beside its error.
+    // An @OnStatus refused for a class that may yet come holds the client too; any other, and an
+    // @OnUndecodable method, is left out of the client, beside its error.
     if (!valid || reports.refusesForAType()) {
       if (!roundEnv.processingOver() && reports.mayLift()) {
         reports.drop();
@@ -386,7 +410,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                 typeVars,
                 groups,
                 infos,
-                overrides,
+                decodings,
                 typeLevelAnnotations),
             iface)) {
       return true;
@@ -645,7 +669,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       List<TypeVariableName> typeVars,
       List<List<ClientMethod>> groups,
       List<ReturnInfo> infos,
-      List<List<StatusOverride>> statusOverrides,
+      List<ErrorDecoding> decodings,
       List<AnnotationMirror> typeLevel) {
     String packageName = facadeName.packageName();
     Elements elements = processingEnv.getElementUtils();
@@ -698,7 +722,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     List<@Nullable String> decoderFields = new ArrayList<>();
     // Each decoder names its error classes, in its field's type and in the constructor that
     // builds it: as class literals, and, where it has overrides, the error type as the type
-    // argument of the chain.
+    // argument of the chain. The constructor names the error type's @OnUndecodable method too.
     Set<Lint> constructorDrawn = EnumSet.noneOf(Lint.class);
     for (int i = 0; i < methods.size(); i++) {
       ExecutableElement method = methods.get(i).element();
@@ -713,7 +737,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         fieldName = method.getSimpleName() + "Decoder" + suffix++;
       }
       TypeMirror error = Objects.requireNonNull(info.error());
-      List<StatusOverride> overrides = statusOverrides.get(i);
+      ErrorDecoding decoding = decodings.get(i);
+      List<StatusOverride> overrides = decoding.overrides();
       builder.addField(
           FieldSpec.builder(
                   ParameterizedTypeName.get(RESPONSE_ERROR_DECODER, rawClass(error)),
@@ -729,7 +754,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       if (!overrides.isEmpty()) {
         constructorDrawn.addAll(drawnByWriting(List.of(error)));
       }
-      constructor.addStatement("this.$L = $L", fieldName, decoderExpression(error, overrides));
+      constructorDrawn.addAll(
+          Deprecations.drawnBy(decoding.fallback().stream().map(Fallback::method), elements));
+      constructor.addStatement("this.$L = $L", fieldName, decoderExpression(error, decoding));
       copy.addStatement("this.$L = client.$L", fieldName, fieldName);
       decoderFields.add(fieldName);
     }
@@ -863,9 +890,18 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /**
    * Builds the {@link ResponseErrorDecoder} expression for a method: {@code
    * decoderFactory.create(E.class)} by default, or a {@code ResponseErrorDecoders} status-dispatch
-   * chain when the method carries {@link org.higherkindedj.spring.client.OnStatus} overrides.
+   * chain when the method carries {@link org.higherkindedj.spring.client.OnStatus} overrides. The
+   * error type's {@link Fallback}, where it has one, wraps the whole of either.
    */
-  private static CodeBlock decoderExpression(TypeMirror error, List<StatusOverride> overrides) {
+  private static CodeBlock decoderExpression(TypeMirror error, ErrorDecoding decoding) {
+    CodeBlock decoder = dispatchExpression(error, decoding.overrides());
+    return decoding
+        .fallback()
+        .map(fallback -> CodeBlock.join(List.of(decoder, fallback.call(rawClass(error))), ""))
+        .orElse(decoder);
+  }
+
+  private static CodeBlock dispatchExpression(TypeMirror error, List<StatusOverride> overrides) {
     ClassName errorRaw = rawClass(error);
     if (overrides.isEmpty()) {
       return CodeBlock.of("decoderFactory.create($T.class)", errorRaw);
@@ -948,6 +984,44 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       result.add(new StatusOverride(annotation.value(), errorType));
     }
     return List.copyOf(result);
+  }
+
+  /**
+   * The method the error type marks {@code @OnUndecodable}, reporting one the generated client
+   * cannot use, unless it is already reported where it is declared. It reads none where the method
+   * has no error type: its return type is refused, or is a {@code MaybePath}.
+   *
+   * @param info the method's return type as the analysis matched it, or null where it did not
+   * @param read what each error type of this client was read as, so that one is reported once,
+   *     however many methods declare it
+   */
+  private Optional<Fallback> readFallback(
+      TypeElement iface,
+      ExecutableElement method,
+      @Nullable ReturnInfo info,
+      String packageName,
+      Map<TypeElement, Optional<Fallback>> read) {
+    if (info == null || info.kind() == PathKind.MAYBE) {
+      return Optional.empty();
+    }
+    TypeMirror error = Objects.requireNonNull(info.error());
+    return read.computeIfAbsent(
+        (TypeElement) ((DeclaredType) error).asElement(),
+        errorType ->
+            switch (Fallback.of(
+                error,
+                packageName,
+                processingEnv.getElementUtils(),
+                processingEnv.getTypeUtils())) {
+              case Fallback.None _ -> Optional.empty();
+              case Fallback.Usable(Fallback fallback) -> Optional.of(fallback);
+              case Fallback.Refused(String message, boolean ofTheType) -> {
+                if (!(ofTheType && marked.reported(errorType))) {
+                  error(message, iface, method);
+                }
+                yield Optional.empty();
+              }
+            });
   }
 
   /** Extracts the {@code error()} class of an {@link OnStatus} as a {@link TypeMirror}. */

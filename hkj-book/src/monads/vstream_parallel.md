@@ -1,14 +1,14 @@
-<!-- description: Run several VStream elements' tasks at once with VStreamPar: in order or as each completes, in batches, or merged from several streams. -->
+<!-- description: Run several VStream elements' tasks at once with VStreamPar, batch elements by number or group them into time windows, and merge streams. -->
 
 # Parallel Operations: Several Elements at Once
 
-_Run the tasks for several elements at the same time, batch elements for a bulk call, and merge streams._
+_Run the tasks for several elements at the same time, group elements by number or by time, and merge streams._
 
 ~~~admonish info title="What You'll Learn"
 - Run several elements' tasks at once, up to a limit you set, keeping their order or taking each result as it arrives
 - Say how far each operation reads ahead of the consumer, and which thread reads the source
 - Choose a concurrency, and keep going when one element's task fails
-- Batch elements for a call that takes several at a time
+- Batch elements for one call, or group them into windows by when each happened, late ones included
 - Merge streams read at the same time
 ~~~
 
@@ -28,12 +28,15 @@ The code on this page uses the order feed and the `Courier` from the [VStream](v
 ```java
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vstream.VStreamPar;
+import org.higherkindedj.hkt.vstream.Watermark;
+import org.higherkindedj.hkt.vstream.Windowed;
 import org.higherkindedj.hkt.vtask.VTask;
 ```
 
@@ -143,6 +146,74 @@ A batch suits a call that takes several elements at once, such as a warehouse th
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vstream/VStreamParBook.java:packed}}
 ```
 
+## Windows over time {#windows-over-time}
+
+For a question about a period, such as the orders placed in each minute, `windowByTime(size, timeOf, watermark)` groups the elements by when each happened, which `timeOf` gives. Other streaming libraries call these tumbling windows over event time:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vstream/VStreamParBook.java:by_minute}}
+```
+
+The watermark is a time: every order placed up to it is taken to have arrived, so a window closes when it reaches the window's end. `Watermark.boundedLateness` keeps the watermark ten seconds behind the latest order seen, so the minute from 09:00 is given once an order placed at 09:01:10 or later arrives. Any order for that minute after that is late.
+
+Each result is a `Windowed`, either a `Window` or a `Late` element. The type is sealed, so a `switch` has to handle both:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vstream/VStreamParBook.java:window_or_late}}
+```
+
+To leave late elements out, give nothing for them:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vstream/VStreamParBook.java:per_minute}}
+```
+
+To correct a count already given, add a late element to it by its `start()`, even if it is the first for that window:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vstream/VStreamParBook.java:corrected}}
+```
+
+Here six orders reach the feed. Edsger's was placed at 09:00:58 and arrives after Alan's, placed at 09:01:04. Ken's was placed at 09:00:20 and arrives last:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vstream/VStreamParBook.java:windows}}
+```
+
+Edsger's order is in its own minute, though it arrived after one from the next. Barbara's, placed at 09:01:30, closes the first minute, so Ken's is `Late`, and only the corrected count has it.
+
+| Question | Answer |
+|---|---|
+| Which times are in a window? | From its `start()` up to, and not including, its `end()` |
+| Where do windows start? | At multiples of `size` from 1970-01-01T00:00Z, so days start at midnight UTC, and seven-day windows on a Thursday |
+| Which elements are late? | Only those whose window has closed. An element further behind than the lateness still goes in its window while that is open |
+| What does a period with no elements give? | Nothing |
+| In what order are windows given? | In time order, each with its elements in the order they arrived |
+| What happens when the stream ends? | The windows still open are given |
+| What happens when the source goes quiet? | The open windows wait for the next element, since no clock closes them |
+| What happens when an element has failed? | It passes through in its place, and the windows stay open for the elements after it |
+
+To go on after a failed element, put a `recover` after the step that turns each `Windowed` into a result. A `recoverWith` goes before `windowByTime`. It replaces the rest of the stream, so after `windowByTime` it loses the open windows, with no error.
+
+### Choosing the lateness {#choosing-the-lateness}
+
+A longer lateness makes fewer elements late, gives each window later, and holds more in memory. With 100 elements to each second of their own time, five-second windows hold about 550 elements with a lateness of 500 milliseconds, and 6,500 with a minute. While the times do not move on, no window closes, and what is held grows without a limit. Closing a window takes time in proportion to the windows left open, so a lateness thousands of times the size is slow.
+
+The lateness is measured in the elements' own times, not in how long they take to arrive. A feed replayed from a log can give an hour of orders in a second. The operations before `windowByTime` decide how much you need:
+
+| Before `windowByTime` | The lateness has to cover |
+|---|---|
+| `map`, `mapTask`, `parEvalMap` | How far out of order the source is, since these keep the order |
+| `parEvalMapUnordered` | That, and how far the times of other elements run on while a slow task holds one back |
+| `flatMap` | How far out of order any one element's stream is, or how far one reaches past the earliest time in any later one, whichever is more |
+| `merge` | How far out of order each source is, and how far one can run ahead of another |
+
+After it, `flatMap`, `mapTask` and `parEvalMap` keep the windows in time order, and `parEvalMapUnordered` does not. `parEvalMap` waits for a batch of windows before it gives the first, so on a live feed use `mapTask` to act on each window as it closes.
+
+~~~admonish warning title="One wrong clock makes the rest late"
+An element with a time far ahead of the others moves the watermark there, which closes every window that ends by then. The elements after it are late until their times reach an open window, and code that leaves late ones out gives nothing, with no error. Refuse it first: `filter(order -> order.placedAt().isBefore(clock.instant().plusSeconds(60)))`, with a `java.time.Clock`, allows a clock a minute fast. Count the late ones too, so that you notice.
+~~~
+
 ## Merging streams {#merge-concurrent-multi-source-consumption}
 
 `VStreamPar.merge` reads several streams at the same time, each on a virtual thread of its own, and gives each element as it arrives from any of them. The sources' threads do not see the caller's `ScopedValue` bindings, nor hold its registered thread-locals:
@@ -166,13 +237,14 @@ A `VStream` is read by pulling, so a consumer that stops pulling stops the readi
 | `parEvalMap`, `parEvalFlatMap` | One batch of up to `concurrency` elements, at a pull |
 | `parEvalMapUnordered` | Up to `concurrency` elements whose results are not yet pulled |
 | `chunk(size)`, `mapChunked(size, f)` | One batch of up to `size` elements |
+| `windowByTime(size, timeOf, watermark)` | Every element up to the next that is late or closes a window |
 | `merge` of several streams | Every element its sources give, without a limit |
 
-Those bounds are why a `VStream` needs no backpressure protocol, the signal by which a consumer tells a producer how much it can take, of the kind Project Reactor's streams use. When the consumer is slow, the operation waits, and a waiting virtual thread holds no platform thread. A merge of several streams is the exception, as its warning says.
+Those bounds are why a `VStream` needs no backpressure protocol, the signal by which a consumer tells a producer how much it can take, of the kind Project Reactor's streams use. When the consumer is slow, the operation waits, and a waiting virtual thread holds no platform thread. There are two exceptions. A merge of several streams reads without waiting, as its warning says. What `windowByTime` holds depends on the elements' times, as [Choosing the lateness](#choosing-the-lateness) says.
 
 ## On a `VStreamPath` {#on-a-vstreampath}
 
-[`VStreamPath`](../effect/path_vstream.md) has `parEvalMap`, `parEvalMapUnordered`, `chunk` and `mapChunked` too:
+[`VStreamPath`](../effect/path_vstream.md) has `parEvalMap`, `parEvalMapUnordered`, `chunk`, `mapChunked` and `windowByTime` too:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vstream/VStreamParBook.java:path}}
@@ -194,6 +266,7 @@ Those bounds are why a `VStream` needs no backpressure protocol, the signal by w
 | `VStreamPar.merge(streams)`, `VStreamPar.merge(first, second)` | Reads every stream at once, and gives each element as it arrives |
 | `stream.chunk(size)`, `stream.chunkWhile(test)` | Batches of up to `size` elements, or of neighbours that pass the test |
 | `stream.mapChunked(size, f)` | Applies `f` to each batch, and flattens the lists it gives |
+| `stream.windowByTime(size, timeOf, watermark)` | Groups elements by their own time, and gives each window, and each late element, as a `Windowed` |
 
 ## When to use parallel operations {#when-to-use-them}
 
@@ -202,6 +275,7 @@ Those bounds are why a `VStream` needs no backpressure protocol, the signal by w
 | A task for each element, several at once, results in order | `parEvalMap` |
 | The same, each result as soon as it is ready | `parEvalMapUnordered` |
 | One call for several elements | `chunk`, then `parEvalMap` |
+| A total for each minute, or any other period | `windowByTime`, then a `switch` on each `Windowed` |
 | Elements from several sources as they arrive | `merge`, with endless sources bounded |
 | One task at a time, on the caller's thread | `mapTask`, on the [VStream](vstream.md#shaping-a-stream) page |
 | A few independent tasks, not a stream | [Structured Concurrency](vtask_scope.md) |

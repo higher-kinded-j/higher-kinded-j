@@ -7,10 +7,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
+import org.higherkindedj.hkt.Applicative;
+import org.higherkindedj.hkt.Kind;
+import org.higherkindedj.hkt.TypeArity;
+import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.optics.Affine;
 import org.higherkindedj.optics.Iso;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Prism;
+import org.higherkindedj.optics.Traversal;
 import org.higherkindedj.optics.util.Traversals;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -323,6 +328,40 @@ class OpticLawsTest {
       assertThatThrownBy(() -> PrismLaws.assertMatchBuild(PARSE_INT, "nope"))
           .isInstanceOf(AssertionError.class)
           .hasMessageContaining("MATCHING");
+    }
+
+    @Test
+    @DisplayName("a traversal whose modify disagrees with modifyF fails modify consistency")
+    void disagreeingTraversalFailsModifyConsistency() {
+      Traversal<List<String>, String> delegate = Traversals.forList();
+      Traversal<List<String>, String> inconsistent =
+          new Traversal<>() {
+            @Override
+            public <F extends WitnessArity<TypeArity.Unary>> Kind<F, List<String>> modifyF(
+                Function<String, Kind<F, String>> f,
+                List<String> source,
+                Applicative<F> applicative) {
+              return delegate.modifyF(f, source, applicative);
+            }
+
+            @Override
+            public List<String> modify(Function<String, String> f, List<String> source) {
+              return source;
+            }
+          };
+
+      assertThatThrownBy(
+              () ->
+                  TraversalLaws.assertModifyConsistentWithModifyF(
+                      inconsistent, List.of("a", "b"), String::toUpperCase))
+          .isInstanceOf(AssertionError.class)
+          .hasMessageContaining("modify consistency");
+      assertThatThrownBy(
+              () ->
+                  TraversalLaws.assertTraversalLaws(
+                      inconsistent, List.of("a", "b"), String::toUpperCase, s -> s + "!"))
+          .isInstanceOf(AssertionError.class)
+          .hasMessageContaining("modify consistency");
     }
   }
 }

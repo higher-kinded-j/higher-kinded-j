@@ -337,6 +337,12 @@ public interface Prism<S extends @Nullable Object, A extends @Nullable Object>
             ? app.map(self::build, traversal.modifyF(f, focus.get(), app))
             : app.of(source);
       }
+
+      @Override
+      public S modify(Function<B, B> f, S source) {
+        Optional<@NonNull A> focus = self.getOptional(source);
+        return focus.isPresent() ? self.build(traversal.modify(f, focus.get())) : source;
+      }
     };
   }
 

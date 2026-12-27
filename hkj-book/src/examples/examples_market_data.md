@@ -75,7 +75,7 @@ One line to *run* it. The rest is composition.
     <span class="pipeline-arrow">→</span>
     <span class="pipeline-node pn-orange">risk assess</span>
     <span class="pipeline-arrow">→</span>
-    <span class="pipeline-node pn-red">chunk(5)</span>
+    <span class="pipeline-node pn-red">windowByTime(5s)</span>
     <span class="pipeline-arrow">→</span>
     <span class="pipeline-node pn-red">detect</span>
     <span class="pipeline-arrow">→</span>
@@ -215,8 +215,9 @@ record RiskAssessment(EnrichedTick tick, double riskScore, List<String> flags) {
     boolean isHighRisk() { return riskScore > 0.7; }
 }
 
-// Aggregate view over a window of ticks
-record AggregatedView(Symbol symbol, Price vwap, Price bestBid, Price bestAsk,
+// Aggregate view over one symbol's ticks in a window
+record AggregatedView(Symbol symbol, Instant windowStart, Instant windowEnd,
+                      Price vwap, Price bestBid, Price bestAsk,
                       Volume totalVolume, int tickCount, double maxRiskScore) {
     Price spread() { return bestAsk.subtract(bestBid); }
 }
@@ -243,8 +244,8 @@ Every HKJ feature used in the pipeline, mapped to the stage where it appears:
 | **Enrich** | `Par.map2` | Run two VTasks in parallel, combine | [Building](market_building.md#step-3) |
 | **Enrich** | `VStreamPar.parEvalMap` | Bounded parallel map, order preserved | [Building](market_building.md#step-3) |
 | **Risk** | `parEvalMap` | Bounded parallel map, order preserved | [Building](market_building.md#step-4) |
-| **Window** | `VStream.chunk` | Group elements into fixed-size batches | [Building](market_building.md#step-5) |
-| **Aggregate** | `VStream.map` | Transform each chunk into a summary | [Building](market_building.md#step-5) |
+| **Window** | `VStream.windowByTime` | Group elements by their own time, and hand on the late ones | [Building](market_building.md#step-5) |
+| **Aggregate** | `VStream.mapTask`, then `flatMap` | Turn each window into a summary for each symbol, and report a late tick | [Building](market_building.md#step-5) |
 | **Detect** | `VStream.flatMap` | Each element produces zero or more results | [Alerts](market_alerts.md#step-6) |
 | **Dispatch** | `VStream.mapTask` | Apply effectful function per element | [Alerts](market_alerts.md#step-6) |
 | **Dispatch** | `Scope.allSucceed` | Fork/join, all channels must succeed | [Alerts](market_alerts.md#step-6) |

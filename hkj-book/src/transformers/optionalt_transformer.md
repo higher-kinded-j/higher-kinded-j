@@ -20,9 +20,9 @@
 ~~~
 
 ~~~admonish note title="Path First, Stack Later"
-For most use cases, [`OptionalPath<A>`](../effect/path_maybe.md#optionalpath) (or [`MaybePath<A>`](../effect/path_maybe.md) for the FP-native equivalent) is the better starting point. It wraps `OptionalT` in a fluent API that hides the witness types and `Kind` widening.
+For most use cases, [`OptionalPath<A>`](../effect/path_maybe.md#optionalpath) (or [`MaybePath<A>`](../effect/path_maybe.md) for the FP-native equivalent) is the better starting point. It holds a plain `Optional` and has no outer monad, so there are no witness types and no `Kind` widening calls. [`JavaOptionalContext`](../effect/effect_contexts_optional.md) is the class that wraps `OptionalT`, over `IO`.
 
-Reach for raw `OptionalT` only when you need to combine optionality with a specific outer monad (`CompletableFuture`, `IO`, `VTask`, custom) or when you are writing polymorphic library code that names `MonadError<F, Unit>`.
+Reach for raw `OptionalT` only when you need to combine optionality with another outer monad (`CompletableFuture`, `VTask`, custom) or when you are writing polymorphic library code that names `MonadError<F, Unit>`.
 ~~~
 
 ---
@@ -65,7 +65,7 @@ OptionalPath<UserPreferences> getPreferences(String userId) {
 }
 ```
 
-Use this whenever the outer monad is one Path already wraps.
+Use this when each lookup has its answer already.
 
 ### With raw `OptionalT`
 
@@ -308,7 +308,7 @@ They operate at different levels of the transformer stack.
 ~~~admonish warning title="Common Mistakes"
 - **Null vs. empty confusion:** `OptionalT.liftF` treats a `null` value inside `F<A>` as `Optional.empty()`. If you want to explicitly signal absence, use `OptionalT.none` rather than relying on null propagation.
 - **Unit as error type:** when using `handleErrorWith`, the handler function receives `Unit.INSTANCE`, not a descriptive error. If you need typed error information, consider [`EitherT`](eithert_transformer.md) instead.
-- **Reaching for the transformer when `OptionalPath` would do:** if your outer monad is one Path already wraps, `OptionalPath` is shorter, has less ceremony, and reads more naturally.
+- **Reaching for the transformer when `OptionalPath` would do:** if each lookup has its answer already, there is no outer monad to combine, and `OptionalPath` is shorter.
 ~~~
 
 ---
