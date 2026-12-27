@@ -185,6 +185,7 @@ Traversals cover a tree nested in a record or flat in a table's rows, and a fold
 - **A package-private type can have its `@PathSource` Path in another package** ([#956](https://github.com/higher-kinded-j/higher-kinded-j/issues/956)). With a `targetPackage`, the generated Path imported the type for a link in its Javadoc, and did not compile. It now names a type that package cannot see without importing it.
 - **A nullness checker lets a value that may be null reach a Path's `equals`** ([#2037](https://github.com/higher-kinded-j/higher-kinded-j/issues/2037)). Each Path's `equals` said its parameter is never null, so NullAway refused `path.equals(other)` where `other` may be null. They now take a nullable value, as `Object.equals` does.
 - **`TryPath.via` and `then` let an `Error` through, as `map` does** ([#2091](https://github.com/higher-kinded-j/higher-kinded-j/issues/2091)). So do `flatMap` and `handleErrorWith` on `Try`'s `MonadError`. All four turned a stack overflow into an ordinary failure, for the next `recover` to answer. See [What a running program can notice](#runtime-changes).
+- **A bulkhead with `maxWait` set no longer turns callers away while permits are free** ([#2137](https://github.com/higher-kinded-j/higher-kinded-j/issues/2137)). It counted every arrival as a waiter, so more than `maxWait` at once met a `BulkheadFullException`. A caller now tries for a permit first. A fair bulkhead still keeps free permits for its queue, and can turn away a new caller while that is full.
 
 ---
 
