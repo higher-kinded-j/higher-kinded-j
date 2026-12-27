@@ -18,6 +18,15 @@ import java.util.Objects;
 public sealed interface Watermark permits BoundedLateness {
 
   /**
+   * How far the watermark stays behind the latest time seen, as {@link #boundedLateness} was given
+   * it. It is here for code that holds a watermark and has to say what it allows, such as a
+   * configuration that logs its settings.
+   *
+   * @return The lateness. Never null, and never negative.
+   */
+  Duration lateness();
+
+  /**
    * A watermark that stays {@code lateness} behind the latest time seen, so an element whose time
    * is less than that much earlier is still in its window, however long it took to arrive. With
    * {@link Duration#ZERO}, a window closes at the first element from its end or later, which suits

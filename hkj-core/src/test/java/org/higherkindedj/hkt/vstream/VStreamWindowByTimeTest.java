@@ -703,6 +703,13 @@ class VStreamWindowByTimeTest {
     }
 
     @Test
+    @DisplayName("of boundedLateness can be read back from the watermark")
+    void latenessIsReadBack() {
+      assertThat(HALF_A_SECOND.lateness()).isEqualTo(Duration.ofMillis(500));
+      assertThat(IN_ORDER.lateness()).isEqualTo(Duration.ZERO);
+    }
+
+    @Test
     @DisplayName("of a window or a late element cannot be null")
     void components() {
       Instant start = Instant.EPOCH;
