@@ -176,6 +176,24 @@ class VStreamWindowByTimeTest {
     }
 
     @Test
+    @DisplayName("is right when a long cannot count the windows between it and 1970")
+    void moreWindowsThanALongCounts() {
+      Duration threeNanos = Duration.ofNanos(3);
+      Instant past = Instant.ofEpochSecond(-40_000_000_000L);
+      Instant future = Instant.ofEpochSecond(40_000_000_000L);
+
+      // 4 * 10^19 nanoseconds is one more than a multiple of three
+      assertThatVStream(
+              VStream.of(new Reading(past), new Reading(future))
+                  .windowByTime(threeNanos, Reading::at, IN_ORDER))
+          .producesElements(
+              new Window<>(
+                  past.minusNanos(2), past.plusNanos(1), NonEmptyList.of(new Reading(past))),
+              new Window<>(
+                  future.minusNanos(1), future.plusNanos(2), NonEmptyList.of(new Reading(future))));
+    }
+
+    @Test
     @DisplayName("holds its elements in the order they arrived")
     void arrivalOrder() {
       assertThatVStream(fiveSeconds(readings(300, 100, 200), HALF_A_SECOND))

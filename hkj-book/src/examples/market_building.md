@@ -174,6 +174,13 @@ resource leak with concurrent streams. The *structured concurrency* design princ
 this cleanup happens automatically.
 ~~~
 
+~~~admonish warning title="One exchange's wrong clock makes the others late"
+[Step 5](#step-5) puts the merged ticks in windows by their own timestamps. A tick timed far ahead
+closes the windows before it for every exchange, so ticks from the others are then too late. The
+simulated feeds keep the same time. A live `ExchangeFeed` should refuse such a tick before the
+merge, with a `filter` as in [Choosing the lateness](../monads/vstream_parallel.md#choosing-the-lateness).
+~~~
+
 ~~~admonish note title="Design Decision: Why merge over concat or interleave?"
 Three options for combining streams:
 - **`concat`** (sequential): drains stream A completely, then stream B. Unusable for

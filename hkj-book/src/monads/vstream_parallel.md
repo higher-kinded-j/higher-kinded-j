@@ -180,6 +180,7 @@ Edsger's order is in its own minute, though it arrived after one from the next. 
 |---|---|
 | Which times are in a window? | From its `start()` up to, and not including, its `end()` |
 | Where do windows start? | At multiples of `size` from 1970-01-01T00:00Z, so days start at midnight UTC, and seven-day windows on a Thursday |
+| Which elements are late? | Only those whose window has closed. An element further behind than the lateness still goes in its window while that is open |
 | What does a period with no elements give? | Nothing |
 | In what order are windows given? | In time order, each with its elements in the order they arrived |
 | What happens when the stream ends? | The windows still open are given |
@@ -188,7 +189,7 @@ Edsger's order is in its own minute, though it arrived after one from the next. 
 
 ### Choosing the lateness {#choosing-the-lateness}
 
-A longer lateness makes fewer elements late, gives each window later, and holds more in memory. At 100 elements a second, five-second windows hold about 550 elements with a lateness of 500 milliseconds, and 6,500 with a minute.
+A longer lateness makes fewer elements late, gives each window later, and holds more in memory. With 100 elements to each second of their own time, five-second windows hold about 550 elements with a lateness of 500 milliseconds, and 6,500 with a minute. Only a later time closes a window. While the times do not move on, no window is given, and what is held grows without a limit.
 
 The lateness is measured in the elements' own times, not in how long they take to arrive. A feed replayed from a log can give an hour of orders in a second. The operations before `windowByTime` decide how much you need:
 
@@ -202,7 +203,7 @@ The lateness is measured in the elements' own times, not in how long they take t
 After it, `flatMap`, `mapTask` and `parEvalMap` keep the windows in time order, and `parEvalMapUnordered` does not. `parEvalMap` waits for a batch of windows before it gives the first, so on a live feed use `mapTask` to act on each window as it closes.
 
 ~~~admonish warning title="One wrong clock makes the rest late"
-An element with a time far ahead of the others moves the watermark there. Every element after it is late until their times catch up, and code that leaves late elements out then gives nothing, without an error. Refuse such an element first: `filter(order -> order.placedAt().isBefore(clock.instant().plusSeconds(60)))`, with a `java.time.Clock`, allows a clock a minute fast. Count the late ones too, so that you notice.
+An element with a time far ahead of the others moves the watermark there, which closes every window that ends by then. The elements after it are late until their times reach a window that is not closed, and code that leaves late elements out then gives nothing, without an error. Refuse such an element first: `filter(order -> order.placedAt().isBefore(clock.instant().plusSeconds(60)))`, with a `java.time.Clock`, allows a clock a minute fast. Count the late ones too, so that you notice.
 ~~~
 
 ## Merging streams {#merge-concurrent-multi-source-consumption}

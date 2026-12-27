@@ -1010,9 +1010,9 @@ public interface VStream<A> extends VStreamKind<A> {
    * <p><b>Late elements:</b> An element whose window has already closed is given as a {@link
    * Windowed.Late}, in its place in the stream, so it is not lost and no window is given twice. An
    * element behind the watermark is not late while its window is open. One element with a time far
-   * ahead of the others moves the watermark there, and every element after it is late until their
-   * times catch up. Leave such an element out first, with a {@link #filter} that refuses a time
-   * well past the present.
+   * ahead of the others moves the watermark there, which closes every window that ends by then. The
+   * elements after it are late until their times reach a window that is not closed. Leave such an
+   * element out first, with a {@link #filter} that refuses a time well past the present.
    *
    * <p><b>Order:</b> The lateness has to cover how far out of order the elements arrive here. It is
    * measured in the elements' own times, not in how long they take to arrive: a source replayed
@@ -1035,9 +1035,11 @@ public interface VStream<A> extends VStreamKind<A> {
    * closes.
    *
    * <p><b>Memory:</b> The windows still open are held in memory with every element in them, so what
-   * is held grows with the lateness as well as with the size: at 100 elements a second and windows
-   * of five seconds, about 550 elements with a lateness of 500 milliseconds, and 6,500 with a
-   * minute. A stream whose times span less than the lateness is held whole, until its end.
+   * is held grows with the lateness as well as with the size: with 100 elements to each second of
+   * their own time and windows of five seconds, about 550 elements with a lateness of 500
+   * milliseconds, and 6,500 with a minute. Only a later time closes a window, so while the times do
+   * not move on, what is held grows without a limit. A stream whose times span less than the
+   * lateness is held whole, until its end.
    *
    * <p><b>Failures:</b> A failed element, such as one whose {@link #mapTask} task failed, is passed
    * on in its place, and the open windows are kept, so a {@link #recover} after this goes on with

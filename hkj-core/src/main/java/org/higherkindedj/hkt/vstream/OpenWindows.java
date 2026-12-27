@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.hkt.vstream;
 
+import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -24,6 +25,8 @@ import org.higherkindedj.hkt.util.FList.Nil;
  * @param <A> the element type
  */
 final class OpenWindows<A> {
+
+  private static final BigInteger NANOS_PER_SECOND = BigInteger.valueOf(1_000_000_000);
 
   private final Duration size;
   private final BoundedLateness watermark;
@@ -116,12 +119,21 @@ final class OpenWindows<A> {
   /**
    * The start of the window a time falls in. Windows are counted from 1970-01-01T00:00Z, and a time
    * before that is in a window that starts at or before it, as any other is.
+   *
+   * <p>It is found from how far into its window the time is, since a long cannot count the windows
+   * from 1970 if they are short and the time is far from it.
    */
   private Instant startOf(Instant time) {
-    long windows = Duration.between(Instant.EPOCH, time).dividedBy(size);
-    Instant start = Instant.EPOCH.plus(size.multipliedBy(windows));
-    // The division rounds towards 1970, which for a time before then can be the next window
-    return start.isAfter(time) ? start.minus(size) : start;
+    // Unlike a remainder, mod is never negative, so a time before 1970 needs no correction
+    BigInteger[] intoWindow =
+        nanos(time.getEpochSecond(), time.getNano())
+            .mod(nanos(size.getSeconds(), size.getNano()))
+            .divideAndRemainder(NANOS_PER_SECOND);
+    return time.minus(Duration.ofSeconds(intoWindow[0].longValue(), intoWindow[1].longValue()));
+  }
+
+  private static BigInteger nanos(long seconds, int nanos) {
+    return BigInteger.valueOf(seconds).multiply(NANOS_PER_SECOND).add(BigInteger.valueOf(nanos));
   }
 
   /** Links windows taken off the front of a list back onto it, in the order they were in. */
