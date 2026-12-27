@@ -2840,6 +2840,27 @@ class ClassFileReprocessingTest {
       return declared("Holder", annotation + "\npublic record Holder(" + type + " held) {}\n");
     }
 
+    /** A {@code @ViaConstructor} lens over a {@code LaterLine<String>} that {@code order} takes. */
+    private static Arguments rebuiltOverLaterLine(String shape, String attributes, String order) {
+      return arguments(
+          "an @ImportOptics @ViaConstructor lens over it, given type arguments, " + shape,
+          List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+          List.of(
+              declared("Order", order),
+              declared(
+                  "OrderOpticsSpec",
+                  """
+                  @ImportOptics
+                  public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                    @ViaConstructor%s
+                    Lens<Order, LaterLine<String>> line();
+                  }
+                  """
+                      .formatted(attributes))),
+          "com/example/OrderOptics.java",
+          "Lens<Order, LaterLine<String>> line()");
+    }
+
     private static String algebra(String name) {
       return """
           @EffectAlgebra
@@ -3046,6 +3067,55 @@ class ClassFileReprocessingTest {
                       """)),
               "com/example/OrderOptics.java",
               "Prism<Order, LaterLine<String>> late()"),
+          rebuiltOverLaterLine(
+              "with no parameterOrder",
+              "",
+              """
+              public record Order(LaterLine<String> line, int quantity) {}
+              """),
+          rebuiltOverLaterLine(
+              "ahead of a variable-arity array passed whole",
+              "(parameterOrder = {\"line\", \"quantities\"})",
+              """
+              public class Order {
+                public Order(LaterLine<String> line, int... quantities) {}
+                public LaterLine<String> line() { return null; }
+                public int[] quantities() { return null; }
+              }
+              """),
+          rebuiltOverLaterLine(
+              "as an element of a variable-arity array",
+              "(parameterOrder = {\"quantity\", \"line\"})",
+              """
+              public class Order {
+                @SafeVarargs
+                public Order(int quantity, LaterLine<String>... line) {}
+                public LaterLine<String> line() { return null; }
+                public int quantity() { return 0; }
+              }
+              """),
+          rebuiltOverLaterLine(
+              "through one of two constructors that take it",
+              "(parameterOrder = {\"line\", \"code\"})",
+              """
+              public class Order {
+                public Order(LaterLine<String> line, Object code) {}
+                public Order(LaterLine<String> line, String code) {}
+                public LaterLine<String> line() { return null; }
+                public String code() { return null; }
+              }
+              """),
+          rebuiltOverLaterLine(
+              "through one of two variable-arity constructors that take it",
+              "(parameterOrder = {\"line\", \"code\"})",
+              """
+              public class Order {
+                public Order(LaterLine<String> line, Object... codes) {}
+                public Order(LaterLine<String> line, String... codes) {}
+                public LaterLine<String> line() { return null; }
+                public String code() { return null; }
+              }
+              """),
           arguments(
               "@GenerateFocus on a record a navigator steps into",
               List.of(

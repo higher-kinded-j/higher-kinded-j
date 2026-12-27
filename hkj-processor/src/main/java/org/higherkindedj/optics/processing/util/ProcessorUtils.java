@@ -2805,9 +2805,28 @@ public final class ProcessorUtils {
    *     written identically to {@code to}
    */
   public static boolean assignableAsWritten(Types types, TypeMirror from, TypeMirror to) {
-    return types.isAssignable(from, to)
-        || WrittenType.partsOf(from).anyMatch(part -> part.getKind() == TypeKind.ERROR)
-            && qualifiedTypeName(from).equals(qualifiedTypeName(to));
+    return types.isAssignable(from, to) || hiddenAndWrittenAlike(from, to);
+  }
+
+  /**
+   * Whether {@code type} is a subtype of {@code other}, or names a hidden type and is written
+   * alike, as {@link #assignableAsWritten} reads the two. Two overloads that share a parameter of
+   * such a type are compared so, since {@link Types#isSubtype} says neither takes the other's.
+   *
+   * @param types the type utilities
+   * @param type the type asked about
+   * @param other the type it may be a subtype of
+   * @return {@code true} if {@code type} is a subtype of {@code other}, or names a hidden type
+   *     written identically to {@code other}
+   */
+  public static boolean subtypeAsWritten(Types types, TypeMirror type, TypeMirror other) {
+    return types.isSubtype(type, other) || hiddenAndWrittenAlike(type, other);
+  }
+
+  /** Whether a type names one {@code javac} hides, and is written as {@code other} is. */
+  private static boolean hiddenAndWrittenAlike(TypeMirror type, TypeMirror other) {
+    return WrittenType.partsOf(type).anyMatch(part -> part.getKind() == TypeKind.ERROR)
+        && qualifiedTypeName(type).equals(qualifiedTypeName(other));
   }
 
   /** How a rendered type spells a class: within its enclosing classes, or with its package too. */
