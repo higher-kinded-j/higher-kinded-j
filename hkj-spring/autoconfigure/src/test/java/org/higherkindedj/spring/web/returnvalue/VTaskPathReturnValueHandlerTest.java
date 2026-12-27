@@ -9,11 +9,14 @@ import static org.awaitility.Awaitility.await;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.AsyncEvent;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VTaskPath;
@@ -211,6 +214,50 @@ class VTaskPathReturnValueHandlerTest {
         assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
       } finally {
         released.countDown();
+      }
+    }
+
+    @Test
+    @DisplayName("A timeout during the write waits for it, so Spring's own 503 never replaces it")
+    void timeoutDuringTheWriteWaitsForIt() throws Exception {
+      SlowBody body = new SlowBody();
+      CountDownLatch handed = new CountDownLatch(1);
+      // Finishes only once the handler has returned, so the write runs on the task's own thread
+      VTaskPath<SlowBody> path =
+          Path.vtask(
+              () -> {
+                if (!handed.await(5, TimeUnit.SECONDS)) {
+                  throw new IllegalStateException("the handler did not return");
+                }
+                return body;
+              });
+      try {
+        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+        handed.countDown();
+        assertThat(body.awaitWriting()).isTrue();
+
+        // The container's async timeout event, while the completion callback holds the response
+        CompletableFuture<Void> timingOut =
+            CompletableFuture.runAsync(
+                () -> {
+                  try {
+                    asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
+                  } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                  }
+                });
+        assertThatThrownBy(() -> timingOut.get(200, TimeUnit.MILLISECONDS))
+            .as("the timeout returned while the response was still being written")
+            .isInstanceOf(TimeoutException.class);
+
+        body.release();
+        timingOut.get(5, TimeUnit.SECONDS);
+
+        assertThat(WebAsyncUtils.getAsyncManager(webRequest).getConcurrentResult()).isNull();
+        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.OK.value());
+        assertThat(mockResponse.getContentAsString()).contains("written whole");
+      } finally {
+        body.release();
       }
     }
 

@@ -5,6 +5,7 @@ package org.higherkindedj.spring.web.returnvalue;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.higherkindedj.hkt.effect.CompletableFuturePath;
 import org.higherkindedj.spring.http.ErrorStatus;
@@ -139,6 +140,9 @@ public class CompletableFuturePathReturnValueHandler
     // after a timeout the container completes (and may recycle) the request, so a late
     // completion must not touch the response object.
     AtomicBoolean responseWritten = new AtomicBoolean(false);
+    // Opens once the completion callback has settled the request, for a timeout that lost the race
+    // to wait behind
+    CountDownLatch completionSettled = new CountDownLatch(1);
 
     CompletableFuture<?> future = path.run();
 
@@ -146,8 +150,11 @@ public class CompletableFuturePathReturnValueHandler
         () -> {
           // If completion already won the write race it owns the response and will settle the
           // request — do NOT cancel or setResult here, or we could complete/recycle the response
-          // out from under the completion callback's in-flight write.
+          // out from under the completion callback's in-flight write. Wait for that write
+          // instead: returning with the request unsettled hands it to Spring's own timeout
+          // handling, which answers 503 over the response being written.
           if (!responseWritten.compareAndSet(false, true)) {
+            JsonResponses.awaitSettled(completionSettled);
             return;
           }
           try {
@@ -188,6 +195,8 @@ public class CompletableFuturePathReturnValueHandler
             // An Error too: the future would swallow it, and nothing else settles the request
             log.error("Failed to write async response", e);
             deferredResult.setErrorResult(e);
+          } finally {
+            completionSettled.countDown();
           }
         });
 

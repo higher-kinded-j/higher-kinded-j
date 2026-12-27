@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -174,6 +175,9 @@ public class VTaskPathReturnValueHandler
     // after a timeout the container completes (and may recycle) the request, so a late
     // completion must not touch the response object.
     AtomicBoolean responseWritten = new AtomicBoolean(false);
+    // Opens once the completion callback has settled the request, for a timeout that lost the race
+    // to wait behind
+    CountDownLatch completionSettled = new CountDownLatch(1);
 
     long startNanos = System.nanoTime();
     // Each step that runs on a thread of its own takes the request's context here, on the request's
@@ -191,11 +195,14 @@ public class VTaskPathReturnValueHandler
             () -> {
               // If completion already won the write race it owns the response and will settle
               // the request — do NOT cancel or setResult here, or we could complete/recycle the
-              // response out from under the completion callback's in-flight write. The winner
+              // response out from under the completion callback's in-flight write. Wait for that
+              // write instead: returning with the request unsettled hands it to Spring's own
+              // timeout handling, which answers 503 over the response being written. The winner
               // of the CAS is the one request handler that records metrics, so a timeout is
               // filed exactly once and as a timeout — not as the CancellationException that
               // cancel() completes the future with.
               if (!responseWritten.compareAndSet(false, true)) {
+                JsonResponses.awaitSettled(completionSettled);
                 return;
               }
               try {
@@ -251,6 +258,8 @@ public class VTaskPathReturnValueHandler
             // An Error too: the future would swallow it, and nothing else settles the request
             log.error("Failed to write async response", e);
             deferredResult.setErrorResult(e);
+          } finally {
+            completionSettled.countDown();
           }
         };
     // The thread that settles the future writes the response, and a serialiser or a declared status
