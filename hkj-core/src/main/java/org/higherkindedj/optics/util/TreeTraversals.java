@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -20,6 +21,7 @@ import java.util.function.Function;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monoid;
+import org.higherkindedj.hkt.Monoids;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.list.ListKindHelper;
@@ -547,6 +549,12 @@ public final class TreeTraversals {
    * later lookup, until the fold finishes. The walk keeps its own stack, so a deep chain cannot
    * overflow the thread's.
    *
+   * <p>The nodes are combined through {@link Monoid#combineMapped}, so a monoid with a linear
+   * {@code combineAll}, such as {@link Monoids#list()}, folds in linear time. A node's children are
+   * looked up when the node after it is asked for. A {@code combineAll} that reads its elements
+   * more than once walks again on each reading, so for such a monoid the lookup is called more than
+   * once for a node.
+   *
    * <p>The fold does not report a key it skipped or a limit it reached. The lookup may lead
    * anywhere, not only to children: one that gives a type's supertype walks an inheritance chain
    * upwards.
@@ -583,7 +591,7 @@ public final class TreeTraversals {
       @Override
       public <M> M foldMap(
           final Monoid<M> monoid, final Function<? super A, ? extends M> f, final A source) {
-        return walk(key, children, maxDepth, new ArrayDeque<>(), monoid, f, source);
+        return monoid.combineMapped(() -> new Walk<K, A>(key, children, maxDepth, source), f);
       }
     };
   }
@@ -658,7 +666,9 @@ public final class TreeTraversals {
    *
    * <p>With the index dropped, this is {@code reachable(key, children, maxDepth)}: see it for the
    * order, the visited keys and when the lookup is called. A search such as {@code findWithIndex}
-   * or {@code exists} stops the walk, and the lookups, at its answer.
+   * or {@code exists} stops the walk, and the lookups, at its answer. As there, a monoid whose
+   * {@code combineAll} reads its elements more than once has the lookup called again on each
+   * reading.
    *
    * <p>Example:
    *
@@ -696,23 +706,9 @@ public final class TreeTraversals {
           final Monoid<M> monoid,
           final BiFunction<? super Trail<A>, ? super A, ? extends M> f,
           final A source) {
-        final Deque<Iterator<? extends A>> path = new ArrayDeque<>();
-        final Deque<Trail<A>> trails = new ArrayDeque<>();
-        return walk(
-            key,
-            children,
-            maxDepth,
-            path,
-            monoid,
-            node -> {
-              while (trails.size() >= path.size()) {
-                trails.pop();
-              }
-              final Trail<A> trail = new Trail<>(node, trails.peek());
-              trails.push(trail);
-              return f.apply(trail, node);
-            },
-            source);
+        final Iterable<Trail<A>> found =
+            () -> trailsOf(new Walk<K, A>(key, children, maxDepth, source));
+        return monoid.combineMapped(found, trail -> f.apply(trail, trail.node()));
       }
     };
   }
@@ -727,42 +723,107 @@ public final class TreeTraversals {
     }
   }
 
+  /** Gives each node of a walk its trail as the node is handed out, before any function runs. */
+  private static <K, A> Iterator<Trail<A>> trailsOf(final Walk<K, A> walk) {
+    final Deque<Trail<A>> trails = new ArrayDeque<>();
+    return new Iterator<>() {
+      @Override
+      public boolean hasNext() {
+        return walk.hasNext();
+      }
+
+      @Override
+      public Trail<A> next() {
+        final A node = walk.next();
+        while (trails.size() > walk.depth()) {
+          trails.pop();
+        }
+        final Trail<A> trail = new Trail<>(node, trails.peek());
+        trails.push(trail);
+        return trail;
+      }
+    };
+  }
+
   /**
-   * Visits a node and every node its lookup reaches, parents before children, each key once. A
-   * node's children are looked up only after {@code f} returns, so one that throws ends the walk
-   * with no further lookup.
-   *
-   * <p>The caller passes in {@code path}, empty. While {@code f} runs it holds one entry for each
-   * level down to the node, which is how the indexed form knows the node's depth.
+   * A node and every node its lookup reaches, parents before children, each key once. A node's
+   * children are looked up only when the node after it is asked for, so a reader that stops, or
+   * throws, causes no further lookup.
    */
-  private static <K, A, M> M walk(
-      final Function<? super A, ? extends K> key,
-      final Function<? super A, ? extends Iterable<? extends A>> children,
-      final int maxDepth,
-      final Deque<Iterator<? extends A>> path,
-      final Monoid<M> monoid,
-      final Function<? super A, ? extends M> f,
-      final A source) {
-    final Set<K> visited = new HashSet<>();
-    path.push(List.of(source).iterator());
-    M result = monoid.empty();
-    while (!path.isEmpty()) {
-      final Iterator<? extends A> siblings = path.element();
-      if (!siblings.hasNext()) {
-        path.pop();
-      } else {
-        final A node = Objects.requireNonNull(siblings.next(), "children must not contain null");
-        if (visited.add(Objects.requireNonNull(key.apply(node), "key must not return null"))) {
-          result = monoid.combine(result, f.apply(node));
-          if (path.size() <= maxDepth) {
-            path.push(
-                Objects.requireNonNull(children.apply(node), "children must not return null")
-                    .iterator());
+  private static final class Walk<K, A> implements Iterator<A> {
+
+    private final Function<? super A, ? extends K> key;
+    private final Function<? super A, ? extends Iterable<? extends A>> children;
+    private final int maxDepth;
+    private final Set<K> visited = new HashSet<>();
+    private final Deque<Iterator<? extends A>> path = new ArrayDeque<>();
+
+    /** The node found and not yet handed out. */
+    private @Nullable A upcoming;
+
+    /** The node handed out whose children are still to be looked up. */
+    private @Nullable A unopened;
+
+    private Walk(
+        final Function<? super A, ? extends K> key,
+        final Function<? super A, ? extends Iterable<? extends A>> children,
+        final int maxDepth,
+        final A source) {
+      this.key = key;
+      this.children = children;
+      this.maxDepth = maxDepth;
+      path.push(List.of(source).iterator());
+    }
+
+    @Override
+    public boolean hasNext() {
+      if (upcoming == null) {
+        upcoming = find();
+      }
+      return upcoming != null;
+    }
+
+    @Override
+    public A next() {
+      hasNext();
+      final A node = upcoming;
+      if (node == null) {
+        throw new NoSuchElementException("the walk has no further node");
+      }
+      upcoming = null;
+      if (path.size() <= maxDepth) {
+        unopened = node;
+      }
+      return node;
+    }
+
+    /**
+     * Gives the depth of the node {@code next} last handed out, until {@code hasNext} is called.
+     */
+    private int depth() {
+      return path.size() - 1;
+    }
+
+    private @Nullable A find() {
+      if (unopened != null) {
+        path.push(
+            Objects.requireNonNull(children.apply(unopened), "children must not return null")
+                .iterator());
+        unopened = null;
+      }
+      while (!path.isEmpty()) {
+        final Iterator<? extends A> siblings = path.element();
+        if (!siblings.hasNext()) {
+          path.pop();
+        } else {
+          final A node = Objects.requireNonNull(siblings.next(), "children must not contain null");
+          if (visited.add(Objects.requireNonNull(key.apply(node), "key must not return null"))) {
+            return node;
           }
         }
       }
+      return null;
     }
-    return result;
   }
 
   /**

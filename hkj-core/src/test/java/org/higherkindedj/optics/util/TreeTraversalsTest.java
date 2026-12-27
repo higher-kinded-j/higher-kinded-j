@@ -3,27 +3,38 @@
 package org.higherkindedj.optics.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Kind;
+import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Monoids;
+import org.higherkindedj.hkt.Semigroup;
+import org.higherkindedj.hkt.Update;
 import org.higherkindedj.hkt.list.ListKindHelper;
 import org.higherkindedj.hkt.list.ListMonad;
 import org.higherkindedj.hkt.optional.OptionalKind;
 import org.higherkindedj.hkt.optional.OptionalKindHelper;
 import org.higherkindedj.hkt.optional.OptionalMonad;
+import org.higherkindedj.hkt.test.fixtures.CountingListMonoid;
+import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.hkt.validated.ValidatedKindHelper;
+import org.higherkindedj.hkt.validated.ValidatedSelective;
 import org.higherkindedj.optics.Fold;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Traversal;
@@ -995,6 +1006,41 @@ class TreeTraversalsTest {
     }
   }
 
+  /** Counts the elements it copies, so a quadratic join shows without timing it. */
+  private static Semigroup<List<Integer>> copyCounting(AtomicLong copied) {
+    return (first, second) -> {
+      copied.addAndGet(first.size() + second.size());
+      List<Integer> joined = new ArrayList<>(first);
+      joined.addAll(second);
+      return joined;
+    };
+  }
+
+  /** A list monoid whose {@code combineAll} reads its elements twice, keeping each reading. */
+  private static <A> Monoid<List<A>> readingTwice(List<List<A>> readings) {
+    return new Monoid<>() {
+      @Override
+      public List<A> empty() {
+        return List.of();
+      }
+
+      @Override
+      public List<A> combine(List<A> first, List<A> second) {
+        throw new AssertionError("a reachable fold combines through combineAll");
+      }
+
+      @Override
+      public List<A> combineAll(Iterable<List<A>> elements) {
+        for (int reading = 0; reading < 2; reading++) {
+          List<A> read = new ArrayList<>();
+          elements.forEach(read::addAll);
+          readings.add(read);
+        }
+        return readings.getLast();
+      }
+    };
+  }
+
   @Nested
   @DisplayName("reachable")
   class Reachable {
@@ -1155,6 +1201,86 @@ class TreeTraversalsTest {
               Function.identity(), n -> n < 99_999 ? List.of(n + 1) : List.of());
 
       assertThat(fold.length(0)).isEqualTo(100_000);
+    }
+
+    @Test
+    @DisplayName("combines through the monoid's combineAll, and never one node at a time")
+    void combinesThroughCombineAll() {
+      CountingListMonoid<String> counting = new CountingListMonoid<>();
+
+      assertThat(TYPES.foldMap(counting, List::of, "a"))
+          .containsExactly("a", "b", "d", "e", "c", "f");
+      assertThat(counting.combineCalls()).isZero();
+      assertThat(counting.combineAllCalls()).isOne();
+    }
+
+    @Test
+    @DisplayName("copies failed effects a linear number of times in modifyF")
+    void combinesFailuresInLinearTime() {
+      int n = 5_000;
+      AtomicLong copied = new AtomicLong();
+      Fold<Integer, Integer> fold =
+          TreeTraversals.reachable(i -> i < n - 1 ? List.of(i + 1) : List.of());
+
+      var result =
+          fold.modifyF(
+              i -> ValidatedKindHelper.VALIDATED.widen(Validated.invalid(List.of(i))),
+              0,
+              ValidatedSelective.instance(copyCounting(copied)));
+
+      assertThat(ValidatedKindHelper.VALIDATED.narrow(result).getError())
+          .isEqualTo(IntStream.range(0, n).boxed().toList());
+      assertThat(copied.get()).isLessThanOrEqualTo(25L * n);
+    }
+
+    @Test
+    @DisplayName("builds an update over a long chain that applies without overflowing")
+    void combinesUpdatesOverADeepChain() {
+      Fold<Integer, Integer> fold =
+          TreeTraversals.reachable(n -> n < 99_999 ? List.of(n + 1) : List.of());
+
+      Update<Integer> update = fold.foldMap(Monoids.<Integer>update(), _ -> count -> count + 1, 0);
+
+      assertThat(update.apply(0)).isEqualTo(100_000);
+    }
+
+    @Test
+    @DisplayName("gives the same nodes to a combineAll that reads them twice")
+    void readsTheSameNodesTwice() {
+      List<List<String>> readings = new ArrayList<>();
+
+      TYPES.foldMap(readingTwice(readings), List::of, "a");
+
+      List<String> nodes = List.of("a", "b", "d", "e", "c", "f");
+      assertThat(readings).containsExactly(nodes, nodes);
+    }
+
+    @Test
+    @DisplayName("throws for a combineAll that reads past the last node")
+    void throwsPastTheLastNode() {
+      Monoid<Integer> greedy =
+          new Monoid<>() {
+            @Override
+            public Integer empty() {
+              return 0;
+            }
+
+            @Override
+            public Integer combine(Integer first, Integer second) {
+              return first + second;
+            }
+
+            @Override
+            public Integer combineAll(Iterable<Integer> elements) {
+              Iterator<Integer> read = elements.iterator();
+              while (true) {
+                read.next();
+              }
+            }
+          };
+
+      assertThatExceptionOfType(NoSuchElementException.class)
+          .isThrownBy(() -> TYPES.foldMap(greedy, _ -> 1, "a"));
     }
 
     @Test
@@ -1321,6 +1447,64 @@ class TreeTraversalsTest {
 
       assertThat(fold.findWithIndex((trail, _) -> trail.depth() == 99_999, 0))
           .hasValueSatisfying(found -> assertThat(found.first().ancestors()).hasSize(99_999));
+    }
+
+    @Test
+    @DisplayName("combines through the monoid's combineAll, and never one node at a time")
+    void combinesThroughCombineAll() {
+      CountingListMonoid<Integer> counting = new CountingListMonoid<>();
+
+      assertThat(TYPES.ifoldMap(counting, (trail, _) -> List.of(trail.depth()), "a"))
+          .containsExactly(0, 1, 2, 2, 1, 2);
+      assertThat(counting.combineCalls()).isZero();
+      assertThat(counting.combineAllCalls()).isOne();
+    }
+
+    @Test
+    @DisplayName("copies failed effects a linear number of times in imodifyF")
+    void combinesFailuresInLinearTime() {
+      int n = 5_000;
+      AtomicLong copied = new AtomicLong();
+      IndexedFold<Trail<Integer>, Integer, Integer> fold =
+          TreeTraversals.reachableIndexed(i -> i < n - 1 ? List.of(i + 1) : List.of());
+
+      var result =
+          fold.imodifyF(
+              (trail, _) ->
+                  ValidatedKindHelper.VALIDATED.widen(Validated.invalid(List.of(trail.depth()))),
+              0,
+              ValidatedSelective.instance(copyCounting(copied)));
+
+      assertThat(ValidatedKindHelper.VALIDATED.narrow(result).getError())
+          .isEqualTo(IntStream.range(0, n).boxed().toList());
+      assertThat(copied.get()).isLessThanOrEqualTo(25L * n);
+    }
+
+    @Test
+    @DisplayName("builds an update over a long chain that applies without overflowing")
+    void combinesUpdatesOverADeepChain() {
+      IndexedFold<Trail<Integer>, Integer, Integer> fold =
+          TreeTraversals.reachableIndexed(n -> n < 99_999 ? List.of(n + 1) : List.of());
+
+      Update<Integer> update =
+          fold.ifoldMap(Monoids.<Integer>update(), (_, _) -> count -> count + 1, 0);
+
+      assertThat(update.apply(0)).isEqualTo(100_000);
+    }
+
+    @Test
+    @DisplayName("gives the same nodes and trails to a combineAll that reads them twice")
+    void readsTheSameTrailsTwice() {
+      List<List<String>> readings = new ArrayList<>();
+
+      TYPES.ifoldMap(
+          readingTwice(readings),
+          (trail, type) -> List.of(type + " " + trail.depth() + " " + trail.ancestors()),
+          "a");
+
+      List<String> located =
+          List.of("a 0 []", "b 1 [a]", "d 2 [a, b]", "e 2 [a, b]", "c 1 [a]", "f 2 [a, c]");
+      assertThat(readings).containsExactly(located, located);
     }
 
     @Test
