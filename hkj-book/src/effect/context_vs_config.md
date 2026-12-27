@@ -148,39 +148,26 @@ Result result = ScopedValue
     .call(() -> process.run());
 ```
 
+```mermaid
+flowchart TD
+    accTitle: What a forked task gets from each approach
+    accDescr: With ConfigContext, the parent task has the config as a parameter. A forked task's lambda can read it, but a method it calls has it only if the code passes it on. With Context, the parent task runs with a key bound, and any method a forked task calls can read it, provided the key is registered.
+    subgraph context["Context"]
+        direction TB
+        P2["parent task:<br/>the key is bound"] -->|fork| C2["forked task: any method<br/>it calls can read a<br/>registered key"]
+    end
+    subgraph config["ConfigContext"]
+        direction TB
+        P1["parent task:<br/>has the config"] -->|fork| C1["forked task: a method<br/>it calls has it only if<br/>you pass it on"]
+    end
+
+    classDef process fill:#8caaee,stroke:#1e66f5,color:#232634
+    classDef domain fill:#a6d189,stroke:#40a02b,color:#232634
+    class P1,P2,C1 process
+    class C2 domain
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                   Thread Propagation Comparison                     │
-│                                                                     │
-│   ConfigContext (ReaderT)              Context (ScopedValue)        │
-│   ─────────────────────                ─────────────────────        │
-│                                                                     │
-│   runWithSync(config)                  ScopedValue.where(KEY, val)  │
-│         │                                      │                    │
-│         ▼                                      ▼                    │
-│   ┌───────────┐                        ┌───────────┐                │
-│   │  Parent   │                        │  Parent   │                │
-│   │config = ✓ │                        │ KEY = ✓   │                │
-│   └─────┬─────┘                        └─────┬─────┘                │
-│         │                                    │                      │
-│    fork │ fork                          fork │ fork                 │
-│         │                                    │                      │
-│   ┌─────┴─────┐                        ┌─────┴─────┐                │
-│   │           │                        │           │                │
-│   ▼           ▼                        ▼           ▼                │
-│ ┌─────┐   ┌─────┐                  ┌─────┐   ┌─────┐                │
-│ │Child│   │Child│                  │Child│   │Child│                │
-│ │ ❌   │   │ ❌   │                  │ ✓   │   │ ✓   │                │
-│ │     │   │     │                  │KEY  │   │KEY  │                │
-│ │Must │   │Must │                  │auto │   │auto │                │
-│ │pass │   │pass │                  │     │   │     │                │
-│ └─────┘   └─────┘                  └─────┘   └─────┘                │
-│                                                                     │
-│   Children don't inherit            Children inherit automatically  │
-│   Must pass explicitly              once KEY is registered          │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+
+In words: a forked task sees a registered key with nothing passed to it. A config reaches a method the task calls only as an argument.
 
 ---
 
@@ -190,8 +177,8 @@ Result result = ScopedValue
 
 > **"Does this value belong to the request, and to the tasks forked for it?"**
 
-If **yes** → Use `Context` with `ScopedValue`, and register its key
-If **no** → Use `ConfigContext` (or plain parameter passing)
+- **Yes**: use `Context` with `ScopedValue`, and register its key.
+- **No**: use `ConfigContext`, or pass a plain parameter. A request value that no forked task needs can go in a `Context` or a `ConfigContext`.
 
 ### Scenario-Based Recommendations
 
@@ -210,30 +197,22 @@ If **no** → Use `ConfigContext` (or plain parameter passing)
 
 ### Decision Flowchart
 
+```mermaid
+flowchart TD
+    accTitle: Context or ConfigContext
+    accDescr: A value that is the same for every call goes in a ConfigContext, or a plain parameter. A value that varies per request goes in a Context if forked tasks need it. If none do, either works.
+    K{"Does the value vary<br/>per request?"} -->|"no: the same<br/>for every call"| C(["ConfigContext,<br/>or a plain parameter"])
+    K -->|yes| F{"Do forked tasks<br/>need it?"}
+    F -->|yes| X(["Context"])
+    F -->|no| W(["either one"])
+
+    classDef decision fill:#e5c890,stroke:#df8e1d,color:#232634
+    classDef tier fill:#a6d189,stroke:#40a02b,color:#232634
+    class K,F decision
+    class C,X,W tier
 ```
-                    What kind of value is it?
-                              │
-              ┌───────────────┴───────────────┐
-              │                               │
-       Per-Request                    Application-Level
-       (varies per call)              (same for all calls)
-              │                               │
-              │                               ▼
-              │                        ConfigContext
-              │                     (or plain parameters)
-              │
-              ▼
-    Will you fork virtual threads?
-              │
-       ┌──────┴──────┐
-       │             │
-      Yes            No
-       │             │
-       ▼             ▼
-    Context     Either works
-                (Context for consistency,
-                 ConfigContext if already using)
-```
+
+In words: a value that is the same for every call goes in a `ConfigContext` or a plain parameter. One that varies per request goes in a `Context` when forked tasks need it. When none do, either works: keep `ConfigContext` if the code already uses it, and otherwise take `Context`, so that every request value is read the same way.
 
 ---
 
@@ -362,34 +341,7 @@ public class OrderController {
 }
 ```
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                    Combined Usage Pattern                           │
-│                                                                     │
-│   Application Startup                                               │
-│   ┌─────────────────────────────────────────────────────────────┐   │
-│   │  AppConfig loaded from environment/files                    │   │
-│   │  Services created with ConfigContext.runWithSync(config)    │   │
-│   └─────────────────────────────────────────────────────────────┘   │
-│                              │                                      │
-│                              ▼                                      │
-│   Per Request                                                       │
-│   ┌─────────────────────────────────────────────────────────────┐   │
-│   │  ScopedValue.where(TRACE_ID, ...)                           │   │
-│   │             .where(USER_ID, ...)                            │   │
-│   │             .where(PRINCIPAL, ...)                          │   │
-│   │             .call(() -> {                                   │   │
-│   │                 // Services use app config (injected)       │   │
-│   │                 // Operations read request context          │   │
-│   │                 // Forked tasks see the registered keys     │   │
-│   │             });                                             │   │
-│   └─────────────────────────────────────────────────────────────┘   │
-│                                                                     │
-│   ConfigContext: Application-level, passed at startup               │
-│   Context: Request-level, bound per request, registered for forks   │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+The `AppConfig` is the same for every request, so it is passed in. The three keys belong to one request, so they are bound round its work. All three are registered, so the tasks that `Par` or `Scope` forks see them.
 
 ---
 
@@ -478,7 +430,7 @@ User user = getUserFromConfig.runWithSync(config);
 
 <!-- verify -->
 ```java
-// ❌ Bad: Request data via ConfigContext
+// ❌ Bad: Request data that forked tasks need, via ConfigContext
 ConfigContext<IOKind.Witness, RequestInfo, Response> handler =
     ConfigContext.io(info -> new Response(200));
 

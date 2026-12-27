@@ -35,28 +35,19 @@ On the typed-error carriers the combinators are **railway-aware**: a business `L
 
 ## Which pattern do you need?
 
-```mermaid
-flowchart TD
-    accTitle: Which resilience pattern fits the failure
-    accDescr: Occasional transient blips, from the network, a failover or contention, call for Retry with backoff and jitter. A dependency that stays down for minutes at a time calls for a Circuit Breaker, layered with Retry as Combined Patterns shows. One slow dependency that starves everything else of capacity calls for a Bulkhead. Callers that wait forever on unbounded latency call for a Timeout, which Combined Patterns covers. A multi-step operation that fails halfway through calls for a Saga, which compensates the completed steps.
-    Q{"What is failing,<br/>and how?"}
-    Q -->|"occasional transient blips:<br/>network, failover, contention"| R(["Retry, with backoff<br/>and jitter"])
-    Q -->|"a dependency stays down<br/>for minutes at a time"| CB(["Circuit Breaker<br/>(layered with Retry:<br/>see Combined Patterns)"])
-    Q -->|"one slow dependency starves<br/>everything else of capacity"| B(["Bulkhead"])
-    Q -->|"callers wait forever<br/>on unbounded latency"| T(["Timeout<br/>(in Combined Patterns)"])
-    Q -->|"a multi-step operation<br/>fails halfway through"| S(["Saga: compensate the<br/>completed steps"])
-
-    classDef decision fill:#e5c890,stroke:#df8e1d,color:#232634
-    classDef tier fill:#a6d189,stroke:#40a02b,color:#232634
-    class Q decision
-    class R,CB,B,T,S tier
-```
+| What is failing, and how? | Reach for |
+|---|---|
+| Occasional transient blips: the network, a failover, contention | [Retry](retry.md), with backoff and jitter |
+| A dependency stays down for minutes at a time | [Circuit Breaker](circuit_breaker.md), [layered with Retry](combined.md) |
+| One slow dependency starves everything else of capacity | [Bulkhead](bulkhead.md) |
+| Callers wait forever on unbounded latency | [Timeout](combined.md), in Combined Patterns |
+| A multi-step operation fails halfway through | [Saga](saga.md), which compensates the completed steps |
 
 A critical dependency usually needs several at once; [Combined Patterns](combined.md) layers them in the correct order with one builder.
 
 ## How to read this chapter
 
-[Retry](retry.md) is the 80% case: most transient failure is solved there, and the page introduces the policy vocabulary the other patterns reuse. Read [Combined Patterns](combined.md) before shipping anything critical, because the *ordering* of layered patterns changes their meaning. In between, the decision flow above routes you to [Circuit Breaker](circuit_breaker.md), [Bulkhead](bulkhead.md), or [Saga](saga.md) as a failure mode calls for them.
+[Retry](retry.md) is the 80% case: most transient failure is solved there, and the page introduces the policy vocabulary the other patterns reuse. Read [Combined Patterns](combined.md) before shipping anything critical, because the *ordering* of layered patterns changes their meaning. In between, [Which pattern do you need?](#which-pattern-do-you-need) sends you to [Circuit Breaker](circuit_breaker.md), [Bulkhead](bulkhead.md), or [Saga](saga.md) as a failure mode calls for them.
 
 ---
 

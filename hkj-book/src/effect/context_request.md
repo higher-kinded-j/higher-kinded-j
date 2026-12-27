@@ -204,38 +204,20 @@ public class ExternalServiceClient {
 }
 ```
 
+```mermaid
+sequenceDiagram
+    accTitle: One trace ID followed through two services
+    accDescr: The API gateway sends a request to the order service with the header X-Trace-ID set to abc123. The order service binds TRACE_ID to abc123. The tasks it forks read the same value. It then calls the payment service with the same header, and the payment service binds TRACE_ID to abc123 again.
+    participant G as API gateway
+    participant O as Order service
+    participant P as Payment service
+    G->>O: X-Trace-ID: abc123
+    Note over O: binds TRACE_ID, and<br/>its forked tasks read it
+    O->>P: X-Trace-ID: abc123
+    Note over P: binds TRACE_ID
 ```
-┌──────────────────────────────────────────────────────────────────────┐
-│                     Trace Propagation Flow                           │
-│                                                                      │
-│   API Gateway                                                        │
-│   ┌─────────────────────────────────────────────────────────────┐    │
-│   │ X-Trace-ID: abc123                                          │    │
-│   │ Generates or extracts trace ID from incoming request        │    │
-│   └─────────────────────┬───────────────────────────────────────┘    │
-│                         │                                            │
-│                         ▼                                            │
-│   Order Service         │                                            │
-│   ┌─────────────────────┴───────────────────────────────────────┐    │
-│   │ ScopedValue.where(TRACE_ID, "abc123")                       │    │
-│   │                                                             │    │
-│   │   ┌──────────────┐    ┌──────────────┐                      │    │
-│   │   │ Validate     │    │ Calculate    │   (forked tasks      │    │
-│   │   │ TRACE_ID=abc │    │ TRACE_ID=abc │    see these keys)   │    │
-│   │   └──────────────┘    └──────────────┘                      │    │
-│   │                                                             │    │
-│   └─────────────────────┬───────────────────────────────────────┘    │
-│                         │ HTTP call with X-Trace-ID: abc123          │
-│                         ▼                                            │
-│   Payment Service                                                    │
-│   ┌─────────────────────────────────────────────────────────────┐    │
-│   │ Extracts X-Trace-ID header                                  │    │
-│   │ ScopedValue.where(TRACE_ID, "abc123")                       │    │
-│   │ → Same trace ID continues through downstream service        │    │
-│   └─────────────────────────────────────────────────────────────┘    │
-│                                                                      │
-└──────────────────────────────────────────────────────────────────────┘
-```
+
+In words: the binding of `TRACE_ID` reaches the tasks that `Par` and `Scope` fork, and stops at the edge of the service. The header carries the ID over the network, and the next service binds it again.
 
 ---
 

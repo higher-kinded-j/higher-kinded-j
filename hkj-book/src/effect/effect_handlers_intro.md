@@ -4,7 +4,7 @@
 >
 > — Kurt Vonnegut, *Slaughterhouse-Five*
 
-Billy Pilgrim experiences every moment of his life simultaneously; nothing is executed in sequence, everything simply *is*. A Free monad program has the same quality: every instruction, from charging a card to sending a receipt, exists simultaneously as data in a tree. No side effect has fired. No network call has been made. The entire workflow is present, inspectable, transformable. Only when an interpreter walks the tree does a single timeline, production, test, audit, or dry-run, materialise from the structure. Traditional dependency injection chooses the timeline at compile time; effect handlers let the program contain all of them at once.
+Billy Pilgrim experiences every moment of his life simultaneously; nothing is executed in sequence, everything simply *is*. A Free monad program has the same quality: its instructions, from charging a card to sending a receipt, are data in a tree, or wait inside a function the tree holds. No side effect has fired. No network call has been made. The workflow can be transformed, and inspected as far as its first unanswered step. Only when an interpreter walks the tree does a single timeline, production, test, audit, or dry-run, materialise from the structure. Traditional dependency injection chooses the timeline at compile time; effect handlers let the program contain all of them at once.
 
 ---
 
@@ -75,31 +75,13 @@ Higher-Kinded-J provides two core capabilities for modern Java:
 
 - **[Focus DSL / Optics](../optics/focus_dsl.md)**: Type-safe immutable data navigation. Lenses, prisms, and traversals treat data access as first-class values, eliminating the verbose copy-and-update boilerplate that Java records require.
 
-Effect Handlers open a third dimension. Where Effect Paths handle *how computations succeed or fail* and Optics handle *how data is accessed and transformed*, Effect Handlers address a different question: *how domain operations are defined, composed, and interpreted*.
+Effect Handlers open a third dimension. Each of the three answers a question of its own:
 
-```
-        Effect Path API                Focus DSL / Optics
-        ───────────────                ──────────────────
-        "How computations              "How data is accessed
-         succeed or fail"               and transformed"
-              │                              │
-              │     ┌─────────────────┐      │
-              └────▶│    Shared       │◀─────┘
-                    │   Foundations   │
-                    │                 │
-                    │  Records        │
-                    │  Sealed types   │
-                    │  Composition    │
-                    └────────┬────────┘
-                             │
-                    ┌────────▼────────┐
-                    │ Effect Handlers │
-                    │                 │
-                    │ "How domain     │
-                    │  operations are │
-                    │  interpreted"   │
-                    └─────────────────┘
-```
+| Capability | The question it answers |
+|---|---|
+| Effect Path API | How does a computation succeed or fail? |
+| Focus DSL and optics | How is nested data read and changed? |
+| Effect Handlers | Which operations does the domain have, and what does each one do when it runs? |
 
 ~~~admonish note title="A Complementary Capability"
 Effect Paths and Optics remain the primary entry points for most Higher-Kinded-J users. Effect Handlers are for teams that need multi-interpretation workflows: services where the same business logic must run in production, test, dry-run, and audit modes without code duplication. If your service has a single execution mode and straightforward testing needs, you may not need effect handlers at all.
@@ -136,23 +118,25 @@ public sealed interface PaymentGatewayOp<A>
 
 Each record carries its parameters (the data the operation needs) and a *continuation function* `k` that transforms the result. When you chain these operations together using `flatMap`, you build a tree:
 
-```
-       FlatMapped
-       ╱        ╲
-  Suspend       λ(risk) → FlatMapped
-  [FraudCheck]              ╱        ╲
-                       Suspend       λ(balance) → ...
-                       [GetBalance]
-                                         ╲
-                                     Suspend     → Pure(result)
-                                     [Charge]
-```
+<pre class="hkj-ascii-diagram" role="img" aria-label="A program as a tree of three nested FlatMapped nodes, for a payment that goes through. Each holds a Suspend with one operation, and a function that takes its answer and builds the rest. The operations are CheckTransaction, whose answer is the risk, then GetBalance, whose answer is the balance, then Charge, whose answer is the result. The last function gives Pure of the result.">
+FlatMapped
+├─ Suspend: CheckTransaction
+└─ risk ->
+   FlatMapped
+   ├─ Suspend: GetBalance
+   └─ balance ->
+      FlatMapped
+      ├─ Suspend: Charge
+      └─ result -> Pure(result)
+</pre>
+
+In words: a `Suspend` holds one operation, and `Pure` a finished result. A `FlatMapped` joins an operation to the function that builds the rest from its answer. These are the first three calls of `processPayment`, for a payment that goes through. After a high risk or a low balance, that function builds a different rest, with no `Charge` in it. Until an answer arrives, only the first call can be seen.
 
 This tree is the program. It is an ordinary Java data structure. No side effect has occurred. The tree records *what* the program intends to do, not *how* to do it.
 
 Because the program is data, you can:
 
-- **Inspect it** before execution: count the number of external calls, identify error recovery points, estimate cost
+- **Inspect it** before execution: count its operations, identify error recovery points, estimate cost. A count is a lower bound, as [Program Analysis](effect_handlers.md#program-analysis) explains
 - **Transform it** by composing interpreters: wrap every operation with audit logging, add retry logic
 - **Interpret it** in different modes: production (real services), testing (pure values), quoting (fee estimation), auditing (record every step)
 
@@ -263,26 +247,23 @@ For quick-reference definitions, see the [Effect Handlers glossary entries](../g
 
 The *functional core / imperative shell* pattern applies directly:
 
-```
-┌───────────────────────────────────────────────────┐
-│              Spring Controller                    │
-│              (imperative shell)                   │
-│                                                   │
-│   Chooses interpreter based on context:           │
-│   - Production: IO interpreters                   │
-│   - Quote mode: Id interpreters with fee calc     │
-│   - Testing:    Id interpreters with fixed values │
-│                                                   │
-│   ┌───────────────────────────────────────────┐   │
-│   │         Free Monad Program                │   │
-│   │         (functional core)                 │   │
-│   │                                           │   │
-│   │   Pure business logic                     │   │
-│   │   No side effects                         │   │
-│   │   Uses Optics for data navigation         │   │
-│   │   Uses Effect Paths for error handling    │   │
-│   └───────────────────────────────────────────┘   │
-└───────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    accTitle: One Free program inside a Spring controller that picks its interpreters
+    accDescr: A Spring controller, the imperative shell, holds a Free program, the functional core, which is business logic with no side effects. The controller runs the program with interpreters it picks. In production they are IO interpreters that call the real services. For a quote they are Id interpreters that only work out the fee and charge nothing. Outside the controller, a test runs the same program with Id interpreters that give fixed values.
+    subgraph shell["The imperative shell: a controller picks the interpreters"]
+        subgraph core["The functional core: a Free program"]
+            P["business logic,<br/>with no side effects"]
+        end
+        P -->|"in production"| IO["IO interpreters:<br/>the real services"]
+        P -->|"for a quote"| Q["Id interpreters:<br/>work out the fee only"]
+    end
+    P -->|"in a test"| T["Id interpreters:<br/>fixed values"]
+
+    classDef domain fill:#a6d189,stroke:#40a02b,color:#232634
+    classDef process fill:#8caaee,stroke:#1e66f5,color:#232634
+    class P domain
+    class IO,Q,T process
 ```
 
 The Free program is the functional core: pure, testable, inspectable. The Spring controller is the imperative shell that selects the interpreter and executes the result. Optics handle data navigation within the program; Effect Paths handle error propagation at the edges.
