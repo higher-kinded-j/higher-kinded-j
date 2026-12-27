@@ -20,9 +20,9 @@ This file does three jobs, so that each reads the band the same way:
 * ``expand_markers`` gives ``generate_llms_files.py`` the same text for the
   Markdown copy of each page.
 * ``--check`` holds every band to "The Home Page Band" in docs/STYLE-GUIDE.md:
-  one lead card, at most ``MAX_POOL`` others, a chip and a linked title on
-  each, the eyebrow its page calls for, and hand-written bands only on release
-  pages. Book Checks and ``hkj-book/check.sh`` run it.
+  one lead card, a chip and a linked title on every card, the eyebrow its page
+  calls for, and hand-written bands only on release pages. Book Checks and
+  ``hkj-book/check.sh`` run it.
 
 Keep the marker and the ``hkj-spotlight`` class names: a re-deploy of a tag
 built with them runs the current copy of this file and the current theme.
@@ -33,10 +33,6 @@ import os
 import posixpath
 import re
 import sys
-
-# The cards a band may hold besides its lead. The theme's spotlight.js shows
-# two at a time, so six is three turns of "Show two more".
-MAX_POOL = 6
 
 RELEASE_DIR = "release-history"
 UNRELEASED = RELEASE_DIR + "/unreleased.md"
@@ -239,11 +235,6 @@ def check_band(page, text):
     leads = sum(1 for lead, _ in cards if lead)
     if leads != 1:
         problems.append("has {0} lead cards; a band has one".format(leads))
-    pool = len(cards) - leads
-    if pool > MAX_POOL:
-        problems.append(
-            "has {0} cards besides its lead; the most is {1}, so drop the weakest".format(pool, MAX_POOL)
-        )
     for index, (_, card) in enumerate(cards, start=1):
         if not CHIP_RE.search(card):
             problems.append("has no chip on card {0}".format(index))

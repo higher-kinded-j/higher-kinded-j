@@ -148,7 +148,7 @@ A virtual threads capstone demonstrating a complete concurrent data pipeline:
 - **VStream.unfold** for stateful stream generation
 - **VStreamPar.merge** for concurrent multi-exchange feed merging
 - **Par.map2** and **VStreamPar.parEvalMap** for bounded parallel enrichment
-- **VStream.chunk** and **flatMap** for windowed aggregation and anomaly detection
+- **VStream.windowByTime** and **flatMap** for windowed aggregation and anomaly detection
 - **Scope.allSucceed** for multi-channel alert dispatch
 - **CircuitBreaker** and **VStream.recoverWith** for resilient feed failover
 

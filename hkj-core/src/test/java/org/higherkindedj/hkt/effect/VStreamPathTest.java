@@ -5,6 +5,8 @@ package org.higherkindedj.hkt.effect;
 import static org.assertj.core.api.Assertions.*;
 import static org.higherkindedj.hkt.assertions.VStreamPathAssert.assertThatVStreamPath;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -20,6 +22,8 @@ import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.vstream.VStream;
+import org.higherkindedj.hkt.vstream.Watermark;
+import org.higherkindedj.hkt.vstream.Windowed;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.optics.Affine;
 import org.higherkindedj.optics.Lens;
@@ -1150,6 +1154,24 @@ class VStreamPathTest {
           chunked.parEvalMap(2, batch -> VTask.of(() -> batch.reduce(Integer::sum)));
 
       assertThatVStreamPath(result).producesElements(6, 15);
+    }
+
+    @Test
+    @DisplayName("windowByTime() groups by each element's own time, and gives a late one as late")
+    void windowByTimeGroupsByTime() {
+      VStreamPath<Windowed<Long>> windows =
+          Path.vstreamOf(1L, 6L, 2L)
+              .windowByTime(
+                  Duration.ofSeconds(5),
+                  Instant::ofEpochSecond,
+                  Watermark.boundedLateness(Duration.ZERO));
+
+      Instant five = Instant.ofEpochSecond(5);
+      assertThatVStreamPath(windows)
+          .producesElements(
+              new Windowed.Window<>(Instant.EPOCH, five, NonEmptyList.of(1L)),
+              new Windowed.Late<>(Instant.EPOCH, five, 2L),
+              new Windowed.Window<>(five, Instant.ofEpochSecond(10), NonEmptyList.of(6L)));
     }
 
     @Test

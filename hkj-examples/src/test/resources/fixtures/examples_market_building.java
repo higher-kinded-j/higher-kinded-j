@@ -11,6 +11,7 @@
 // (see build.gradle.kts).
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -28,6 +29,7 @@ import org.higherkindedj.example.market.enrichment.InMemoryFxRateService;
 import org.higherkindedj.example.market.enrichment.InMemoryReferenceDataService;
 import org.higherkindedj.example.market.enrichment.ReferenceDataService;
 import org.higherkindedj.example.market.error.MarketError;
+import org.higherkindedj.example.market.error.MarketErrors;
 import org.higherkindedj.example.market.feed.ExchangeFeed;
 import org.higherkindedj.example.market.feed.FeedMerger;
 import org.higherkindedj.example.market.feed.SimulatedExchangeFeed;
@@ -42,14 +44,15 @@ import org.higherkindedj.example.market.model.value.Symbol;
 import org.higherkindedj.example.market.model.value.Volume;
 import org.higherkindedj.example.market.risk.RiskCalculator;
 import org.higherkindedj.hkt.either.Either;
-import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vstream.VStreamPar;
+import org.higherkindedj.hkt.vstream.Watermark;
+import org.higherkindedj.hkt.vstream.Windowed;
 import org.higherkindedj.hkt.vtask.Par;
 import org.higherkindedj.hkt.vtask.VTask;
 
-/** The unfold seed the feed threads: a price per symbol, whose turn it is, and the RNG. */
-record FeedState(double[] prices, int index, Random random) {}
+/** The unfold seed the feed threads: a price per symbol, whose turn it is, the next random seed, and the time. */
+record FeedState(double[] prices, int index, long seed, Instant time) {}
 
 class Fixture {
 
@@ -62,6 +65,10 @@ class Fixture {
   static final double volatility = 0.002;
 
   static final long seed = 42L;
+
+  static final Instant OPENING = Instant.parse("2026-01-05T14:30:00Z");
+
+  static final Duration BETWEEN_TICKS = Duration.ofSeconds(1);
 
   static final ExchangeFeed feed =
       new SimulatedExchangeFeed(exchange, symbols, basePrice, volatility, seed);
@@ -78,7 +85,11 @@ class Fixture {
 
   static final RiskCalculator calculator = new RiskCalculator();
 
-  static List<AggregatedView> computeViewsBySymbol(NonEmptyList<RiskAssessment> window) {
+  static List<AggregatedView> computeViewsBySymbol(Windowed.Window<RiskAssessment> window) {
     return List.of();
+  }
+
+  static MarketError staleData(PriceTick tick) {
+    return MarketErrors.staleData(tick.symbol());
   }
 }

@@ -162,6 +162,7 @@ The other operators are lazy in the same way:
 | `zipWith(other, f)` | `f` of each pair, stopping at the shorter stream, so the other may be endless |
 | `interleave(other)` | An element from each stream in turn |
 | `chunk(size)` | Batches of up to `size` elements, as [Parallel Operations](vstream_parallel.md#chunking-operations) shows |
+| `windowByTime(size, timeOf, watermark)` | Elements grouped by when each happened, as [Windows over time](vstream_parallel.md#windows-over-time) shows |
 
 ~~~admonish warning title="An endless stream needs a limit"
 `iterate`, `generate` and `repeat` never end, so `toList`, `fold` and `count` on one run until an interrupt stops them, as [Running a stream](#running-a-stream) says. Limit it first with `take` or `takeWhile`. `exists` and `find` stop at the first match, so they end on an endless stream too, provided a match comes.

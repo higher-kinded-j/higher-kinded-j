@@ -4,6 +4,8 @@ package org.higherkindedj.example.book.foundations.vstream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -14,6 +16,7 @@ import java.util.stream.Stream;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vstream.VStreamPar;
 import org.higherkindedj.hkt.vstream.VStreamReactive;
+import org.higherkindedj.hkt.vstream.Watermark;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -73,7 +76,8 @@ class VStreamPerformanceBookTest {
   class WhereThreadsStart {
 
     @Test
-    @DisplayName("map, filter, flatMap, mapTask, chunk and take run on the terminal's own thread")
+    @DisplayName(
+        "map, filter, flatMap, mapTask, windowByTime, chunk and take run on the terminal's thread")
     void pullsRunOnTheCallersThread() {
       List<Thread> threads = new CopyOnWriteArrayList<>();
 
@@ -82,6 +86,10 @@ class VStreamPerformanceBookTest {
           .filter(n -> seenOn(threads, n) >= 0)
           .flatMap(n -> VStream.of(seenOn(threads, n)))
           .mapTask(n -> VTask.of(() -> seenOn(threads, n)))
+          .windowByTime(
+              Duration.ofSeconds(1),
+              n -> Instant.ofEpochSecond(seenOn(threads, n)),
+              Watermark.boundedLateness(Duration.ZERO))
           .chunk(5)
           .peek(batch -> seenOn(threads, batch.size()))
           .take(1)
