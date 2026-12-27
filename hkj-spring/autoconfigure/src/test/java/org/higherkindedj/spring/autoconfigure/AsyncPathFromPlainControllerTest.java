@@ -41,8 +41,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 
 /**
  * A path the starter answers on a thread of its own is answered once, whether or not the controller
- * method has {@code @ResponseBody}: Spring's second dispatch of the settled request renders no view,
- * and asks no {@code ResponseBodyAdvice} for a body to write after the handler's.
+ * method has {@code @ResponseBody}: Spring's second dispatch of the settled request renders no
+ * view, and asks no {@code ResponseBodyAdvice} for a body to write after the handler's.
  */
 @WebMvcTest
 // MockMvc prints as perform returns, while another thread may still be writing the response
@@ -157,6 +157,8 @@ class AsyncPathFromPlainControllerTest {
     assertThat(response.getStatus()).isEqualTo(200);
     assertThat(response.getContentAsString()).contains(body);
     assertThat(response.getForwardedUrl()).as("a view rendered after the body").isNull();
-    assertThat(advice.bodies).as("bodies Spring was asked to write after the handler's").hasValue(0);
+    assertThat(advice.bodies)
+        .as("bodies Spring was asked to write after the handler's")
+        .hasValue(0);
   }
 }
