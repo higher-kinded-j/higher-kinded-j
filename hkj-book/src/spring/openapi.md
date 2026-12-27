@@ -115,7 +115,7 @@ with no body, as the handler writes it.
 | `MaybePath` | the value | `Nothing`, at `hkj.web.maybe-nothing-status` |
 | `TryPath`, `IOPath`, `FreePath` | the value | the handler's configured failure status |
 | `CompletableFuturePath`, `VTaskPath` | the value | the configured failure status, and 504 for a timeout |
-| `VStreamPath` | a `text/event-stream` of the elements | a failure before the first element, and 504 |
+| `VStreamPath` | a `text/event-stream` of the elements, or of the data of a `ServerSentEvent` | a failure before the first element, and 504 |
 
 A failure body includes the exception's type and message when the handler's
 `include-exception-details` property is on, and a plain message when it is off. An exception that

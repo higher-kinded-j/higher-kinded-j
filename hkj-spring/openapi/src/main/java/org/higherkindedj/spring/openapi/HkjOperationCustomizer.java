@@ -51,6 +51,7 @@ import org.springdoc.core.utils.SpringDocAnnotationsUtils;
 import org.springframework.core.GenericTypeResolver;
 import org.springframework.core.ResolvableType;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.method.HandlerMethod;
 
 /**
@@ -291,7 +292,7 @@ public final class HkjOperationCustomizer implements GlobalOperationComponentsCu
           web.getVtaskFailureStatus(), web.isVtaskIncludeExceptionDetails(), "The request failed");
       responses.timeout();
     } else if (web.isVstreamPathEnabled() && VStreamPath.class.isAssignableFrom(raw)) {
-      responses.success(returnType.as(VStreamPath.class).getGeneric(0), EVENT_STREAM);
+      responses.success(eventData(returnType.as(VStreamPath.class).getGeneric(0)), EVENT_STREAM);
       responses.thrownFailure(
           web.getVstreamFailureStatus(),
           web.isVstreamIncludeExceptionDetails(),
@@ -722,6 +723,11 @@ public final class HkjOperationCustomizer implements GlobalOperationComponentsCu
           }
         });
     return content;
+  }
+
+  /** What an event's {@code data:} holds: the element, or a {@link ServerSentEvent}'s own data. */
+  private static ResolvableType eventData(ResolvableType element) {
+    return element.toClass() == ServerSentEvent.class ? element.getGeneric(0) : element;
   }
 
   /**

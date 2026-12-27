@@ -504,6 +504,10 @@ public VStreamPath<Update> streamUpdates() {
 }
 ```
 
+For an event id, name, retry time or comment, return `VStreamPath<ServerSentEvent<Update>>`, with
+Spring's `org.springframework.http.codec.ServerSentEvent`: its data is the JSON payload, a `String`
+included. The starter ends a stream with an event named `complete` or `error`, so use neither name.
+
 ---
 
 ## Jackson (`HkjJacksonModule`)
