@@ -133,13 +133,21 @@ class HkjWebMvcAutoConfigurationTest {
       contextRunner
           .withBean("secondAdapter", RequestMappingHandlerAdapter.class)
           .run(
-              context ->
-                  assertThat(
-                          context
-                              .getBean("secondAdapter", RequestMappingHandlerAdapter.class)
-                              .getReturnValueHandlers())
-                      .isNotEmpty()
-                      .noneMatch(EitherPathReturnValueHandler.class::isInstance));
+              context -> {
+                assertThat(
+                        context
+                            .getBean("secondAdapter", RequestMappingHandlerAdapter.class)
+                            .getReturnValueHandlers())
+                    .isNotEmpty()
+                    .noneMatch(EitherPathReturnValueHandler.class::isInstance);
+                assertThat(
+                        context
+                            .getBean(
+                                "requestMappingHandlerAdapter", RequestMappingHandlerAdapter.class)
+                            .getReturnValueHandlers())
+                    .first()
+                    .isInstanceOf(EitherPathReturnValueHandler.class);
+              });
     }
 
     @Test

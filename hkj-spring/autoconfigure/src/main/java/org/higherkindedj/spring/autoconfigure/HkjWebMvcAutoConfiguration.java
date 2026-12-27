@@ -186,6 +186,10 @@ public class HkjWebMvcAutoConfiguration {
    * <p>It has the highest precedence, so an application's post-processor sees the adapter with the
    * handlers in place, and one that puts a handler of its own in front keeps it there. It matches
    * the adapter by name, leaving a second adapter, such as Spring Data REST's, alone.
+   *
+   * <p>An adapter created before this post-processor is registered is left without the handlers.
+   * That takes {@code @EnableWebMvc} and a {@code PriorityOrdered} post-processor, or a bean
+   * factory post-processor, that asks for the adapter.
    */
   record HandlersFirst(
       ObjectProvider<HkjProperties> hkjProperties,
