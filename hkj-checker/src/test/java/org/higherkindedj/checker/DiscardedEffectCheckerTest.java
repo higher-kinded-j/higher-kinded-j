@@ -12,6 +12,8 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("DiscardedEffectChecker")
 class DiscardedEffectCheckerTest {
@@ -454,6 +456,64 @@ class DiscardedEffectCheckerTest {
                   .filter(d -> String.valueOf(d.getMessage(null)).contains("built but never used"))
                   .count())
           .isOne();
+    }
+  }
+
+  @Nested
+  @DisplayName("an effect stored in a collection")
+  class Stored {
+
+    private static final String STORE =
+        """
+        package test;
+        import java.util.List;
+        import java.util.Map;
+        import java.util.concurrent.atomic.AtomicReference;
+        import org.higherkindedj.hkt.effect.IOPath;
+        import org.higherkindedj.hkt.effect.Path;
+        import org.higherkindedj.hkt.vtask.VTask;
+        public class Store {
+            static VTask<Integer> mk() { return VTask.succeed(1); }
+            static void take(Runnable r) {}
+            void m(
+                Map<String, VTask<Integer>> byName,
+                Map<String, IOPath<Integer>> ios,
+                List<VTask<Integer>> list,
+                AtomicReference<VTask<Integer>> ref) {
+                %s
+            }
+        }
+        """;
+
+    private Compilation storing(String statement) {
+      return compile(src("test.Store", STORE.formatted(statement)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @DisplayName("a freshly built effect handed to a method that keeps it is not a discard")
+    @ValueSource(
+        strings = {
+          "byName.put(\"a\", mk());",
+          "byName.putIfAbsent(\"b\", VTask.succeed(2));",
+          "byName.replace(\"a\", mk());",
+          "ios.put(\"c\", Path.io(() -> 1));",
+          "list.set(0, mk());",
+          "ref.getAndSet(mk());",
+          "list.forEach(t -> byName.put(\"k\", t.map(x -> x + 1)));",
+          "take(() -> byName.put(\"a\", mk()));"
+        })
+    void stored_notFlagged(String statement) {
+      // Map.put returns the map's own V, the value it replaced: the task it was given is kept
+      assertThat(storing(statement)).succeeded();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @DisplayName("a real drop beside the collection is still flagged")
+    @ValueSource(strings = {"mk();", "take(() -> mk());", "list.forEach(t -> t.map(x -> x + 1));"})
+    void dropped_flagged(String statement) {
+      Compilation c = storing(statement);
+      assertThat(c).failed();
+      assertThat(c).hadErrorContaining("This VTask is built but never used");
     }
   }
 

@@ -77,7 +77,9 @@ import javax.tools.Diagnostic;
  *       Objects.requireNonNull(path, "…")} hands back the very effect it was given, so its value is
  *       not a discard: the effect already exists and is used further down. Any method whose return
  *       type is one of its own type variables, used again among its parameters, is pass-through by
- *       signature and is skipped.
+ *       signature and is skipped. A method that returns its class's type variable is not one:
+ *       {@code map.put(key, task)} stores the task and returns the value it replaced, so it falls
+ *       under the first rule.
  * </ul>
  *
  * <p><b>Accepted scope boundaries:</b>
@@ -286,6 +288,11 @@ public final class DiscardedEffectChecker implements CheckVisitor {
    * call. {@code <T> T requireNonNull(T, String)} is the archetype: the return type is a type
    * variable of the method that also types a parameter, so the result is necessarily that argument.
    *
+   * <p>The type variable must be the method's own. {@code V Map.put(K, V)} returns the map's {@code
+   * V}, and what it hands back is the value it replaced, not the argument it stored, so a class's
+   * type variable says nothing about the argument. Such a call is left to the reader rule, which
+   * skips it.
+   *
    * <p>When several parameters share the returned type variable the first is followed. Guards take
    * one value, so the distinction has no practical instance; a wrong guess here can only make the
    * check quieter, never noisier.
@@ -300,6 +307,9 @@ public final class DiscardedEffectChecker implements CheckVisitor {
       return null;
     }
     Element returnedDeclaration = returned.asElement();
+    if (!method.equals(returnedDeclaration.getEnclosingElement())) {
+      return null;
+    }
     List<? extends VariableElement> parameters = method.getParameters();
     List<? extends ExpressionTree> arguments = invocation.getArguments();
     int positions = Math.min(parameters.size(), arguments.size());
