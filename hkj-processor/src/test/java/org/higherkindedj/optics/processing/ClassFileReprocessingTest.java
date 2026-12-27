@@ -2919,6 +2919,134 @@ class ClassFileReprocessingTest {
               "com/example/LaterLineFocus.java",
               "FocusPath<LaterLine, String> id()"),
           arguments(
+              "an @ImportOptics @Wither lens over it, given type arguments",
+              List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+              List.of(
+                  declared(
+                      "Order",
+                      """
+                      public class Order {
+                        private LaterLine<String> line;
+                        public Order withLine(LaterLine<String> line) { return this; }
+                        public LaterLine<String> line() { return line; }
+                      }
+                      """),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @Wither("withLine")
+                        Lens<Order, LaterLine<String>> line();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Lens<Order, LaterLine<String>> line()"),
+          arguments(
+              "an @ImportOptics @ViaConstructor lens over it, given type arguments",
+              List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+              List.of(
+                  declared(
+                      "Order",
+                      """
+                      public class Order {
+                        private LaterLine<String> line;
+                        public Order(LaterLine<String> line) { this.line = line; }
+                        public LaterLine<String> line() { return line; }
+                      }
+                      """),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @ViaConstructor(parameterOrder = "line")
+                        Lens<Order, LaterLine<String>> line();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Lens<Order, LaterLine<String>> line()"),
+          arguments(
+              "an @ImportOptics @ViaCopyAndSet lens over it, given type arguments",
+              List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+              List.of(
+                  declared(
+                      "Order",
+                      """
+                      public class Order {
+                        private LaterLine<String> line;
+                        public Order() {}
+                        public Order(Order other) { this.line = other.line; }
+                        public void setLine(LaterLine<String> line) { this.line = line; }
+                        public LaterLine<String> line() { return line; }
+                      }
+                      """),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @ViaCopyAndSet(setter = "setLine")
+                        Lens<Order, LaterLine<String>> line();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Lens<Order, LaterLine<String>> line()"),
+          arguments(
+              "an @ImportOptics @ViaBuilder lens over it, given type arguments",
+              List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+              List.of(
+                  declared(
+                      "Order",
+                      """
+                      public class Order {
+                        private LaterLine<String> line;
+                        public Builder toBuilder() { return new Builder(); }
+                        public static class Builder {
+                          public Builder line(LaterLine<String> line) { return this; }
+                          public Order build() { return new Order(); }
+                        }
+                        public LaterLine<String> line() { return line; }
+                      }
+                      """),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @ViaBuilder
+                        Lens<Order, LaterLine<String>> line();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Lens<Order, LaterLine<String>> line()"),
+          arguments(
+              "an @ImportOptics @MatchWhen prism over it, given type arguments",
+              List.of(
+                  first(
+                      "LaterLine",
+                      """
+                      public record LaterLine<T>(T id) implements Order {
+                        public boolean late() { return true; }
+                        public LaterLine<String> asLate() { return new LaterLine<>("late"); }
+                      }
+                      """)),
+              List.of(
+                  declared(
+                      "Order",
+                      "public interface Order { boolean late(); LaterLine<String> asLate(); }\n"),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @MatchWhen(predicate = "late", getter = "asLate")
+                        org.higherkindedj.optics.Prism<Order, LaterLine<String>> late();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Prism<Order, LaterLine<String>> late()"),
+          arguments(
               "@GenerateFocus on a record a navigator steps into",
               List.of(
                   first(

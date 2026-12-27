@@ -2778,6 +2778,27 @@ public final class ProcessorUtils {
     return diagnosticName(type, Spelling.QUALIFIED);
   }
 
+  /**
+   * Whether {@code from} is assignable to {@code to}, falling back to comparing their qualified
+   * written names when {@code from} names a hidden ({@link TypeKind#ERROR}) type.
+   *
+   * <p>In an incremental build, {@code javac} returns {@code false} from {@link Types#isAssignable}
+   * for a parameterised hidden type even when both sides are written alike. Comparing qualified
+   * written names accepts matching spellings and leaves the full check to {@code javac}'s own
+   * compilation pass, whilst still refusing mismatched type arguments.
+   *
+   * @param types the type utilities
+   * @param from the source type
+   * @param to the target type
+   * @return {@code true} if {@code from} is assignable to {@code to}, or names a hidden type
+   *     written identically to {@code to}
+   */
+  public static boolean assignableAsWritten(Types types, TypeMirror from, TypeMirror to) {
+    return types.isAssignable(from, to)
+        || WrittenType.partsOf(from).anyMatch(part -> part.getKind() == TypeKind.ERROR)
+            && qualifiedTypeName(from).equals(qualifiedTypeName(to));
+  }
+
   /** How a rendered type spells a class: within its enclosing classes, or with its package too. */
   private enum Spelling {
     SIMPLE,

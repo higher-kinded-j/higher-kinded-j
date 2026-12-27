@@ -206,7 +206,7 @@ sealed interface CallBinding {
                         return (!strict
                                 || parameter.getKind().isPrimitive()
                                     == argument.getKind().isPrimitive())
-                            && types.isAssignable(argument, parameter);
+                            && ProcessorUtils.assignableAsWritten(types, argument, parameter);
                       });
             })
         .toList();
