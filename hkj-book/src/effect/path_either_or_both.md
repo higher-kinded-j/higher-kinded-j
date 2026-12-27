@@ -102,20 +102,18 @@ For a warning type of your own, give the `Semigroup` that combines two of them:
 
 ## The Railway View
 
-`via` runs a step on the success track. A `Right` passes straight through. A `Both` carries its warnings forward and adds any the next step gives. A `Left` leaves the track and skips the rest of the chain, and `recover` can bring it back.
+`via` runs its step on a `Right` or a `Both`. A step can succeed, succeed with a warning, or fail:
 
-<pre class="hkj-railway-diagram">
-    <span class="hkj-rail-ok"><b>Right</b>  ═══●═══════════════●═══▶  value</span>
-    <span class="hkj-rail-warn"><b>Both</b>   ═══●═══════════════●═══▶  value + warnings  (via threads and accumulates them)</span>
-    <span class="hkj-rail-warn">           via f           via g</span>
-                ╲               ╲   via returns Left
-                 ╲               ╲
-    <span class="hkj-rail-err"><b>Left</b>   ────●───────────────●───▶  fatal, f never runs</span>
-                                    │
-                               <span class="hkj-rail-ok">recover</span>   switch back to the success track
-                                    │
-    <span class="hkj-rail-ok">                                ●═══▶  recovered Right</span>
+<pre class="hkj-railway-diagram" role="img" aria-label="Three tracks: Both, Right and Left. A value that passes every step without a warning stays on the Right track to the end, and comes out as a value. At a via that warns, it moves up to the Both track, passes later steps with its warnings, and comes out as a value and its warnings. At a via that fails, it drops to the Left track, and comes out as an error. From the Left track, recover leads back to the Right track.">
+<span class="hkj-rail-warn"><b>Both</b>  ┄┄┄┄┄●┄┄┄┄●┄┄┄┄┄┄┄┄▶ value + warnings</span>
+         <span class="hkj-rail-warn">╱ warns</span>
+<span class="hkj-rail-ok"><b>Right</b> ══●═══════●═══════●═▶ value</span>
+       <span class="hkj-rail-ok">via     via     ╱ recover</span>
+                 <span class="hkj-rail-err">╲    ╱</span>
+<span class="hkj-rail-err"><b>Left</b>  ────────────●──●────▶ error</span>
 </pre>
+
+In words: a `Both` keeps its warnings, and a later step can add to them. A `Left` skips every step until a `recover`. When a step after a `Both` fails, the `Left` holds the warnings and the error together. `recover` gives a plain `Right`, so its function is the last place to read the warnings.
 
 ## Two Modes of Composition
 

@@ -14,7 +14,6 @@
 // (see build.gradle.kts).
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.higherkindedj.hkt.io.IOKindHelper.IO_OP;
 
 import java.util.function.Function;
 import org.higherkindedj.example.payment.effect.FraudCheckOp;

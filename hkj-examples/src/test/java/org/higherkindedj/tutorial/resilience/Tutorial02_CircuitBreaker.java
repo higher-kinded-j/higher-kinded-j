@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tutorial 01: Circuit Breaker Pattern.
+ * Tutorial 02: Circuit Breaker Pattern.
  *
  * <p>Pain → Promise. When a downstream service is failing, naively retrying every request makes
  * things worse: we hammer a struggling service, hold up our own threads, and turn a downstream
@@ -32,7 +32,7 @@ import org.junit.jupiter.api.Test;
  *       .openDuration(Duration.ofSeconds(10))
  *       .build());
  *
- *   VTask&lt;Response&gt; protected = breaker.protect(() -&gt; service.fetch());
+ *   VTask&lt;Response&gt; guarded = breaker.protect(() -&gt; service.fetch());
  * </pre>
  *
  * <p>Java idiom anchor: this is the same pattern as Resilience4j's CircuitBreaker, expressed as a
@@ -49,12 +49,14 @@ import org.junit.jupiter.api.Test;
  *   <li>CircuitBreakerMetrics provides observability into circuit behaviour
  * </ul>
  *
+ * <p>Each exercise has a Nudge, a Strategy and a Spoiler. Stop reading once you have enough.
+ *
  * <p>Requirements: Java 25 or later
  *
  * <p>Replace each {@code answerRequired()} call with the correct code to make the tests pass.
  */
-@DisplayName("Tutorial 01: Circuit Breaker Pattern")
-public class Tutorial01_CircuitBreaker {
+@DisplayName("Tutorial 02: Circuit Breaker Pattern")
+public class Tutorial02_CircuitBreaker {
 
   /** Helper method for incomplete exercises that throws a clear exception. */
   private static <T> T answerRequired() {
@@ -73,21 +75,23 @@ public class Tutorial01_CircuitBreaker {
      * Exercise 1: Build a configured CircuitBreaker.
      *
      * <pre>
-     *   // Nudge:    Builder pattern: failureThreshold(3), openDuration(Duration.ofMillis(100)).
-     *   // Strategy: CircuitBreakerConfig.builder().failureThreshold(3)
-     *   //              .openDuration(Duration.ofMillis(100)).build()
+     *   // Nudge:    A breaker needs two numbers: how many failures open it, and how long it stays open.
+     *   // Strategy: CircuitBreakerConfig.builder() has a method for each, failureThreshold and
+     *   //           openDuration. CircuitBreaker.create takes the config that build() gives.
+     *   // Spoiler:  CircuitBreakerConfig.builder()
+     *   //               .failureThreshold(3)
+     *   //               .openDuration(Duration.ofMillis(100))
+     *   //               .build()
      *   //           CircuitBreaker.create(config)
-     *   // Spoiler:  see hint above.
      * </pre>
      */
     @Test
     @DisplayName("Exercise 1: Create a CircuitBreaker with custom config")
     void exercise1_createCircuitBreaker() {
-      // TODO: Build a CircuitBreakerConfig with failureThreshold(3) and
-      //       openDuration(Duration.ofMillis(100)) using CircuitBreakerConfig.builder()
+      // TODO: Configure a breaker that opens after 3 failures and stays open for 100ms
       CircuitBreakerConfig config = answerRequired();
 
-      // TODO: Create a CircuitBreaker from the config using CircuitBreaker.create(config)
+      // TODO: Create a breaker from that config
       CircuitBreaker breaker = answerRequired();
 
       assertThat(breaker.currentStatus()).isEqualTo(CircuitBreaker.Status.CLOSED);
@@ -97,9 +101,9 @@ public class Tutorial01_CircuitBreaker {
      * Exercise 2: protect() wraps a VTask in the breaker.
      *
      * <pre>
-     *   // Nudge:    breaker.protect(task) returns a wrapped VTask.
-     *   // Strategy: breaker.protect(fetchData)
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    The breaker takes a task, and gives back a guarded one.
+     *   // Strategy: protect, on the breaker, takes the task to guard.
+     *   // Spoiler:  breaker.protect(fetchData)
      * </pre>
      */
     @Test
@@ -108,7 +112,7 @@ public class Tutorial01_CircuitBreaker {
       CircuitBreaker breaker = CircuitBreaker.withDefaults();
       VTask<String> fetchData = VTask.succeed("Hello from service");
 
-      // TODO: Wrap fetchData with circuit breaker protection using breaker.protect(...)
+      // TODO: Guard fetchData with the breaker
       VTask<String> protectedTask = answerRequired();
 
       String result = protectedTask.run();
@@ -128,9 +132,12 @@ public class Tutorial01_CircuitBreaker {
      * Exercise 3: Open the circuit by hitting the threshold.
      *
      * <pre>
-     *   // Nudge:    Run the protected failing task 3 times via runSafe so exceptions are caught.
-     *   // Strategy: for (int i = 0; i &lt; 3; i++) { breaker.protect(failingTask).runSafe(); }
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    Only a call that runs can fail, and this one must fail as often as the threshold says.
+     *   // Strategy: Guard the task with protect, and run it with runSafe, which returns the failure
+     *   //           where run would throw it. A loop does it three times.
+     *   // Spoiler:  for (int i = 0; i &lt; 3; i++) {
+     *   //             breaker.protect(failingTask).runSafe();
+     *   //           }
      * </pre>
      */
     @Test
@@ -145,9 +152,7 @@ public class Tutorial01_CircuitBreaker {
 
       VTask<String> failingTask = VTask.fail(new RuntimeException("Service down"));
 
-      // TODO: Execute the protected failing task 3 times.
-      //       Use breaker.protect(failingTask).runSafe() to swallow exceptions
-      //       so the loop can drive the circuit through 3 consecutive failures.
+      // TODO: Run the guarded task until the circuit opens, letting no exception escape
       answerRequired();
 
       // After 3 failures, the circuit should be OPEN
@@ -158,12 +163,11 @@ public class Tutorial01_CircuitBreaker {
      * Exercise 4: Capture {@link CircuitOpenException} from a tripped circuit.
      *
      * <pre>
-     *   // Nudge:    Wrap the call in protect, then runSafe to get a Try.
-     *   //           Extract the exception with fold.
-     *   // Strategy: Try&lt;String&gt; result = breaker.protect(task).runSafe();
-     *   //           Throwable error = result.fold(
-     *   //               ex -&gt; ex, value -&gt; new AssertionError("not open"));
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    A refused call is a failure too, and a failure can be held as a value.
+     *   // Strategy: runSafe, on the guarded task, gives a Try. fold takes one function for the
+     *   //           exception and one for the value.
+     *   // Spoiler:  breaker.protect(task).runSafe()
+     *   //           result.fold(ex -&gt; ex, value -&gt; new AssertionError("not open"))
      * </pre>
      */
     @Test
@@ -175,13 +179,12 @@ public class Tutorial01_CircuitBreaker {
 
       VTask<String> task = VTask.succeed("Should not execute");
 
-      // TODO: Protect the task and execute it with runSafe() to obtain Try<String>
+      // TODO: Run the guarded task, holding the outcome as a Try
       Try<String> result = answerRequired();
 
       assertThatTry(result).isFailure();
 
-      // TODO: Extract the exception
-      //       (hint: result.fold(ex -> ex, value -> new AssertionError("not open")))
+      // TODO: Take the exception out of the Try, or an AssertionError if the call succeeded
       Throwable error = answerRequired();
 
       assertThat(error).isInstanceOf(CircuitOpenException.class);
@@ -202,9 +205,9 @@ public class Tutorial01_CircuitBreaker {
      * Exercise 5: Graceful degradation with {@code protectWithFallback}.
      *
      * <pre>
-     *   // Nudge:    The fallback receives the exception and returns a value.
-     *   // Strategy: breaker.protectWithFallback(task, error -&gt; "Fallback response")
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    Decide what to answer when the breaker refuses the call.
+     *   // Strategy: protectWithFallback takes the task, and a function from the error to a value.
+     *   // Spoiler:  breaker.protectWithFallback(task, error -&gt; "Fallback response")
      * </pre>
      */
     @Test
@@ -215,7 +218,7 @@ public class Tutorial01_CircuitBreaker {
 
       VTask<String> task = VTask.succeed("Primary response");
 
-      // TODO: Use breaker.protectWithFallback(task, error -> "Fallback response")
+      // TODO: Guard the task, answering "Fallback response" when the breaker refuses the call
       VTask<String> protectedTask = answerRequired();
 
       String result = protectedTask.run();
@@ -226,9 +229,9 @@ public class Tutorial01_CircuitBreaker {
      * Exercise 6: Inspect breaker metrics.
      *
      * <pre>
-     *   // Nudge:    breaker.metrics() returns a snapshot record.
-     *   // Strategy: breaker.metrics()
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    The breaker has been counting.
+     *   // Strategy: The metrics method takes a snapshot of its counts.
+     *   // Spoiler:  breaker.metrics()
      * </pre>
      */
     @Test
@@ -248,7 +251,7 @@ public class Tutorial01_CircuitBreaker {
       // Run 1 failed call
       breaker.protect(VTask.fail(new RuntimeException("fail"))).runSafe();
 
-      // TODO: Get the CircuitBreakerMetrics from the breaker (hint: breaker.metrics())
+      // TODO: Take a snapshot of the breaker's counts
       CircuitBreakerMetrics metrics = answerRequired();
 
       assertThat(metrics.totalCalls()).isEqualTo(3);
@@ -309,7 +312,7 @@ public class Tutorial01_CircuitBreaker {
   }
 
   /**
-   * Congratulations! You've completed Tutorial 01: Circuit Breaker Pattern
+   * Congratulations! You've completed Tutorial 02: Circuit Breaker Pattern
    *
    * <p>You now understand:
    *
@@ -322,6 +325,6 @@ public class Tutorial01_CircuitBreaker {
    *   <li>How to inspect CircuitBreakerMetrics for observability
    * </ul>
    *
-   * <p>Next: Tutorial 02 - Saga Pattern for distributed compensation
+   * <p>Next: Tutorial 03 - Retry, Bulkhead, and Resilience composition
    */
 }

@@ -8,7 +8,6 @@ import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Natural;
 import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.io.IOKind;
-import org.higherkindedj.hkt.io.IOKindHelper;
 import org.higherkindedj.spring.autoconfigure.effect.Interpreter;
 import org.higherkindedj.spring.effect.example.effect.InventoryOp;
 import org.higherkindedj.spring.effect.example.effect.InventoryOpKind;
@@ -30,27 +29,25 @@ public class InMemoryInventoryInterpreter
 
   @Override
   @SuppressWarnings("unchecked")
-  public <A> Kind<IOKind.Witness, A> apply(Kind<InventoryOpKind.Witness, A> fa) {
+  public <A> IO<A> apply(Kind<InventoryOpKind.Witness, A> fa) {
     InventoryOp<A> op = InventoryOpKindHelper.INVENTORY_OP.narrow(fa);
     return switch (op) {
       case InventoryOp.CheckStock<A> check ->
-          IOKindHelper.IO_OP.widen(
-              IO.delay(
-                  () -> {
-                    int available = stock.getOrDefault(check.itemId(), DEFAULT_STOCK);
-                    return check.k().apply(available);
-                  }));
+          IO.delay(
+              () -> {
+                int available = stock.getOrDefault(check.itemId(), DEFAULT_STOCK);
+                return check.k().apply(available);
+              });
       case InventoryOp.Reserve<A> reserve ->
-          IOKindHelper.IO_OP.widen(
-              IO.delay(
-                  () -> {
-                    int available = stock.getOrDefault(reserve.itemId(), DEFAULT_STOCK);
-                    if (available >= reserve.quantity()) {
-                      stock.put(reserve.itemId(), available - reserve.quantity());
-                      return reserve.k().apply(true);
-                    }
-                    return reserve.k().apply(false);
-                  }));
+          IO.delay(
+              () -> {
+                int available = stock.getOrDefault(reserve.itemId(), DEFAULT_STOCK);
+                if (available >= reserve.quantity()) {
+                  stock.put(reserve.itemId(), available - reserve.quantity());
+                  return reserve.k().apply(true);
+                }
+                return reserve.k().apply(false);
+              });
     };
   }
 

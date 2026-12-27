@@ -2,6 +2,7 @@
 
 # Composition Patterns
 
+<!-- source: William Golding, Lord of the Flies (1954), Chapter 5, "Beast from Water" -->
 > *"The world, that understandable and lawful world, was slipping away."*
 >
 > — William Golding, *Lord of the Flies*
@@ -119,13 +120,13 @@ So on an eager Path, such as `EitherPath`, both sides of a `zipWith` have run be
 
 ## Parallel Composition {#parallel-composition}
 
-> *"The machine didn't think about one thing at a time. It thought about
-> many things, all at once, in parallel streams that only converged when
-> they had to."*
+<!-- source: Jorge Luis Borges, "The Garden of Forking Paths", trans. Donald A. Yates, in Labyrinths (New Directions, 1962); wording checked in Everything and Nothing (New Directions), which reprints the translation -->
+> *"He creates, in this way, diverse futures, diverse times which themselves
+> also proliferate and fork."*
 >
-> — Neal Stephenson, *Cryptonomicon*
+> — Jorge Luis Borges, "The Garden of Forking Paths", trans. Donald A. Yates
 
-`zipWith` says two steps are independent, and on an `IOPath` it still runs them one after the other. When the steps are calls to other services, running them at the same time takes as long as the slower one, not as long as both. The two meet only where the function joins their results.
+Borges's novelist follows every fork at once. `zipWith` only says that two steps are independent, and on an `IOPath` it still runs them one after the other. When the steps are calls to other services, running them at the same time takes as long as the slower one, not as long as both. The two meet only where the function joins their results.
 
 ### Expressing Parallelism with parZipWith {#expressing-parallelism-with-parzipwith}
 
@@ -385,6 +386,10 @@ var checked = validateName(input).map(name -> validateEmail(input));
 ```
 
 javac accepts this too, and `var` hides the type it gave: an `EitherPath` holding an `EitherPath`. The outer one is a success even when the check inside it failed. The HKJ checker reports "map() here nests the effect", as [map nests the effect](compiler_errors.md#map-nests-effect) explains. The step is a `via`.
+
+~~~admonish info title="Hands-On Learning"
+Practise `via`, `map`, `zipWith` and the recovery methods in [Tutorial 01: Effect Path Basics](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/effect/Tutorial01_EffectPathBasics.java) (9 exercises).
+~~~
 
 ~~~admonish tip title="See Also"
 - [The Railway](effect_path_overview.md): `map`, `via` and `recover`, taught in order

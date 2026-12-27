@@ -286,6 +286,10 @@ VTask<String> counted = paymentBreaker.protect(
 * **Tune `recordFailure`**: a 400 or a validation error reflects the request, not the service; count only what signals an unhealthy dependency
 ~~~
 
+~~~admonish info title="Hands-On Learning"
+Practise configuring a breaker, opening it, answering a refused call and reading its counts in [Tutorial 02: Circuit Breaker Pattern](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/resilience/Tutorial02_CircuitBreaker.java) (6 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - [Retry](retry.md) - backoff strategies and retry configuration
 - [Bulkhead](bulkhead.md) - concurrency limiting

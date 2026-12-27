@@ -44,7 +44,7 @@ If we have already shipped something with the library, the **[One Line, Six Laye
    │  VTask, Scope, Resource                   │   structured concurrency
    │  Request, security and trace contexts     │   context as values
    │  Effect algebras and interpreters         │   programs as data
-   │  Circuit Breaker, Saga, Retry, Bulkhead   │   failure handling
+   │  Circuit Breaker, Retry, Bulkhead, Saga   │   failure handling
    └───────────────────────────────────────────┘
 ```
 
@@ -62,7 +62,7 @@ We can take the journeys bottom-up (Foundations → Effect API → applications)
 - **Effect Handlers Journey**: Effects as algebras, programs as values, and one program run through several interpreters.
 - **Optics Journeys**: Six journeys progressing from Lens basics through Traversals, the Free Monad DSL, and the Focus DSL to batching, coupled updates, and the generated DTO boundary.
 - **Expression Journeys**: Two journeys on comprehension patterns: `ForState` for named state workflows and `ForPath.par` for parallel composition.
-- **Resilience Patterns**: Circuit Breaker, Saga, Retry, and Bulkhead, applied to `VTask` and the Path API.
+- **Resilience Patterns**: Circuit Breaker, Retry, Bulkhead, and Saga, applied to the Path API and `VTask`.
 - **Capstone**: One pipeline across effects, optics, resilience and concurrency.
 - **Learning Paths, Solutions Guide, Troubleshooting**: Curated sequences, how to use solutions effectively, and fixes for common stumbles.
 ~~~
@@ -90,7 +90,7 @@ We can take the journeys bottom-up (Foundations → Effect API → applications)
 | **[Optics: Boundary Mapping](optics/boundary_mapping_journey.md)** | Multi-edit, ValidatedPrism, generated record mapping, boundary edge cases | 24 |
 | **[Expression: ForState](expression/forstate_journey.md)** | Named record state, lens threading, zoom | 13 |
 | **[Expression: ForPath Parallel](expression/forpath_parallel_journey.md)** | Applicative parallel composition for Path types | 9 |
-| **[Resilience Patterns](resilience/resilience_journey.md)** | Circuit Breaker, Saga, Retry, Bulkhead, Path API resilience | 24 |
+| **[Resilience Patterns](resilience/resilience_journey.md)** | Path API resilience, Circuit Breaker, Retry, Bulkhead, Saga | 25 |
 | **[Capstone: One Line, Six Layers Grows Up](capstone/capstone_journey.md)** | One pipeline across effects, optics, resilience and concurrency | 7 |
 
 Start wherever interests us most. The pattern Pirsig describes applies precisely here: midway through an exercise on Applicative composition, the relationship between `map` and `ap` may feel arbitrary; three tutorials later, building a validation pipeline, it clicks. Looking back, the earlier struggle makes sense. That *is* the learning process.
@@ -133,7 +133,7 @@ The loop is simple. The understanding it produces is not. Expect moments of conf
 7. [Effect Handlers Journey](effecthandlers/ch_intro.md) - Effect algebras and their interpreters
 8. [Optics Journeys](optics/ch_intro.md) - Lens through Focus DSL, batching, boundary mapping
 9. [Expression Journeys](expression/ch_intro.md) - ForState and ForPath.par
-10. [Resilience Patterns](resilience/resilience_journey.md) - Circuit Breaker, Saga, Retry, Bulkhead
+10. [Resilience Patterns](resilience/resilience_journey.md) - Circuit Breaker, Retry, Bulkhead, Saga
 11. [Capstone: One Line, Six Layers Grows Up](capstone/capstone_journey.md) - One pipeline across every layer
 12. [Learning Paths](learning_paths.md) - Recommended journey sequences
 13. [Solutions Guide](solutions_guide.md) - Reference implementations

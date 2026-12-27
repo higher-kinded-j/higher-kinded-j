@@ -10320,6 +10320,12 @@ public class MappingProcessor extends AbstractProcessor {
       // A container lifts its elements one by one, so the leaf and the spec that would give it a
       // source are over its elements, exactly as for a bridged one.
       LeafOffer offer = leafOffer(spec, name, wireType, domainType);
+      // An Optional over a wire that holds none could bridge, and a bridge nests its element.
+      TypeMirror held = containerElement(domainType, "java.util.Optional");
+      LeafOffer asked =
+          held == null || containerElement(wireType, "java.util.Optional") != null
+              ? offer
+              : leafOffer(spec, name, wireType, bridgeElement(held));
       Diagnostics.error(
           processingEnv.getMessager(),
           spec,
@@ -10337,7 +10343,7 @@ public class MappingProcessor extends AbstractProcessor {
               + leafNearMissHint(spec, name, wireType, domainType)
               + (hasPrimitive(wireType, domainType) ? PRIMITIVE_REASON : "")
               + liftingRuleHint(spec, name, wireType, domainType)
-              + unusableSpecHint(spec, registry, offer.wire(), offer.domain(), need)
+              + unusableSpecHint(spec, registry, asked.wire(), asked.domain(), need)
               + " Found on "
               + domain.getSimpleName()
               + ": "

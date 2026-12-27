@@ -1,11 +1,7 @@
 # The EitherT Transformer:
 ## _Typed Errors in Any Context_
 
-> *"It is not down on any map; true places never are."*
->
-> – Herman Melville, *Moby-Dick*
-
-The Either inside a Future exists in a place Java's type system cannot natively map to. EitherT creates the map.
+An `Either` inside a `CompletableFuture` is one value inside two containers, and every step has to open both. `EitherT` opens them together.
 
 ~~~admonish info title="What You'll Learn"
 - How to combine async operations (`CompletableFuture`) with typed error handling (`Either`)

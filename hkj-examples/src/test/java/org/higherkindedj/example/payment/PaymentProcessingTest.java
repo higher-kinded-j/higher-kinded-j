@@ -368,6 +368,9 @@ class PaymentProcessingTest {
       // ...both approve the payment (consistent business logic)
       assertThat(result1.isApproved()).isTrue();
       assertThat(result2.isApproved()).isTrue();
+
+      // ...but only the recording interpreter charges the card, and it runs once
+      assertThat(recording.calls()).containsExactly("charge:GBP 10.00");
     }
   }
 }
