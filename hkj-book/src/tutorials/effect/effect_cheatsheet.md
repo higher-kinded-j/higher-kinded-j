@@ -6,7 +6,6 @@ A single-page reference for the Effect Path API. Two columns: how we wrote it be
 - All `Path` factory methods and the four core operations (`map`, `via`, recovery, `zipWith`)
 - Path-native resilience combinators (`withCircuitBreaker`, `withRetry`, `withBulkhead`, `withTimeout`)
 - `ForPath` comprehension shape and tuple-binding semantics
-- Effect Contexts: `ErrorContext`, `ConfigContext`, `MutableContext`
 - Service-integration patterns (`@GeneratePathBridge`)
 - Focus-Effect bridge basics
 ~~~
@@ -22,25 +21,29 @@ A single-page reference for the Effect Path API. Two columns: how we wrote it be
 | A value we know is present | `MaybePath<A>` | `Path.just(value)` |
 | Explicit absence | `MaybePath<A>` | `Path.nothing()` |
 | A value or a typed error | `EitherPath<E, A>` | `Path.right(v)` / `Path.left(e)` / `Path.either(either)` |
+| Several checks, and we want every fault | `ValidationPath<NonEmptyList<E>, A>` | `Path.fields()` / `Path.validNel(v)` / `Path.invalidNel(e)` |
 | A `Supplier` that may throw | `TryPath<A>` | `Path.tryOf(() -> ...)` |
 | A side-effecting computation, deferred | `IOPath<A>` | `Path.io(() -> ...)` |
-| A virtual-thread async computation | `VTaskPath<A>` | `Path.vtask(() -> ...)` |
-| A virtual-thread async computation with a typed error | `VResultPath<E, A>` | `Path.vresultDefer(() -> ...)` / `Path.vresult(vtaskOfEither)` |
+| A call that blocks, and waits to be run | `VTaskPath<A>` | `Path.vtask(() -> ...)` |
+| A call that blocks, with a typed error | `VResultPath<E, A>` | `Path.vresultDefer(() -> ...)` / `Path.vresult(vtaskOfEither)` |
 | An existing `Optional<A>` | `OptionalPath<A>` | `Path.optional(opt)` |
 
 ---
 
-## Core operations (work on every Path)
+## Core operations {#core-operations-work-on-every-path}
 
 | Pattern | Imperative Java | Higher-Kinded-J |
 |---------|------------------|-----------------|
 | Transform the success value | `opt.map(f)` / `future.thenApply(f)` | `path.map(f)` |
 | Chain a step that itself returns a Path | `opt.flatMap(f)` / `future.thenCompose(f)` | `path.via(f)` (`flatMap` is an alias) |
-| Replace error with a value | `try { ... } catch (E e) { return default; }` | `path.recover(err -> default)` |
-| Replace error with another path | `try { ... } catch (E e) { return retry(); }` | `path.recoverWith(err -> alt)` |
-| Use an alternative when this fails | `Optional.or(() -> alt)` | `path.orElse(() -> alt)` |
-| Translate the error type | manual map | `path.mapError(e -> e2)` |
+| Replace error with a value | `try { ... } catch (E e) { return default; }` | `path.recover(err -> default)`; on an `IOPath` or a `VTaskPath`, `path.handleError(err -> default)` |
+| Replace error with another path | `try { ... } catch (E e) { return retry(); }` | `path.recoverWith(err -> alt)`; on an `IOPath` or a `VTaskPath`, `path.handleErrorWith(err -> alt)` |
+| Use an alternative when this fails (not on an `IOPath` or a `VTaskPath`) | `Optional.or(() -> alt)` | `path.orElse(() -> alt)` |
+| Translate the error type | manual map | `path.mapError(e -> e2)` (not on an `IOPath`) |
 | Combine two independent paths | `CompletableFuture.allOf` then unpack | `pathA.zipWith(pathB, combiner)` |
+| Combine two paths that block, at the same time (`VTaskPath`, `IOPath`, `CompletableFuturePath`) | `CompletableFuture.thenCombine` | `vtaskA.parZipWith(vtaskB, combiner)` |
+
+An `OptionalPath` has none of the recovery operations. Call `toMaybePath()` on it first.
 
 ---
 
@@ -76,13 +79,13 @@ When in doubt, follow the type: if the lambda body returns a Path, the call is `
 ## ForPath at a glance
 
 ```java
-ForPath.from(initialPath)              // start with a Path
-  .from(value -> dependentPath(value)) // bind another Path step
-  .let(value -> pureFunction(value))   // bind a pure value (no new effect)
-  .yield((step1, step2, step3) -> ...) // combine all bound values
+ForPath.from(initialPath)                 // start with a Path
+  .from(value -> dependentPath(value))    // bind another Path step
+  .let(t -> pureFunction(t._1(), t._2())) // bind a pure value; t is a tuple
+  .yield((step1, step2, step3) -> ...)    // combine all bound values
 ```
 
-- Each `.from(...)` lambda after the first receives a **tuple** of previously bound values; reach in with `t._1()`, `t._2()`, ...
+- While one value is bound, a lambda is given that value. Once two or more are bound, it is given a **tuple** of them all, read with `_1()`, `_2()` and so on.
 - `.yield(...)` is the only place where every binding is in scope by name.
 - Short-circuits on the first failing step (Nothing / Left / Failure), exactly like a plain chain of `via`s.
 
@@ -92,21 +95,7 @@ When to reach for ForPath: three or more dependent steps, or when intermediate v
 
 ## Effect Contexts
 
-| Context | Wraps | Use for |
-|---------|-------|---------|
-| `ErrorContext<?, E, A>` | `EitherT` (typed error + IO) | Async work that may fail with a domain error |
-| `ConfigContext<?, R, A>` | `ReaderT` | Threading configuration through a workflow without DI |
-| `MutableContext<?, S, A>` | `StateT` | Workflow-local state without `ThreadLocal` or mutable fields |
-
-All three chain with `map` and `via`, as the Path API does, and `ErrorContext` also has `recover`. They differ in how we run the workflow at the boundary:
-
-<!-- verify -->
-```java
-errorCtx.runIO().unsafeRun();         // -> Either<E, A>
-configCtx.runWithSync(config);        // -> A
-mutableCtx.runWith(initial)           // -> StateTuple<S, A>
-         .unsafeRun();
-```
+`ErrorContext`, `ConfigContext` and `MutableContext` put a Path's `map` and `via` on a monad transformer. Their table, and how to run each, is with the tutorial that practises them: [Tutorial 05: Effect Contexts](../transformers/transformers_journey.md#tutorial-05-effect-contexts).
 
 ---
 
@@ -175,31 +164,31 @@ Errors propagate through `focus(...)` unchanged. For more complex navigation use
 
 ## The boundary rule
 
-`unsafeRun()` (and equivalents like `runWithSync`) belong at the **edge** of the program. Build the entire workflow as a value, then run once.
+`unsafeRun()` belongs at the **edge** of the program. Build the entire workflow as a value, then run it once.
 
 ```java
 // Right
-ErrorContext<?, E, A> workflow =
-    step1().via(this::step2).via(this::step3).map(this::finalize);
-return workflow.runIO().unsafeRun();
+VResultPath<E, A> workflow =
+    step1().via(this::step2).via(this::step3).map(this::finish);
+return workflow.unsafeRun();
 
 // Wrong
-A intermediate = step1().runIO().unsafeRun();   // executes too early
-return step2(intermediate).runIO().unsafeRun(); // runs the IO twice
+Either<E, A> early = step1().unsafeRun();                       // does the work while we build
+return Path.vresultEither(early).via(this::step2).unsafeRun();
 ```
 
 ---
 
 ## Where this lands in [One Line, Six Layers](../../hkts/one_line_six_layers.md)
 
-The Effect API is the layer that lets us write the One Line, Six Layers expression at all. This journey practises most of its Path steps:
+The Effect API is the layer that lets us write the One Line, Six Layers expression at all. This journey's Tutorial 01 practises each of its Path steps:
 
 | Step of the line | What it does | Tutorial |
 |---|---|---|
 | `orders.find(id)` | Returns a `MaybePath<Order>`; `MaybePath`, `EitherPath`, `TryPath`, `IOPath` and the rest share its method shape | 01 |
-| `.toEitherPath(OrderError.notFound(id))` | Converts one Path into another, giving the empty case a reason | Foundations Tutorial 00 |
+| `.toEitherPath(OrderError.notFound(id))` | Converts one Path into another, giving the empty case a reason | 01 |
 | `.map(order -> ...)` | Changes the value with a step that cannot fail | 01 |
-| `.via(orders::save)` | Runs a step that can fail, on the value before it | 01 |
+| `.via(orders::save)` | Runs a step that returns a Path, on the value before it. The journey's own `save` returns an `Order`, so there it is a `map` | 01 |
 
 Tutorial 02's `ForPath` spells a longer chain of the same steps as a comprehension, naming each value.
 

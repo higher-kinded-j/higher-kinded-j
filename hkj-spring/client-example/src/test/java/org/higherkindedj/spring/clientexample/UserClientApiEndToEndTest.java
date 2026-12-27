@@ -3,6 +3,7 @@
 package org.higherkindedj.spring.clientexample;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -12,6 +13,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.spring.client.JsonResponseErrorDecoderFactory;
+import org.higherkindedj.spring.client.ResponseErrorDecodeException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,7 +29,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * End-to-end test of the generated {@link UserClientApi} client against a {@link
  * MockRestServiceServer}: a 2xx response yields {@code Right(UserDto)} and a typed-error response
- * yields {@code Left(ApiError)} decoded from the {@code {"success":false,"error":…}} envelope.
+ * yields {@code Left(ApiError)} decoded from the {@code {"success":false,"error":…}} envelope. A
+ * response with no envelope is what {@link ApiError#unread} says.
  */
 @DisplayName("UserClientApi (generated) end-to-end")
 class UserClientApiEndToEndTest {
@@ -87,6 +90,36 @@ class UserClientApiEndToEndTest {
               assertThat(error.userId()).isEqualTo("999");
               assertThat(error.message()).isEqualTo("no user 999");
             });
+    server.verify();
+  }
+
+  @Test
+  @DisplayName("a 401 with no body becomes the Left(ApiError) its @OnUndecodable method gives")
+  void refusalWithNoBody() {
+    server
+        .expect(requestTo("http://users.test/api/users/1"))
+        .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+
+    EitherPath<ApiError, UserDto> path = client.getUser("1");
+
+    assertThatEither(path.run()).hasLeft(new ApiError(null, "refused with status 401"));
+    server.verify();
+  }
+
+  @Test
+  @DisplayName("a load balancer's 502 page still throws, as the method declines it")
+  void outagePage() {
+    server
+        .expect(requestTo("http://users.test/api/users/1"))
+        .andRespond(
+            withStatus(HttpStatus.BAD_GATEWAY)
+                .body("<html><body><h1>502 Bad Gateway</h1></body></html>")
+                .contentType(MediaType.TEXT_HTML));
+
+    assertThatThrownBy(() -> client.getUser("1"))
+        .isInstanceOfSatisfying(
+            ResponseErrorDecodeException.class,
+            thrown -> assertThat(thrown.status()).isEqualTo(HttpStatus.BAD_GATEWAY));
     server.verify();
   }
 

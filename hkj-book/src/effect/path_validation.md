@@ -204,6 +204,10 @@ Changing the error type leaves the path without a way to join two errors of the 
 
 To change the errors once, at the end, `toEitherPath().mapError(...)` needs no `Semigroup`, because an `EitherPath` never joins two errors.
 
+~~~admonish info title="Hands-On Learning"
+Practise reporting every fault in a request, in Exercise 1 of [Tutorial 02: Effect Path Advanced](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/effect/Tutorial02_EffectPathAdvanced.java) (8 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - [Validated](../monads/validated_monad.md): the type a `ValidationPath` holds
 - [Accumulating Assembly](../monads/validated_assembly.md): `fields()` and `accumulate()` in full, with nesting and `construct`

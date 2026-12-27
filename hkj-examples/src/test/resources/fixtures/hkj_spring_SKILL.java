@@ -23,6 +23,8 @@
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import jakarta.validation.Valid;
 import java.time.Duration;
 import java.util.List;
@@ -46,6 +48,7 @@ import org.higherkindedj.hkt.eitherf.Interpreters;
 import org.higherkindedj.hkt.free.Free;
 import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.io.IOKind;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.hkt.resilience.RetryAfterHint;
@@ -55,8 +58,10 @@ import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.spring.autoconfigure.effect.EnableEffectBoundary;
 import org.higherkindedj.spring.autoconfigure.effect.Interpreter;
 import org.higherkindedj.spring.autoconfigure.test.EffectTest;
+import org.higherkindedj.spring.client.ClientErrorResponse;
 import org.higherkindedj.spring.client.HkjHttpClient;
 import org.higherkindedj.spring.client.HkjHttpClients;
+import org.higherkindedj.spring.client.OnUndecodable;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusCodeMapper;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusCodeStrategy;

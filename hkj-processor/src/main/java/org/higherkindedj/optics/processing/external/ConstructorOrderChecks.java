@@ -769,14 +769,20 @@ final class ConstructorOrderChecks {
   private boolean takes(List<TypeMirror> parameters, List<TypeMirror> arguments) {
     return takesWhole(parameters, arguments)
         || IntStream.range(0, arguments.size())
-            .allMatch(at -> typeUtils.isAssignable(arguments.get(at), spreadAt(parameters, at)));
+            .allMatch(
+                at ->
+                    ProcessorUtils.assignableAsWritten(
+                        typeUtils, arguments.get(at), spreadAt(parameters, at)));
   }
 
   /** Whether a constructor takes the arguments at fixed arity, each where its parameter stands. */
   private boolean takesWhole(List<TypeMirror> parameters, List<TypeMirror> arguments) {
     return parameters.size() == arguments.size()
         && IntStream.range(0, arguments.size())
-            .allMatch(at -> typeUtils.isAssignable(arguments.get(at), parameters.get(at)));
+            .allMatch(
+                at ->
+                    ProcessorUtils.assignableAsWritten(
+                        typeUtils, arguments.get(at), parameters.get(at)));
   }
 
   /**
@@ -790,7 +796,10 @@ final class ConstructorOrderChecks {
     List<TypeMirror> theirs = parametersRead(rebuild, other);
     int places = Math.max(arity, Math.max(mine.size(), theirs.size()));
     return IntStream.range(0, places)
-        .allMatch(at -> typeUtils.isSubtype(spreadAt(mine, at), spreadAt(theirs, at)));
+        .allMatch(
+            at ->
+                ProcessorUtils.subtypeAsWritten(
+                    typeUtils, spreadAt(mine, at), spreadAt(theirs, at)));
   }
 
   /**
@@ -1319,7 +1328,7 @@ final class ConstructorOrderChecks {
       return true;
     }
     TypeMirror read = ProcessorUtils.returnTypeIn(typeUtils, source, accessor);
-    return typeUtils.isAssignable(read, parameter)
+    return ProcessorUtils.assignableAsWritten(typeUtils, read, parameter)
         && !ProcessorUtils.convertsUnchecked(typeUtils, read, parameter);
   }
 
