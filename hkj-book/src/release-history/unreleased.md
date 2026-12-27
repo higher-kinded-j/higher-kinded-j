@@ -246,6 +246,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **`HkjClientExchange.vstream` keeps the white space in an event's name** ([#2167](https://github.com/higher-kinded-j/higher-kinded-j/issues/2167)). It trimmed the name, so an event named `"complete "` ended the stream, and one named `"error "` failed it.
 
 ---
+- **A `VTaskPath`, `VStreamPath` or `CompletableFuturePath` from a `@Controller` method without `@ResponseBody` is answered once** ([#2170](https://github.com/higher-kinded-j/higher-kinded-j/issues/2170)). Spring handled the request a second time as a view, which cut a stream off before its last chunk and logged an error for every task or future. Such a method now answers as it does on a `@RestController`.
 
 ## Testing {#testing}
 

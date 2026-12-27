@@ -147,7 +147,9 @@ public class VStreamPathReturnValueHandler
 
   @Override
   public boolean supportsReturnType(MethodParameter returnType) {
-    return VStreamPath.class.isAssignableFrom(returnType.getParameterType());
+    // Its own settled request comes back here on the second dispatch, to be marked handled
+    return VStreamPath.class.isAssignableFrom(returnType.getParameterType())
+        || Answered.settles(returnType);
   }
 
   /**
@@ -187,7 +189,7 @@ public class VStreamPathReturnValueHandler
 
     // Always pass the timeout: the container reads 0 or less as none, while a DeferredResult
     // without one takes the MVC default or the container's own
-    DeferredResult<Void> deferredResult = new DeferredResult<>(timeoutMillis);
+    DeferredResult<Answered> deferredResult = new DeferredResult<>(timeoutMillis);
 
     // Stops the pull loop once the request is over (timeout or completion, incl. client disconnect)
     Pulls pulls = new Pulls();
@@ -217,7 +219,7 @@ public class VStreamPathReturnValueHandler
               }
               // Settle the DeferredResult so Spring does not dispatch an
               // AsyncRequestTimeoutException onto the committed response.
-              deferredResult.setResult(null);
+              deferredResult.setResult(Answered.ANSWERED);
             });
     deferredResult.onTimeout(timingOut);
     deferredResult.onCompletion(pulls::stop);
@@ -251,7 +253,7 @@ public class VStreamPathReturnValueHandler
                       }
                       response.setStatus(successStatus);
                       recordSuccess(0);
-                      deferredResult.setResult(null);
+                      deferredResult.setResult(Answered.ANSWERED);
                       return;
                     }
 
@@ -296,11 +298,11 @@ public class VStreamPathReturnValueHandler
                     writer.write("event: complete\ndata: {\"done\":true}\n\n");
                     writer.flush();
                     recordSuccess(elementCount.get());
-                    deferredResult.setResult(null);
+                    deferredResult.setResult(Answered.ANSWERED);
                   } catch (ClientDisconnectedException e) {
                     log.debug("SSE client disconnected after {} elements", elementCount.get());
                     recordAborted("ClientDisconnected", elementCount.get());
-                    deferredResult.setResult(null);
+                    deferredResult.setResult(Answered.ANSWERED);
                   } catch (Throwable e) {
                     // Read before the claim: a timeout that comes after it leaves the answer to the
                     // failure
@@ -319,7 +321,7 @@ public class VStreamPathReturnValueHandler
                         // stack trace.
                         log.error("VStreamPath streaming failed", e);
                         writeErrorEvent(response, e);
-                        deferredResult.setResult(null);
+                        deferredResult.setResult(Answered.ANSWERED);
                       } else {
                         // First-pull failure on an uncommitted response we own → failure status.
                         // Settle normally so Spring's async error dispatch does not reset the body.
@@ -327,7 +329,7 @@ public class VStreamPathReturnValueHandler
                             FailureLog.failed(
                                 log, "VStreamPath streaming failed", declaringOf(e), failureStatus);
                         writeFailureResponse(response, e, status);
-                        deferredResult.setResult(null);
+                        deferredResult.setResult(Answered.ANSWERED);
                       }
                     } catch (Throwable writeError) {
                       log.error("Failed to write error response", writeError);
