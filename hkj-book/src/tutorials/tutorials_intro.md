@@ -24,13 +24,13 @@ Begin with the **Effect API journey**. It teaches the primary user-facing API of
 
 | Journey | Exercises | Focus |
 |---------|-----------|-------|
-| [Effect API](effect/effect_journey.md) | 17 | Effect paths, ForPath, Contexts |
+| [Effect API](effect/effect_journey.md) | 17 | Paths on an order service, ForPath, calls that block |
 
 ### Monad Transformers Journey
 
 | Journey | Exercises | Focus |
 |---------|-----------|-------|
-| [Monad Transformers](transformers/transformers_journey.md) | 29 | When Path isn't enough, async + absence, stacking, MTL |
+| [Monad Transformers](transformers/transformers_journey.md) | 33 | When Path isn't enough, async + absence, stacking, MTL, Effect Contexts |
 
 ### Expression Journeys
 

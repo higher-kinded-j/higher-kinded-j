@@ -12,7 +12,7 @@ Each journey covers one topic. The [recommended paths](#recommended-paths) put t
 | [Core: Error Handling](coretypes/error_handling_journey.md) | 26 | Intermediate |
 | [Core: Advanced Patterns](coretypes/advanced_journey.md) | 26 | Advanced |
 | [Effect API](effect/effect_journey.md) | 17 | All Levels |
-| [Monad Transformers](transformers/transformers_journey.md) | 29 | Advanced |
+| [Monad Transformers](transformers/transformers_journey.md) | 33 | Advanced |
 | [Concurrency: VTask](concurrency/vtask_journey.md) | 28 | Intermediate |
 | [Concurrency: Scope & Resource](concurrency/scope_resource_journey.md) | 20 | Intermediate |
 | [Context](context/ch_intro.md) | 59 | Advanced |
@@ -166,7 +166,7 @@ Focus: Master both the Free Monad DSL and the Focus DSL together.
 ### Effect API Complete
 Combine [Effect API: Fundamentals](effect/effect_journey.md#part-1-fundamentals) + [Effect API: Advanced](effect/effect_journey.md#part-2-advanced)
 
-Focus: Master the complete Effect Path API from basics to advanced contexts and annotations.
+Focus: Master the Effect Path API on one order service, from a first Path to a payment with a time limit.
 
 ### Concurrency Complete
 Combine [Concurrency: VTask](concurrency/vtask_journey.md) + [Concurrency: Scope & Resource](concurrency/scope_resource_journey.md)
