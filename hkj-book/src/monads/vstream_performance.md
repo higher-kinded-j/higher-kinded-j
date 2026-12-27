@@ -46,7 +46,7 @@ A stream read from an iterator or a Java `Stream` is used up by its first run, a
 
 | Operation | Threads it starts |
 |---|---|
-| `map`, `filter`, `flatMap`, `mapTask`, `take`, `chunk`, and every terminal operation run with `run()` or `runSafe()` | None: each runs on the thread that runs the terminal operation |
+| `map`, `filter`, `flatMap`, `mapTask`, `take`, `chunk`, `windowByTime`, and every terminal operation run with `run()` or `runSafe()` | None: each runs on the thread that runs the terminal operation |
 | `runAsync()` | One virtual thread, for the whole run |
 | `VStreamPar.parEvalMap` | A virtual thread for each task |
 | `VStreamPar.parEvalFlatMap` | A virtual thread for each task that builds a stream; the streams it builds are read on the reading thread |

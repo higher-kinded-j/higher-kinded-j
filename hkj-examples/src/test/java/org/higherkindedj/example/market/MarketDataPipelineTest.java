@@ -5,7 +5,10 @@ package org.higherkindedj.example.market;
 import static org.assertj.core.api.Assertions.*;
 import static org.awaitility.Awaitility.await;
 
+import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -24,14 +27,18 @@ import org.higherkindedj.example.market.model.AggregatedView;
 import org.higherkindedj.example.market.model.Alert;
 import org.higherkindedj.example.market.model.EnrichedTick;
 import org.higherkindedj.example.market.model.Exchange;
+import org.higherkindedj.example.market.model.Instrument;
 import org.higherkindedj.example.market.model.PriceTick;
 import org.higherkindedj.example.market.model.RiskAssessment;
+import org.higherkindedj.example.market.model.value.Price;
 import org.higherkindedj.example.market.model.value.Symbol;
+import org.higherkindedj.example.market.model.value.Volume;
 import org.higherkindedj.example.market.pipeline.MarketDataPipeline;
 import org.higherkindedj.example.market.pipeline.PipelineConfig;
 import org.higherkindedj.example.market.risk.RiskCalculator;
 import org.higherkindedj.example.market.risk.RiskPipeline;
 import org.higherkindedj.hkt.vstream.VStream;
+import org.higherkindedj.hkt.vstream.Watermark;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -100,10 +107,31 @@ class MarketDataPipelineTest {
       List<PriceTick> ticks1 = feed1.ticks().take(5).toList().run();
       List<PriceTick> ticks2 = feed2.ticks().take(5).toList().run();
 
-      for (int i = 0; i < 5; i++) {
-        assertThat(ticks1.get(i).bid()).isEqualTo(ticks2.get(i).bid());
-        assertThat(ticks1.get(i).ask()).isEqualTo(ticks2.get(i).ask());
-      }
+      assertThat(ticks1).isEqualTo(ticks2);
+    }
+
+    @Test
+    @DisplayName("gives the same ticks each time one stream is run")
+    void givesTheSameTicksOnEveryRun() {
+      VStream<PriceTick> ticks =
+          new SimulatedExchangeFeed(Exchange.NYSE, SYMBOLS, 150.0, 0.002, 42L).ticks().take(5);
+
+      assertThat(ticks.toList().run()).isEqualTo(ticks.toList().run());
+    }
+
+    @Test
+    @DisplayName("gives ticks a second apart, however fast they are read")
+    void ticksAreASecondApart() {
+      List<Instant> times =
+          new SimulatedExchangeFeed(Exchange.NYSE, SYMBOLS, 150.0, 0.002, 42L)
+              .ticks()
+              .take(3)
+              .map(PriceTick::timestamp)
+              .toList()
+              .run();
+
+      Instant opening = times.getFirst();
+      assertThat(times).containsExactly(opening, opening.plusSeconds(1), opening.plusSeconds(2));
     }
   }
 
@@ -244,28 +272,109 @@ class MarketDataPipelineTest {
   @DisplayName("Windowed Aggregation")
   class AggregationTests {
 
+    private static final Instant TEN = Instant.parse("2026-01-05T10:00:00Z");
+    private static final Duration FIVE_SECONDS = Duration.ofSeconds(5);
+    private static final Watermark HALF_A_SECOND =
+        Watermark.boundedLateness(Duration.ofMillis(500));
+
+    /** An assessed tick for {@code symbol}, some seconds after ten, whose mid-price is as given. */
+    private static RiskAssessment tick(String symbol, int seconds, String price, long volume) {
+      Price mid = new Price(new BigDecimal(price));
+      Symbol traded = new Symbol(symbol);
+      return new RiskAssessment(
+          new EnrichedTick(
+              new PriceTick(
+                  traded, mid, mid, Volume.of(volume), Exchange.NYSE, TEN.plusSeconds(seconds)),
+              new Instrument(traded, symbol, "EQUITY", 100),
+              BigDecimal.ONE),
+          0.0,
+          List.of());
+    }
+
     @Test
-    @DisplayName("chunks ticks into windows and computes VWAP")
-    void chunksAndComputesVwap() {
+    @DisplayName("gives a VWAP for each symbol in each five seconds, however many ticks they hold")
+    void vwapForEachSymbolInEachWindow() {
+      List<AggregatedView> views =
+          WindowAggregator.aggregate(
+                  VStream.of(
+                      tick("AAPL", 0, "100", 1),
+                      tick("MSFT", 1, "300", 1),
+                      tick("AAPL", 4, "110", 3),
+                      // Nothing trades for a minute
+                      tick("AAPL", 61, "200", 1)),
+                  FIVE_SECONDS,
+                  HALF_A_SECOND)
+              .toList()
+              .run();
+
+      assertThat(views)
+          .extracting(
+              view -> view.symbol().value(),
+              AggregatedView::windowStart,
+              view -> view.vwap().value().toPlainString(),
+              AggregatedView::tickCount)
+          .containsExactly(
+              tuple("AAPL", TEN, "107.5000", 2),
+              tuple("MSFT", TEN, "300.0000", 1),
+              tuple("AAPL", TEN.plusSeconds(60), "200.0000", 1));
+      assertThat(views.getFirst().windowEnd()).isEqualTo(TEN.plusSeconds(5));
+    }
+
+    @Test
+    @DisplayName("takes a tick out of order within the lateness, and reports one after it")
+    void lateTicks() {
+      List<MarketError> late = new ArrayList<>();
+
+      List<AggregatedView> views =
+          WindowAggregator.aggregate(
+                  VStream.of(
+                      tick("AAPL", 6, "100", 1),
+                      tick("AAPL", 3, "100", 1),
+                      tick("AAPL", 12, "100", 1),
+                      tick("MSFT", 4, "300", 1)),
+                  FIVE_SECONDS,
+                  Watermark.boundedLateness(Duration.ofSeconds(2)),
+                  late::add)
+              .toList()
+              .run();
+
+      assertThat(views)
+          .extracting(AggregatedView::windowStart)
+          .containsExactly(TEN, TEN.plusSeconds(5), TEN.plusSeconds(10));
+      assertThat(late)
+          .singleElement()
+          .isInstanceOfSatisfying(
+              MarketError.StaleData.class,
+              error -> {
+                assertThat(error.symbol()).isEqualTo(new Symbol("MSFT"));
+                assertThat(error.context().exchange()).isEqualTo("NYSE");
+              });
+    }
+
+    @Test
+    @DisplayName("windows a simulated feed's own time, a tick a second")
+    void simulatedFeed() {
       SimulatedExchangeFeed feed =
           new SimulatedExchangeFeed(Exchange.NYSE, SYMBOLS, 150.0, 0.002, 42L);
       TickEnricher enricher = new TickEnricher(refData, fxService, 4);
       RiskPipeline riskPipeline = new RiskPipeline(new RiskCalculator(), 4);
 
       List<AggregatedView> views =
-          WindowAggregator.aggregate(riskPipeline.assess(enricher.enrich(feed.ticks().take(10))), 5)
+          WindowAggregator.aggregate(
+                  riskPipeline.assess(enricher.enrich(feed.ticks().take(10))),
+                  FIVE_SECONDS,
+                  HALF_A_SECOND)
               .toList()
               .run();
 
-      // 10 ticks across 3 symbols, chunked into windows of 5, then grouped by symbol per chunk
-      // Each chunk produces one view per distinct symbol present
-      assertThat(views).hasSizeGreaterThanOrEqualTo(2);
-      for (AggregatedView view : views) {
-        assertThat(view.symbol()).isNotNull();
-        assertThat(view.vwap().toDouble()).isPositive();
-        assertThat(view.totalVolume().value()).isPositive();
-        assertThat(view.tickCount()).isGreaterThanOrEqualTo(1);
-      }
+      // Two windows of five ticks, across three symbols
+      assertThat(views).extracting(AggregatedView::tickCount).containsExactly(2, 2, 1, 2, 2, 1);
+      assertThat(views)
+          .allSatisfy(
+              view -> {
+                assertThat(view.vwap().toDouble()).isPositive();
+                assertThat(view.totalVolume().value()).isPositive();
+              });
     }
   }
 
@@ -287,7 +396,9 @@ class MarketDataPipelineTest {
           detector
               .detect(
                   WindowAggregator.aggregate(
-                      riskPipeline.assess(enricher.enrich(feed.ticks().take(5))), 5))
+                      riskPipeline.assess(enricher.enrich(feed.ticks().take(5))),
+                      Duration.ofSeconds(5),
+                      Watermark.boundedLateness(Duration.ZERO)))
               .toList()
               .run();
 
@@ -325,7 +436,9 @@ class MarketDataPipelineTest {
           dispatcher.dispatch(
               detector.detect(
                   WindowAggregator.aggregate(
-                      riskPipeline.assess(enricher.enrich(feed.ticks().take(5))), 5)));
+                      riskPipeline.assess(enricher.enrich(feed.ticks().take(5))),
+                      Duration.ofSeconds(5),
+                      Watermark.boundedLateness(Duration.ZERO))));
 
       List<Alert> alerts = pipeline.toList().run();
 
@@ -382,7 +495,9 @@ class MarketDataPipelineTest {
           new AlertDispatcher(
               List.of(new AlertDispatcher.AlertChannel("test", a -> dispatches.incrementAndGet())));
 
-      PipelineConfig config = new PipelineConfig(8, 4, 5, 20);
+      PipelineConfig config =
+          new PipelineConfig(
+              8, 4, Duration.ofSeconds(5), Watermark.boundedLateness(Duration.ofSeconds(20)), 20);
       MarketDataPipeline pipeline =
           new MarketDataPipeline(
               List.of(nyse, lse), enricher, riskPipeline, detector, dispatcher, config);
@@ -397,11 +512,40 @@ class MarketDataPipelineTest {
     }
 
     @Test
+    @DisplayName("reports a tick too late for its window to the pipeline's handler")
+    void reportsLateTicks() {
+      VStream<PriceTick> ticks =
+          new SimulatedExchangeFeed(Exchange.NYSE, SYMBOLS, 150.0, 0.002, 42L).ticks();
+      VStream<PriceTick> resending = ticks.take(20).concat(ticks.take(1));
+      List<MarketError> late = new ArrayList<>();
+      MarketDataPipeline pipeline =
+          new MarketDataPipeline(
+              List.of(() -> resending),
+              new TickEnricher(refData, fxService, 4),
+              new RiskPipeline(new RiskCalculator(), 4),
+              new AnomalyDetector(),
+              new AlertDispatcher(List.of(new AlertDispatcher.AlertChannel("test", _ -> {}))),
+              new PipelineConfig(
+                  4,
+                  4,
+                  Duration.ofSeconds(5),
+                  Watermark.boundedLateness(Duration.ofMillis(500)),
+                  21),
+              late::add);
+
+      pipeline.fullPipeline().toList().run();
+
+      assertThat(late).singleElement().isInstanceOf(MarketError.StaleData.class);
+    }
+
+    @Test
     @DisplayName("merged ticks limited by config maxTicks")
     void mergedTicksLimitedByConfig() {
       SimulatedExchangeFeed nyse =
           new SimulatedExchangeFeed(Exchange.NYSE, SYMBOLS, 150.0, 0.002, 42L);
-      PipelineConfig config = new PipelineConfig(4, 4, 5, 15);
+      PipelineConfig config =
+          new PipelineConfig(
+              4, 4, Duration.ofSeconds(5), Watermark.boundedLateness(Duration.ofMillis(500)), 15);
 
       TickEnricher enricher = new TickEnricher(refData, fxService, 4);
       RiskPipeline riskPipeline = new RiskPipeline(new RiskCalculator(), 4);

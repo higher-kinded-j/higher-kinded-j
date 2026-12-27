@@ -251,7 +251,7 @@ In words: `VStreamPath` stops at `Chainable`, while `VTaskPath` and `IOPath` go 
 
 ~~~admonish tip title="See Also"
 - [VStream](../monads/vstream.md): the type a `VStreamPath` holds
-- [Parallel Operations](../monads/vstream_parallel.md): `parEvalMap`, `merge` and chunking
+- [Parallel Operations](../monads/vstream_parallel.md): `parEvalMap`, `merge`, chunking and windows over time
 - [VTaskPath](path_vtask.md): what every terminal operation gives
 - [Each Type Class](../optics/each_typeclass.md): the traversal `fromEach` takes
 ~~~

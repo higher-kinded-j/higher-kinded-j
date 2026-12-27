@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.higherkindedj.example.market.alert.AlertDispatcher;
 import org.higherkindedj.example.market.alert.AlertDispatcher.AlertChannel;
 import org.higherkindedj.example.market.alert.AnomalyDetector;
@@ -28,6 +29,7 @@ import org.higherkindedj.example.market.aggregation.WindowAggregator;
 import org.higherkindedj.example.market.enrichment.InMemoryFxRateService;
 import org.higherkindedj.example.market.enrichment.InMemoryReferenceDataService;
 import org.higherkindedj.example.market.enrichment.TickEnricher;
+import org.higherkindedj.example.market.error.MarketError;
 import org.higherkindedj.example.market.feed.ExchangeFeed;
 import org.higherkindedj.example.market.feed.FeedMerger;
 import org.higherkindedj.example.market.feed.SimulatedExchangeFeed;
@@ -45,6 +47,7 @@ import org.higherkindedj.example.market.risk.RiskPipeline;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vstream.VStreamThrottle;
+import org.higherkindedj.hkt.vstream.Watermark;
 import org.higherkindedj.hkt.vtask.Scope;
 import org.higherkindedj.hkt.vtask.VTask;
 
@@ -84,6 +87,8 @@ class Fixture {
   static final List<Alert> dispatchedAlerts = new CopyOnWriteArrayList<>();
 
   static final PipelineConfig config = PipelineConfig.defaults();
+
+  static final Consumer<MarketError> onLateTick = _ -> {};
 
   static final Alert alert =
       new Alert(new Symbol("AAPL"), Alert.Severity.INFO, "quiet", Instant.now());
