@@ -132,8 +132,9 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   /**
    * Processes each importer once every type it names resolves. One naming a type another processor
    * has not written yet waits for a later round (see {@link WaitingImporters}), as does a spec that
-   * needs a supertype a class file names (see {@link #waitsForSupertype}), or one whose mix-in,
-   * read from a class file, names a type javac has not found.
+   * needs a supertype a class file names (see {@link #waitsForSupertype}) or a type it compares
+   * lacks (see {@link #waitsForCompared}), or one whose mix-in, read from a class file, names a
+   * type javac has not found.
    */
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
@@ -168,6 +169,7 @@ public class ImportOpticsProcessor extends AbstractProcessor {
           refuseMissing(element, missing.get());
         }
       } else if (!waiting.waits(element, listed)
+          && !waitsForCompared(waiting, element, importOptics)
           && waitsForSupertype(element, importOptics) == over) {
         unprocessed.remove(WaitingImporters.Key.of(elements, element));
         importFrom(element, importOptics);
@@ -729,17 +731,17 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   }
 
   /**
-   * Refuses a spec that cannot be read without a supertype javac hides, of its source type or of an
-   * {@code @InstanceOf} target, and says whether it refused it. The spec's own reading would blame
-   * the type it names for the members or supertypes javac does not show of it. One that reads
-   * without error needs nothing the hidden supertype declares, and is generated.
+   * Refuses a spec that cannot be read without a supertype javac hides, of its source type, of an
+   * {@code @InstanceOf} target or of a type it compares, and says whether it refused it. The spec's
+   * own reading would blame the type for the members or supertypes javac does not show of it. One
+   * that reads without error needs nothing the hidden supertype declares, and is generated.
    */
   private boolean refusesHiddenSupertype(TypeElement spec, String targetPackage) {
     if (readable(spec, targetPackage)) {
       return false;
     }
     Optional<Refused> refused =
-        Stream.concat(
+        Stream.of(
                 sourceTypes(spec)
                     .flatMap(
                         source ->
@@ -765,10 +767,38 @@ public class ImportOpticsProcessor extends AbstractProcessor {
                                                 + ProcessorUtils.qualifiedTypeName(target)
                                                 + "' has through '"
                                                 + above.getQualifiedName()
+                                                + "'"))),
+                comparedTypes(spec)
+                    .flatMap(
+                        compared ->
+                            hiddenAbove(compared)
+                                .map(
+                                    above ->
+                                        new Refused(
+                                            above,
+                                            "none of the supertypes '"
+                                                + ProcessorUtils.qualifiedTypeName(compared)
+                                                + "' has through '"
+                                                + above.getQualifiedName()
                                                 + "'"))))
+            .flatMap(Function.identity())
             .findFirst();
     refused.ifPresent(hidden -> refuseSpec(spec, hidden));
     return refused.isPresent();
+  }
+
+  /**
+   * Whether a spec is to wait for a supertype a source file names of a type the spec compares (see
+   * {@link WaitingImporters#comparesUnresolved}), where the spec cannot be read without it. One
+   * that can is read at once: the supertype may be written from the class it generates. Whether it
+   * can is asked outright, and not of {@link #readable}, as {@link Types} leaves an interface that
+   * does not resolve out of the supertypes of a class declared in source.
+   */
+  private boolean waitsForCompared(
+      WaitingImporters waiting, Element importer, AnnotationMirror importOptics) {
+    return waiting.comparesUnresolved(importer)
+        // Only a spec compares types, and a spec is an interface.
+        && !readsSilently((TypeElement) importer, targetPackage(importOptics, packageOf(importer)));
   }
 
   /**
@@ -780,7 +810,7 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   private boolean waitsForSupertype(Element importer, AnnotationMirror importOptics) {
     return importer instanceof TypeElement type
         && SpecHierarchy.isSpecInterface(type)
-        && Stream.concat(sourceTypes(type), instanceOfTargets(type))
+        && typesRead(type)
             .flatMap(read -> HiddenTypes.hierarchyOf(processingEnv.getTypeUtils(), read).stream())
             .anyMatch(met -> met.getKind() == TypeKind.ERROR && !hidden(met))
         && !readable(type, targetPackage(importOptics, packageOf(type)));
@@ -792,11 +822,27 @@ public class ImportOpticsProcessor extends AbstractProcessor {
    */
   private boolean readable(TypeElement spec, String targetPackage) {
     Types types = processingEnv.getTypeUtils();
-    return Stream.concat(sourceTypes(spec), instanceOfTargets(spec))
-            .noneMatch(read -> HiddenTypes.hidesMethods(types, read))
-        || new SpecInterfaceAnalyser(new SilentEnvironment(processingEnv))
-            .analyse(spec, targetPackage)
-            .isPresent();
+    return typesRead(spec).noneMatch(read -> HiddenTypes.hidesMethods(types, read))
+        || readsSilently(spec, targetPackage);
+  }
+
+  /** Whether a spec reads without error as things stand, reporting nothing. */
+  private boolean readsSilently(TypeElement spec, String targetPackage) {
+    return new SpecInterfaceAnalyser(new SilentEnvironment(processingEnv))
+        .analyse(spec, targetPackage)
+        .isPresent();
+  }
+
+  /** The types whose supertypes a spec is read with. */
+  private Stream<TypeMirror> typesRead(TypeElement spec) {
+    return Stream.of(sourceTypes(spec), instanceOfTargets(spec), comparedTypes(spec))
+        .flatMap(Function.identity());
+  }
+
+  /** The types a spec compares (see {@link WaitingImporters#comparedTypes}). */
+  private Stream<TypeMirror> comparedTypes(TypeElement spec) {
+    return WaitingImporters.comparedTypes(
+        processingEnv.getElementUtils(), processingEnv.getTypeUtils(), spec);
   }
 
   /** The source type the {@code OpticsSpec} a spec reaches names, or none for a raw clause. */

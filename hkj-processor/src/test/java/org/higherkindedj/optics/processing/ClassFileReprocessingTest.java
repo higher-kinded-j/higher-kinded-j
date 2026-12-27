@@ -4530,6 +4530,36 @@ class ClassFileReprocessingTest {
                   "Round"),
               "com/example/ShapeOptics.java"),
           arguments(
+              "an @ImportOptics spec whose @MatchWhen focus is the source type through it",
+              List.of(first("Round", "public interface Round extends Shape {}\n")),
+              List.of(
+                  declared(
+                      "Shape", "public interface Shape { boolean round(); Circle asCircle(); }\n"),
+                  declared(
+                      "Circle",
+                      """
+                      public record Circle(double r) implements Round {
+                        public boolean round() { return true; }
+                        public Circle asCircle() { return this; }
+                      }
+                      """),
+                  declared(
+                      "ShapeOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface ShapeOpticsSpec extends OpticsSpec<Shape> {
+                        @MatchWhen(predicate = "round", getter = "asCircle")
+                        org.higherkindedj.optics.Prism<Shape, Circle> circle();
+                      }
+                      """)),
+              refusal(
+                  "@ImportOptics: the spec 'com.example.ShapeOpticsSpec' cannot be read in this"
+                      + " compilation. javac shows annotation processors none of the supertypes"
+                      + " 'com.example.Circle' has through 'com.example.Round'.",
+                  "the spec",
+                  "Round"),
+              "com/example/ShapeOptics.java"),
+          arguments(
               "@GeneratePathBridge on an interface",
               List.of(
                   first(
