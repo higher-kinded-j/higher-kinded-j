@@ -52,6 +52,8 @@ import org.junit.jupiter.api.Test;
  * </ul>
  *
  * <p>Requirements: Java 25+ for virtual threads and structured concurrency.
+ *
+ * <p>Each exercise has a Nudge, a Strategy and a Spoiler. Stop reading once you have enough.
  */
 @DisplayName("Tutorial: VTask Fundamentals")
 public class TutorialVTask {
@@ -73,9 +75,9 @@ public class TutorialVTask {
      * Exercise 1: Create a VTask using {@link VTask#of}.
      *
      * <pre>
-     *   // Nudge:    VTask.of takes a Callable; nothing executes until run().
-     *   // Strategy: VTask.of(() -&gt; input.length())
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    Describe the work now. It runs later.
+     *   // Strategy: VTask.of takes a lambda that does the work.
+     *   // Spoiler:  VTask.of(() -&gt; input.length())
      * </pre>
      */
     @Test
@@ -92,9 +94,10 @@ public class TutorialVTask {
      * Exercise 2: Create succeeding and failing VTasks.
      *
      * <pre>
-     *   // Nudge:    VTask.succeed lifts a value; VTask.fail lifts an exception.
-     *   // Strategy: VTask.succeed(42) / VTask.fail(new RuntimeException("Expected failure"))
-     *   // Spoiler:  see hint above.
+     *   // Nudge:    One task already has its value, and the other already has its exception.
+     *   // Strategy: VTask.succeed takes the value, and VTask.fail takes the exception.
+     *   // Spoiler:  VTask.succeed(42)
+     *   //           VTask.fail(new RuntimeException("Expected failure"))
      * </pre>
      */
     @Test
@@ -124,9 +127,9 @@ public class TutorialVTask {
      * Exercise 3: Transform with {@code map}.
      *
      * <pre>
-     *   // Nudge:    map applies a function to the eventual result.
-     *   // Strategy: greeting.map(String::length)
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    The task's value changes, and there is no second task.
+     *   // Strategy: map, on the task, takes a function from the value to the new one.
+     *   // Spoiler:  greeting.map(String::length)
      * </pre>
      */
     @Test
@@ -143,9 +146,9 @@ public class TutorialVTask {
      * Exercise 4: Chain dependent computations with {@code flatMap}.
      *
      * <pre>
-     *   // Nudge:    Each step takes the previous result and returns a new VTask.
-     *   // Strategy: getNumber.flatMap(n -&gt; VTask.succeed(n * 2))
-     *   // Spoiler:  exactly that. (via is an alias.)
+     *   // Nudge:    The second task needs the first one's value.
+     *   // Strategy: flatMap takes a function from that value to the next task. via is another name for it.
+     *   // Spoiler:  getNumber.flatMap(n -&gt; VTask.succeed(n * 2))
      * </pre>
      */
     @Test
@@ -171,11 +174,11 @@ public class TutorialVTask {
      * Exercise 5: Execute safely with {@code runSafe}.
      *
      * <pre>
-     *   // Nudge:    runSafe returns Try; isFailure / fold are the standard
-     *   //           interrogators.
-     *   // Strategy: result.isFailure() and
-     *   //           result.fold(err -&gt; err.getMessage(), v -&gt; "no error")
-     *   // Spoiler:  see hint above.
+     *   // Nudge:    The outcome is a value, so ask it whether it failed, and then for the reason.
+     *   // Strategy: isFailure answers the first question. fold answers the second, with one function for
+     *   //           the exception and one for the value.
+     *   // Spoiler:  result.isFailure()
+     *   //           result.fold(error -&gt; error.getMessage(), value -&gt; "no error")
      * </pre>
      */
     @Test
@@ -196,9 +199,9 @@ public class TutorialVTask {
      * Exercise 6: Recover from failures.
      *
      * <pre>
-     *   // Nudge:    recover takes a function from the exception to a fallback value.
-     *   // Strategy: failingTask.recover(error -&gt; -1)
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    Put a value where the failure was.
+     *   // Strategy: recover, on the task, takes a function from the exception to that value.
+     *   // Spoiler:  failingTask.recover(error -&gt; -1)
      * </pre>
      */
     @Test
@@ -224,9 +227,9 @@ public class TutorialVTask {
      * Exercise 7: Execute tasks in parallel with {@link Par#map2}.
      *
      * <pre>
-     *   // Nudge:    Par.map2 fans out two tasks and combines their results.
-     *   // Strategy: Par.map2(taskA, taskB, Integer::sum)
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    Neither task needs the other, so both can run at once.
+     *   // Strategy: Par.map2 takes the two tasks and a function of their two values.
+     *   // Spoiler:  Par.map2(taskA, taskB, Integer::sum)
      * </pre>
      */
     @Test
@@ -255,9 +258,9 @@ public class TutorialVTask {
      * Exercise 8: Race tasks with {@link Par#race}.
      *
      * <pre>
-     *   // Nudge:    Par.race takes a List of tasks; the rest are cancelled.
-     *   // Strategy: Par.race(List.of(slow, medium, fast))
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    The first to succeed wins, and the others are cancelled.
+     *   // Strategy: Par.race takes a list of tasks.
+     *   // Spoiler:  Par.race(List.of(slow, medium, fast))
      * </pre>
      */
     @Test
@@ -305,9 +308,10 @@ public class TutorialVTask {
    * <em>does</em> run the side effect twice. The fix is to capture the result before reuse.
    *
    * <pre>
-   *   // Nudge:    Run once, then reuse the captured value.
-   *   // Strategy: int captured = task.run(); use captured + captured;
-   *   // Spoiler:  see the solution.
+   *   // Nudge:    Run the task once, and use its value twice.
+   *   // Strategy: run gives the value. Keep it in a variable, and add the variable to itself.
+   *   // Spoiler:  int captured = task.run();
+   *   //           int sumOfTwoRuns = captured + captured;
    * </pre>
    */
   @Test

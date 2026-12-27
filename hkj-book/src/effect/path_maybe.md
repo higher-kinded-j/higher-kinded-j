@@ -155,6 +155,10 @@ Each operation acts on the value when there is one, and passes `Nothing` on unto
 - **`getOrElse(null)` throws.** A null is not a default; to leave with a nullable value, use `fold`.
 - **`Nothing` says nothing about why.** Two searches in one chain give the same `Nothing`, as the [first example](#in-use) shows. Name the error at the step that knows it, with `toEitherPath`.
 
+~~~admonish info title="Hands-On Learning"
+Practise creating, changing and combining a `MaybePath` in [Tutorial 01: Effect Path Basics](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/effect/Tutorial01_EffectPathBasics.java) (9 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - [Maybe](../monads/maybe_monad.md): the type a `MaybePath` holds
 - [EitherPath](path_either.md): the same chain when absence needs a reason

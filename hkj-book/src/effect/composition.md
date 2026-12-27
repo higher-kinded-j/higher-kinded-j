@@ -387,6 +387,10 @@ var checked = validateName(input).map(name -> validateEmail(input));
 
 javac accepts this too, and `var` hides the type it gave: an `EitherPath` holding an `EitherPath`. The outer one is a success even when the check inside it failed. The HKJ checker reports "map() here nests the effect", as [map nests the effect](compiler_errors.md#map-nests-effect) explains. The step is a `via`.
 
+~~~admonish info title="Hands-On Learning"
+Practise `via`, `map`, `zipWith` and the recovery methods in [Tutorial 01: Effect Path Basics](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/effect/Tutorial01_EffectPathBasics.java) (9 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - [The Railway](effect_path_overview.md): `map`, `via` and `recover`, taught in order
 - [ForPath Comprehension](forpath_comprehension.md): many steps with every earlier value in scope

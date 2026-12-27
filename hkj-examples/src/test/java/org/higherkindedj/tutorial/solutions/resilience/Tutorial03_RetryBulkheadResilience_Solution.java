@@ -193,8 +193,8 @@ public class Tutorial03_RetryBulkheadResilience_Solution {
      *
      * <p>Alternative: the full builder. Same answer; the convenience is shorter.
      *
-     * <p>Common wrong attempt: assume retry runs outside the circuit breaker. The convention is
-     * breaker on the outside, retry on the inside — a tripped breaker should not be retried.
+     * <p>Common wrong attempt: assume the breaker wraps the retry. The breaker is next to the call,
+     * so it counts every attempt, and the retry stops when the breaker opens.
      */
     @Test
     @DisplayName("Exercise 5: Use Resilience.withCircuitBreakerAndRetry")

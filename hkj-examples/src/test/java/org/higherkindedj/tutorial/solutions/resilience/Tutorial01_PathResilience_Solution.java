@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /**
- * Solution for Tutorial04 PathResilience — teaching-solution format.
+ * Solution for Tutorial01 PathResilience — teaching-solution format.
  *
  * <p>This solution file follows the chapter's <em>teaching solution</em> conventions established by
  * the Foundations journey: read the working code first, then the commentary on <em>why</em> the
@@ -43,8 +43,8 @@ import org.junit.jupiter.api.Test;
  * href="../../../../../../../../../hkj-book/src/tutorials/solutions_guide.md">Solutions Guide</a>
  * in the book.
  */
-@DisplayName("Tutorial 04: Path-Based Resilience (Solutions)")
-public class Tutorial04_PathResilience_Solution {
+@DisplayName("Tutorial 01: Path-Based Resilience (Solutions)")
+public class Tutorial01_PathResilience_Solution {
 
   @Nested
   @DisplayName("Part 1: VTaskPath Retry")
@@ -267,7 +267,7 @@ public class Tutorial04_PathResilience_Solution {
      * {@code asMaybe} to keep the stream flowing past failed elements.
      */
     @Test
-    @DisplayName("Exercise 5: VStreamPath mapTask with per-element retry")
+    @DisplayName("Exercise 5: VStreamPath mapTask runs a task for each element")
     void exercise5_vstreamPathMapTask() {
       AtomicInteger callCount = new AtomicInteger(0);
 
@@ -322,6 +322,50 @@ public class Tutorial04_PathResilience_Solution {
       Try<String> result = ctx.run();
       assertThatTry(result).isSuccess();
       assertThat(result.orElse("oops")).isEqualTo("context-result");
+    }
+  }
+
+  @Nested
+  @DisplayName("Diagnostic: the breaker goes inside the retry")
+  class LayersInTheWrongOrder {
+
+    /**
+     * Why this is idiomatic: each guard wraps what is chained before it, so the breaker next to the
+     * call counts every attempt. It opens after the second failure, and the third attempt is
+     * refused without reaching a service that is already down.
+     *
+     * <p>Alternative: {@code Resilience.builder}, which applies the layers in this order whatever
+     * order they are written in.
+     *
+     * <p>Common wrong attempt: {@code call.withRetry(policy).withCircuitBreaker(breaker)}. The
+     * breaker then sees one failure for each three calls. It is still closed after this run, and
+     * all three attempts reached the service.
+     */
+    @Test
+    @DisplayName("Diagnostic: put the layers in order so the breaker counts every call")
+    void diagnostic_breakerInsideTheRetry() {
+      AtomicInteger calls = new AtomicInteger(0);
+      CircuitBreaker breaker =
+          CircuitBreaker.create(
+              CircuitBreakerConfig.builder()
+                  .failureThreshold(2)
+                  .openDuration(Duration.ofSeconds(30))
+                  .build());
+      RetryPolicy policy = RetryPolicy.fixed(3, Duration.ofMillis(10));
+
+      VTaskPath<String> call =
+          Path.vtask(
+              () -> {
+                calls.incrementAndGet();
+                throw new IOException("service down");
+              });
+
+      // SOLUTION: The breaker next to the call, and the retry around it
+      VTaskPath<String> guarded = call.withCircuitBreaker(breaker).withRetry(policy);
+
+      assertThatTry(guarded.runSafe()).isFailure();
+      assertThat(breaker.currentStatus()).isEqualTo(CircuitBreaker.Status.OPEN);
+      assertThat(calls.get()).isEqualTo(2);
     }
   }
 

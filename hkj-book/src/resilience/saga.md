@@ -282,6 +282,10 @@ blocking call is not cut short.
 * **Compensation is best-effort**: all compensations are attempted even when some fail; design them idempotent so a repeated undo is harmless
 ~~~
 
+~~~admonish info title="Hands-On Learning"
+Practise compensations in [Tutorial 04: Saga Pattern](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/resilience/Tutorial04_Saga.java) (5 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - [Combined Patterns](combined.md) - using saga alongside retry and circuit breaker
 - [Resource Management](../effect/path_io.md#resource-management) - bracket pattern for infrastructure cleanup

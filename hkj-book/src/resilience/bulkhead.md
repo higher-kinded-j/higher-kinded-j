@@ -222,6 +222,10 @@ A [circuit breaker](circuit_breaker.md#which-calls-count) counts a fork as part 
 * **Different scope from `parEvalMap`**: VStreamPar bounds one pipeline's parallelism; a bulkhead bounds a shared resource across the whole application, and the two compose
 ~~~
 
+~~~admonish info title="Hands-On Learning"
+Practise sending a task through a bulkhead in Exercise 3 of [Tutorial 03: Retry, Bulkhead, and Resilience Composition](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/resilience/Tutorial03_RetryBulkheadResilience.java) (5 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - [Circuit Breaker](circuit_breaker.md) - detecting and responding to service failures
 - [Combined Patterns](combined.md) - using bulkhead with retry and circuit breaker

@@ -178,6 +178,10 @@ analysis.hasOpaqueRegions(); // FlatMapped continuations present
 
 All counts are **lower bounds**: `FlatMapped` continuations are opaque functions that cannot be inspected without a value.
 
+~~~admonish info title="Hands-On Learning"
+Practise combining algebras and inspecting programs in the [Effect Handlers journey](../tutorials/effecthandlers/ch_intro.md) (19 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - [Effect Handlers Introduction](effect_handlers_intro.md): motivation, terminology, and comparison with dependency injection
 - [EitherF](../monads/eitherf.md): how effects are composed

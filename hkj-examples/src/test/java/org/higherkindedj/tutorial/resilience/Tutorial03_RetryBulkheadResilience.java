@@ -30,16 +30,15 @@ import org.junit.jupiter.api.Test;
  * to leak.
  *
  * <pre>
- *   var retry = Retry.create(RetryPolicy.exponentialBackoff(3, Duration.ofMillis(100)));
- *   var bulkhead = Bulkhead.create(maxConcurrent: 10);
- *
- *   VTask&lt;Response&gt; protected = Resilience.combine(retry, bulkhead, breaker)
- *       .protect(() -&gt; service.fetch());
+ *   VTask&lt;Response&gt; guarded = Resilience.&lt;Response&gt;builder(() -&gt; service.fetch())
+ *       .withCircuitBreaker(breaker)
+ *       .withRetry(RetryPolicy.exponentialBackoff(3, Duration.ofMillis(100)))
+ *       .withBulkhead(Bulkhead.withMaxConcurrent(10))
+ *       .build();
  * </pre>
  *
- * <p>Compose with Tutorial 01's CircuitBreaker via {@code Resilience.combine(...)} and the order
- * matters: typically circuit breaker first (so retries do not hit an open circuit), then retry,
- * then bulkhead.
+ * <p>The builder adds Tutorial 02's CircuitBreaker, and it applies the layers in one order whatever
+ * order they are written in: the breaker next to the call, then the retry, then the bulkhead.
  *
  * <p>Key Concepts:
  *
@@ -50,6 +49,8 @@ import org.junit.jupiter.api.Test;
  *   <li>Bulkhead limits concurrent access to protect shared resources
  *   <li>ResilienceBuilder composes multiple patterns in the correct order
  * </ul>
+ *
+ * <p>Each exercise has a Nudge, a Strategy and a Spoiler. Stop reading once you have enough.
  *
  * <p>Requirements: Java 25 or later
  *
@@ -75,10 +76,11 @@ public class Tutorial03_RetryBulkheadResilience {
      * Exercise 1: Retry a flaky VTask.
      *
      * <pre>
-     *   // Nudge:    RetryPolicy.fixed(maxAttempts, delay) and Retry.retryTask(task, policy).
-     *   // Strategy: RetryPolicy.fixed(3, Duration.ofMillis(10))
+     *   // Nudge:    Say how often to try and how long to wait, then wrap the task in that rule.
+     *   // Strategy: RetryPolicy.fixed takes the attempts and the wait. Retry.retryTask takes the
+     *   //           task and the policy.
+     *   // Spoiler:  RetryPolicy.fixed(3, Duration.ofMillis(10))
      *   //           Retry.retryTask(unstableTask, policy)
-     *   // Spoiler:  exactly that.
      * </pre>
      */
     @Test
@@ -96,11 +98,10 @@ public class Tutorial03_RetryBulkheadResilience {
                 return "Success on attempt " + attempt;
               });
 
-      // TODO: Create a fixed retry policy with 3 attempts and 10ms delay.
-      //       Hint: RetryPolicy.fixed(3, Duration.ofMillis(10))
+      // TODO: Make a policy of 3 attempts, 10ms apart
       RetryPolicy policy = answerRequired();
 
-      // TODO: Wrap unstableTask with retry logic using Retry.retryTask(unstableTask, policy)
+      // TODO: Wrap unstableTask in that policy
       VTask<String> retriedTask = answerRequired();
 
       String result = retriedTask.run();
@@ -112,9 +113,9 @@ public class Tutorial03_RetryBulkheadResilience {
      * Exercise 2: Monitor retries with {@code onRetry} listener.
      *
      * <pre>
-     *   // Nudge:    Build the policy with .onRetry(events::add).
-     *   // Strategy: RetryPolicy.fixed(3, Duration.ofMillis(10)).onRetry(events::add)
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    The policy can report each retry as it happens.
+     *   // Strategy: onRetry, on the policy, takes a consumer of RetryEvent, and a list's add is one.
+     *   // Spoiler:  RetryPolicy.fixed(3, Duration.ofMillis(10)).onRetry(events::add)
      * </pre>
      */
     @Test
@@ -133,8 +134,7 @@ public class Tutorial03_RetryBulkheadResilience {
                 return "done";
               });
 
-      // TODO: Create a fixed retry policy and attach an onRetry listener that records each
-      //       RetryEvent into the `events` list. Hint: .onRetry(events::add)
+      // TODO: Make a policy of 3 attempts, 10ms apart, that adds each RetryEvent to `events`
       RetryPolicy policy = answerRequired();
 
       VTask<String> retriedTask = Retry.retryTask(unstableTask, policy);
@@ -159,22 +159,21 @@ public class Tutorial03_RetryBulkheadResilience {
      * Exercise 3: Bulkhead-protect a VTask.
      *
      * <pre>
-     *   // Nudge:    Bulkhead.withMaxConcurrent(N) creates the bulkhead; .protect wraps a task.
-     *   // Strategy: Bulkhead.withMaxConcurrent(5)
+     *   // Nudge:    A bulkhead is a limit on calls at once. Make one, then send the task through it.
+     *   // Strategy: Bulkhead.withMaxConcurrent takes the limit. protect, on the bulkhead, takes the task.
+     *   // Spoiler:  Bulkhead.withMaxConcurrent(5)
      *   //           bulkhead.protect(task)
-     *   // Spoiler:  exactly that.
      * </pre>
      */
     @Test
     @DisplayName("Exercise 3: Protect a VTask with a Bulkhead")
     void exercise3_bulkheadProtect() {
-      // TODO: Create a Bulkhead allowing at most 5 concurrent executions
-      //       Hint: Bulkhead.withMaxConcurrent(5)
+      // TODO: Create a bulkhead that lets 5 calls run at once
       Bulkhead bulkhead = answerRequired();
 
       VTask<String> task = VTask.succeed("protected result");
 
-      // TODO: Protect the task with the bulkhead using bulkhead.protect(task)
+      // TODO: Send the task through the bulkhead
       VTask<String> protectedTask = answerRequired();
 
       String result = protectedTask.run();
@@ -197,13 +196,14 @@ public class Tutorial03_RetryBulkheadResilience {
      * Exercise 4: Compose patterns with ResilienceBuilder.
      *
      * <pre>
-     *   // Nudge:    Builder pattern; chain withCircuitBreaker / withRetry / withFallback / build.
-     *   // Strategy: Resilience.&lt;String&gt;builder(serviceCall)
+     *   // Nudge:    The builder takes the task, then one line for each guard.
+     *   // Strategy: Resilience.builder starts it. withCircuitBreaker, withRetry and withFallback add
+     *   //           the guards, and build gives the guarded task.
+     *   // Spoiler:  Resilience.&lt;String&gt;builder(serviceCall)
      *   //               .withCircuitBreaker(breaker)
      *   //               .withRetry(RetryPolicy.fixed(3, Duration.ofMillis(10)))
      *   //               .withFallback(error -&gt; "fallback value")
      *   //               .build()
-     *   // Spoiler:  exactly that.
      * </pre>
      */
     @Test
@@ -214,11 +214,8 @@ public class Tutorial03_RetryBulkheadResilience {
 
       VTask<String> serviceCall = VTask.succeed("service response");
 
-      // TODO: Build a resilient VTask<String> using Resilience.<String>builder(serviceCall):
-      //       .withCircuitBreaker(breaker)
-      //       .withRetry(RetryPolicy.fixed(3, Duration.ofMillis(10)))
-      //       .withFallback(error -> "fallback value")
-      //       .build()
+      // TODO: Guard serviceCall with the breaker, then 3 attempts 10ms apart, answering
+      //       "fallback value" when they all fail
       VTask<String> resilientTask = answerRequired();
 
       String result = resilientTask.run();
@@ -229,9 +226,9 @@ public class Tutorial03_RetryBulkheadResilience {
      * Exercise 5: convenience {@code withCircuitBreakerAndRetry}.
      *
      * <pre>
-     *   // Nudge:    Single call combining the two most common patterns.
-     *   // Strategy: Resilience.withCircuitBreakerAndRetry(unstableTask, breaker, policy)
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    The two most common guards have a single call of their own.
+     *   // Strategy: Resilience.withCircuitBreakerAndRetry takes the task, the breaker and the policy.
+     *   // Spoiler:  Resilience.withCircuitBreakerAndRetry(unstableTask, breaker, policy)
      * </pre>
      */
     @Test
@@ -251,7 +248,7 @@ public class Tutorial03_RetryBulkheadResilience {
                 return "recovered";
               });
 
-      // TODO: Use Resilience.withCircuitBreakerAndRetry(unstableTask, breaker, policy)
+      // TODO: Guard unstableTask with the breaker and the policy, in one call
       VTask<String> resilientTask = answerRequired();
 
       String result = resilientTask.run();
@@ -341,6 +338,6 @@ public class Tutorial03_RetryBulkheadResilience {
    *   <li>How to use Resilience convenience methods for common combinations
    * </ul>
    *
-   * <p>Next: Tutorial 04 - Path-based resilience with VTaskPath, VStreamPath, and VTaskContext
+   * <p>Next: Tutorial 04 - Saga Pattern for distributed compensation
    */
 }

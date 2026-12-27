@@ -281,6 +281,10 @@ The Free program is the functional core: pure, testable, inspectable. The Spring
 
 ## What's Next
 
+~~~admonish info title="Hands-On Learning"
+Practise building programs, and running one program through different interpreters, in the [Effect Handlers journey](../tutorials/effecthandlers/ch_intro.md) (19 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - **[Effect Handler Reference](effect_handlers.md)**: Technical reference for `@EffectAlgebra`, `@ComposeEffects`, Free monad programs, and interpreter patterns
 - **[Payment Processing Example](../examples/payment_processing.md)**: Complete worked example with four interpretation modes (production, testing, quote, high-risk decline)

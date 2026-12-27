@@ -75,6 +75,8 @@ import org.junit.jupiter.api.Test;
  * href="../../../../../../../../../hkj-book/src/effect/forpath_comprehension.md">ForPath
  * Comprehension</a> and <a
  * href="../../../../../../../../../hkj-book/src/effect/effect_contexts.md">Effect Contexts</a>.
+ *
+ * <p>Each exercise has a Nudge, a Strategy and a Spoiler. Stop reading once you have enough.
  */
 @DisplayName("Tutorial 02: Effect Path Advanced")
 public class Tutorial02_EffectPathAdvanced {
@@ -97,7 +99,8 @@ public class Tutorial02_EffectPathAdvanced {
    *
    * <pre>
    *   // Nudge:    Three pieces - start, dependent step, combiner.
-   *   // Strategy: ForPath.from(start).from(step).yield(combiner)
+   *   // Strategy: ForPath.from starts it, the next from takes a function from the first value to a
+   *   //           path, and yield takes a function of both.
    *   // Spoiler:  ForPath.from(Path.just(10))
    *   //               .from(n -&gt; Path.just(n * 2))
    *   //               .yield((a, b) -&gt; a + b)
@@ -134,10 +137,14 @@ public class Tutorial02_EffectPathAdvanced {
    * t._1()}, {@code t._2()}, etc.
    *
    * <pre>
-   *   // Nudge:    Same shape as exercise 1; pull the parsed value out of the tuple.
-   *   // Strategy: ForPath.from(input).from(parseAge).from(t -&gt; validateRange.apply(t._2()))
+   *   // Nudge:    The same shape as Exercise 1, with one more step.
+   *   // Strategy: Path.right needs its types written out. The next from passes the text itself, and
+   *   //           the one after it a tuple of both, where _2() is the parsed age. yield takes a
+   *   //           function of all three.
+   *   // Spoiler:  ForPath.from(Path.&lt;String, String&gt;right("25"))
+   *   //               .from(parseAge)
+   *   //               .from(t -&gt; validateRange.apply(t._2()))
    *   //               .yield((input, parsed, validated) -&gt; "Valid age: " + validated)
-   *   // Spoiler:  exactly that.
    * </pre>
    */
   @Test
@@ -229,12 +236,17 @@ public class Tutorial02_EffectPathAdvanced {
    * io(f)} is "compute a value from the config".
    *
    * <pre>
-   *   // Nudge:    ask() retrieves the config; chain via to build with it.
-   *   // Strategy: ConfigContext.&lt;AppConfig&gt;ask()
+   *   // Nudge:    First get the whole configuration. Then build the address from it, one part at a time.
+   *   // Strategy: ask, on ConfigContext, gives the configuration. At the head of a chain it needs the
+   *   //           configuration's type written out. via chains a step on it: ConfigContext.pure for a
+   *   //           value you have, and ConfigContext.io for one the configuration still has to supply.
+   *   // Spoiler:  ConfigContext.ask()
+   *   //           ConfigContext.&lt;AppConfig&gt;ask()
    *   //               .via(cfg -&gt; ConfigContext.pure(cfg.apiUrl() + "/users"))
-   *   //               .via(endpoint -&gt; ConfigContext.&lt;AppConfig, String&gt;io(
-   *   //                   cfg -&gt; endpoint + "?timeout=" + cfg.timeout()))
-   *   // Spoiler:  exactly that.
+   *   //               .via(
+   *   //                   endpoint -&gt;
+   *   //                       ConfigContext.&lt;AppConfig, String&gt;io(
+   *   //                           cfg -&gt; endpoint + "?timeout=" + cfg.timeout()))
    * </pre>
    */
   @Test
@@ -276,9 +288,9 @@ public class Tutorial02_EffectPathAdvanced {
    * The state is local to the workflow and explicit in the type.
    *
    * <pre>
-   *   // Nudge:    modify takes a function State -&gt; State.
-   *   // Strategy: MutableContext.&lt;Counter&gt;modify(c -&gt; new Counter(c.count() + 10))
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    The new state comes from the old one.
+   *   // Strategy: MutableContext.modify takes a function from the state to the next state.
+   *   // Spoiler:  MutableContext.&lt;Counter&gt;modify(c -&gt; new Counter(c.count() + 10))
    * </pre>
    */
   @Test
@@ -337,9 +349,9 @@ public class Tutorial02_EffectPathAdvanced {
    * wrappers by hand so we see exactly what is generated.
    *
    * <pre>
-   *   // Nudge:    Wrap the Optional in a Path.optional.
-   *   // Strategy: id -&gt; Path.optional(findById.apply(id))
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Call the service, then wrap what it returns.
+   *   // Strategy: Path.optional makes a path from an Optional. The answer is a lambda that takes the id.
+   *   // Spoiler:  id -&gt; Path.optional(findById.apply(id))
    * </pre>
    */
   @Test
@@ -383,9 +395,9 @@ public class Tutorial02_EffectPathAdvanced {
    * <p>(Tutorial 14 of the Optics journey covers the bridge in detail.)
    *
    * <pre>
-   *   // Nudge:    Compose the two focus paths through .focus().
-   *   // Strategy: userPath.focus(addressPath).focus(cityPath)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Go into the user for the address, and into the address for the city.
+   *   // Strategy: focus, on the path, takes a FocusPath, and can be called again on its result.
+   *   // Spoiler:  userPath.focus(addressPath).focus(cityPath)
    * </pre>
    */
   @Test
@@ -441,16 +453,21 @@ public class Tutorial02_EffectPathAdvanced {
    * at the boundary.
    *
    * <pre>
-   *   // Nudge:    Chain map / via on the ErrorContext, then call runIO().unsafeRun() at the end.
-   *   // Strategy: ErrorContext.&lt;String, Integer&gt;success(10).map(n -&gt; n * 2)
+   *   // Nudge:    Describe all of the work first. Run it on the last line only.
+   *   // Strategy: ErrorContext.success starts from 10, and needs its types written out. map doubles it,
+   *   //           and via checks it with a step that can fail. runIO and unsafeRun then end the chain.
+   *   // Spoiler:  ErrorContext.&lt;String, Integer&gt;success(10)
+   *   //               .map(n -&gt; n * 2)
    *   //               .via(n -&gt; n &gt; 0 ? ErrorContext.success(n) : ErrorContext.failure("nope"))
-   *   //               .runIO().unsafeRun()
-   *   // Spoiler:  see the solution.
+   *   //               .runIO()
+   *   //               .unsafeRun()
    * </pre>
    */
   @Test
   @DisplayName("Diagnostic: build the whole workflow first, then run() once at the boundary")
   void diagnostic_runOnlyAtTheBoundary() {
+    // TODO: Start an ErrorContext from 10, double it, check that it is positive, and run it once,
+    //       at the end
     Either<String, Integer> result = answerRequired();
 
     assertThatEither(result).isRight().hasRight(20);
@@ -460,7 +477,8 @@ public class Tutorial02_EffectPathAdvanced {
    * Where to next?
    *   • Concurrency journeys — VTask and Scope/Resource. The same Path API surface, applied to
    *     virtual-thread-based async work.
-   *   • Resilience journey — Circuit Breaker, Saga, Retry, Bulkhead built on top of VTaskPath.
+   *   • Resilience journey — a retry and a circuit breaker on VTaskPath, then each pattern on a
+   *     plain VTask.
    *   • Optics: Focus DSL — combine optic navigation with Effect Paths in a single fluent API.
    */
 }
