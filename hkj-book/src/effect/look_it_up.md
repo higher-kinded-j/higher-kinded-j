@@ -12,7 +12,7 @@ The pages a returning reader comes back to, holding a question rather than readi
 | A Path that is built and never run, and a message that says so | [Capability Interfaces: discarded effect](capabilities.md#discarded-effect) |
 | One Path type, and you need another | [Type Conversions](conversions.md) |
 | A compiler message from a Path chain | [Common Compiler Errors](compiler_errors.md) |
-| A question a senior engineer asks before adopting Paths: stack traces, allocation, stack safety | [Production Readiness](production_readiness.md) |
+| A stack trace through a Path, a `StackOverflowError`, or a question about what a Path allocates | [Production Readiness](production_readiness.md) |
 | A job, and you want the Path type for it | [Path Types Overview](path_types.md) |
 | `try`/`catch`, a null check or a `CompletableFuture` chain, and you want its Path form | [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) |
 | A resilience chain, and you want the order of its steps | [Combined Patterns](../resilience/combined.md) |

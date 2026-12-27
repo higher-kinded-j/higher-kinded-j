@@ -76,16 +76,19 @@ its furniture when it is next rewritten.
 | Group intro | italic subtitle, at most 400 words, one compiled example, "Pages in this group", Previous and Next | "What You'll Learn", "Key Takeaways", teaching sections |
 | Ship page | subtitle, "What You'll Learn" of at most five outcomes, the payoff code first, a railway where the track changes, two checkpoints, "See Also" of at most four links, Previous and Next | "Key Takeaways", which the checkpoints replace |
 | Path page | subtitle, the Path card, the Path in use, Creation and the methods, "The fine print" last, "See Also", Previous and Next | "Key Takeaways" |
-| Look it up page, Look It Up itself included | subtitle, a table for finding the answer first | an epigraph, "What You'll Learn", "Key Takeaways" |
+| Recipe page (`migration_cookbook`, `patterns`) | subtitle, a table that finds the recipe, an Example Code box, one job for each recipe, "See Also", Previous and Next | "What You'll Learn", "Key Takeaways", checkpoints |
+| Look it up page, Look It Up itself included | subtitle, a table for finding the answer first, an Example Code box where the page has example files | "What You'll Learn", "Key Takeaways" |
 
 - **A group's introduction is a file of its own**, as the Style Guide's
   [Group Introductions](STYLE-GUIDE.md#group-introductions) describe, and a page's title names its
   own content. A group whose first page still teaches gets its introduction when that page is next
-  rewritten.
+  rewritten. `path_types` and `composition` are the exceptions: the first section of each is the
+  decision table its group is for, so it introduces the group as it is.
 - **"Key Takeaways" stays only on a page with no checkpoints.**
 - **An epigraph that bridges into its page's subject stays**, whatever kind of page it is on. On a
   Path page it comes after the card, with its bridge, as on the IOPath page, whose "Buy the ticket"
-  names the moment `unsafeRun()` is called. Propose removing one only when it has no bridge, and
+  names the moment `unsafeRun()` is called. On `capabilities`, `conversions` and `patterns` it comes
+  after the table that finds the answer. Propose removing one only when it has no bridge, and
   then offer a replacement.
 - **A Path page whose type a controller can return carries an "At the Spring boundary" tip**, as
   the Style Guide's rule for signposting integrations says.
@@ -122,6 +125,17 @@ The Path in use comes next, then Creation and the methods table. `## The fine pr
   [Resilience Chains](STYLE-GUIDE.md#resilience-chains) order, which `BookResilienceOrderTest`
   checks. A page that warns against a practice shows no unmarked example of it: the refused shape
   takes a `verify:rejects` marker, or a comment on the line that says it is the mistake.
+- **A look-it-up table is tested against the library.** `BookPathCapabilityTest` builds the
+  capability table and the hierarchy from the library. When a Path type changes, it fails and
+  prints the text to copy in. `BookPathConversionTest` fails when a conversion has no row or a row
+  has no conversion. You write the notes by hand. That test runs each conversion between two
+  deferred Paths, to check what its note says about when the source runs.
+  `ProductionBookTest` holds the stack traces on Production Readiness, and which chains overflow.
+- **A cost is stated in bytes, and held by a benchmark.** Name what a step allocates, take the figure
+  from a line in `hkj-benchmarks/allocation-baseline.txt`, which CI checks, and quote no times: they
+  differ on every machine.
+- **A Before and its After give the same answers.** Each pair on the migration page runs on the same
+  inputs in `MigrationBookTest`.
 - **A payment is not retried**, unless the example shows the idempotency key that makes the retry
   safe.
 - **The request-context table is tested.** `RequestCrossingTest` runs every operator the table on
@@ -138,7 +152,8 @@ The Path in use comes next, then Creation and the methods table. `## The fine pr
   Style Guide's [Java code in hkj-book must be verified](STYLE-GUIDE.md#java-code-in-hkj-book-must-be-verified)
   rule says, and its test asserts what the block prints.
 - **A new or rewritten page takes its cast from the order service**, which the Mapping and Optics
-  chapters use, so a name keeps one shape across the three. The Style Guide's
+  chapters use, so a name keeps one shape across the three. A page takes the cast when it is next
+  rewritten, so `capabilities` still has its own. The Style Guide's
   [One Cast per Chapter](STYLE-GUIDE.md#one-cast-per-chapter) says when a page may add a type. Off
   the cast, each for the reason given: `@PathSource`'s own types; the `GenericPath` and
   `OptionalPath` sections; a compiler-error reproducer; and the pages on how `Free` works.
@@ -183,8 +198,8 @@ packages, so every page shares them:
   refused request and for an order that has been paid for. The Mapping chapter's Merge and Envelopes page keeps an `OrderError` of its own, shaped
   for its envelope.
 
-**An On demand page takes a job of its own from the same service**, so a reader who arrives from a
-search meets the cast the lane uses:
+**An On demand or Look it up page takes a job of its own from the same service**, so a reader who
+arrives from a search meets the cast the lane uses:
 
 | Page | Its job | Code |
 |---|---|---|
@@ -194,6 +209,10 @@ search meets the cast the lane uses:
 | IOPath | a payment written to the ledger with `bracket`, described first and run later | `io/IOPathBook` |
 | VStreamPath | the nightly walk through stored orders, a page at a time | `vstream/VStreamPathBook` |
 | Composition Patterns | two orders' totals joined, and the rate and the courier asked at the same time | `composition/CompositionBook` |
+| Coming from `try`/`catch`, `Optional` and `CompletableFuture` | six jobs, each written both ways, from a courier's quote to a corrected email address | `migration/MigrationBook` |
+| Cookbook | a nested checkout form, and an order found, charged for and handed to callers that take no Path | `cookbook/CookbookBook` |
+| Type Conversions | an order's price, its delivery charge and its receipt, each crossing to the service's `EitherPath` | `conversions/ConversionsBook` |
+| Production Readiness | an order labelled by its first item, where an order with no lines is the bug, and a count of orders by the page | `production/ProductionBook` |
 | Effects with Optics, and its worked example | a stored order reached through an effect, and one line's quantity changed | `focus/FocusEffectBook`, `focus/SetQuantityBook`, with `EditError` for the change's own errors |
 
 FreePath, FreeApPath and Custom Paths with `@PathSource` stay off the cast, since each teaches

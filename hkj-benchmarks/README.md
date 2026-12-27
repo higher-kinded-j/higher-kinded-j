@@ -30,6 +30,7 @@ Unlike unit tests which verify correctness, these benchmarks:
 | `ContextPropagationBenchmark` | `ContextPropagation` | What a `Par` fork pays to carry a registered key, a registered thread-local, or both |
 | `VTaskPathBenchmark` | `VTaskPath<A>` | Effect Path wrapper overhead |
 | `IOPathBenchmark` | `IOPath<A>` | Effect Path wrapper for IO |
+| `EitherPathBenchmark` | `EitherPath<E,A>` | What each step of a chain allocates, on a `Right` and on a `Left` |
 | `VTaskPathVsIOPathBenchmark` | VTaskPath vs IOPath | Wrapper comparison |
 | `VTaskVsIOBenchmark` | VTask vs IO | Virtual vs platform threads |
 | `VTaskVsPlatformThreadsBenchmark` | VTask vs ExecutorService | Virtual threads vs thread pools |
@@ -47,6 +48,7 @@ Unlike unit tests which verify correctness, these benchmarks:
 | `FocusPathCostBenchmark` | Focus paths, navigators | A path's get, set and modify, stored and built where it is used, and `getAll` and `modifyAll` over 1,000 elements, against the same code written by hand |
 | `NavigatorPathBenchmark` | Navigator paths, `LensFocusPath` | A navigator's get, set and modify against the lens path it wraps, directly and at a shared call site |
 | `FoldPlusBenchmark` | `Fold` | `plus` and `sum` combinations against `Stream.concat` |
+| `ReachableBenchmark` | `TreeTraversals.reachable` | `getAll`, `foldMap` and `modifyF` under `Maybe` over a binary tree behind a list lookup |
 | `PCollectionsHktBenchmark` | `ListKind` | PCollections `PVector` against `ArrayList` through `ListMonad` and `ListTraverse` |
 | `MappingBenchmark` | `@GenerateMapping` mappers | The generated mapper's `build` and `parse` against a hand-written mapper, MapStruct, and MapStruct with Bean Validation |
 

@@ -24,6 +24,17 @@ proved. This file adds the order to work in and the traps the chapter has met.
 5. **Removed a heading?** Add its old `page.html#id` to `hkj-book/theme/legacy-anchors.js`. Take
    the new id from the anchor check's `slug()`, never by hand.
 
+## Adding a Path type, a capability or a conversion
+
+1. Add a new Path to `PATHS` in `BookPathCapabilityTest`, with the page its row links to. Add a new
+   capability to `BOXES`, and to `COLUMNS` with the page section its heading links to.
+2. Run `./gradlew :hkj-examples:bookVerify --tests '*BookPath*'`. A failure prints the new text.
+   Copy the table into `golden/effect-capabilities.md.golden`, and the hierarchy into the mermaid
+   fence on `capabilities.md`.
+3. Give a deferred Path a row in the "Runs with" table on `capabilities.md`.
+4. The conversion test names each conversion that `conversions.md` lacks. Write its row by hand. For
+   a conversion from one deferred Path to another, also add a source to `deferredConversions()`.
+
 ## Traps the chapter has met
 
 Where a trap names a page, the book states and proves it there. Check that page before repeating

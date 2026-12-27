@@ -1,24 +1,6 @@
 # Common Compiler Errors
 
-Java's type inference works well for most Effect Path usage, but generic-heavy code occasionally produces confusing messages. This page covers the things that most often go wrong. Find your symptom in the [Find your message](#find-your-message) table and follow it to its section.
-
-~~~admonish info title="What You'll Learn"
-- Which Path mistakes javac catches, which ones only the HKJ checker catches, and the one nothing catches
-- How to read a message that names `Chainable<? extends EitherPath<? extends AppError,?>,B>`
-- How to pin the error type `E` so it never silently becomes `Object`
-- How to convert at the boundary when a step returns the wrong kind of Path
-- When to reach for `map` rather than `via`, and how to unblock a lambda javac cannot infer
-~~~
-
-~~~admonish warning title="§2 to §5 and §7 are javac errors"
-- **§2 to §5 and §7 stop the build.** The message is quoted in each section. With the build plugin, the HKJ checker adds a line beside javac's for §2 and §5, and for a lambda in §3, that names the fix. See [Compile-Time Checks](../tooling/compile_checks.md).
-- **§6 compiles, and the HKJ checker warns.** With the build plugin, a `map` whose function returns a Path draws a warning.
-- **§1 compiles, and nothing reports it.** `E` becomes `Object` and stays there, until a chain typed on a real error rejects it.
-
-The silent case carries a snippet the book's build compiles, asserting that it still compiles. A change that makes it loud fails that build rather than passing in silence.
-~~~
-
----
+_Find your message in the table, then go to its cause and its fix._
 
 ## Find your message
 
@@ -68,6 +50,8 @@ flowchart TD
 ```
 
 In words: javac stops §2 to §5 and §7, the HKJ checker warns about §6, and nothing reports §1. A deferred Path that is built and dropped is on [Capability Interfaces](capabilities.md#discarded-effect).
+
+The checker's part needs the build plugin, as [Compile-Time Checks](../tooling/compile_checks.md) says. With it, a line beside javac's error names the fix for §2 and §5, and for a lambda in §3.
 
 ---
 
@@ -540,15 +524,6 @@ To keep the `Optional` as the value, which is rarely what a lookup wants, say so
 `Path.maybe(null)` no longer compiles either: javac reports `reference to maybe is ambiguous`, since a bare `null` could be a `Maybe` or an `Optional`. It used to throw a `NullPointerException` when it ran. Write `Path.nothing()`.
 
 ---
-
-~~~admonish info title="Key Takeaways"
-* **§2 to §5 and §7 are javac errors.** For §2, §3 and §5 the build plugin's checker adds a line beside javac's that names the fix.
-* **`Path.maybe` unwraps an `Optional`.** Write `Path.just(optional)` to keep it as the value.
-* **Pin `E` at the source.** `Path.<E, A>right(...)` costs nothing at runtime and stops `Object` leaking into an error type.
-* **A step must be the chain's own kind of Path.** Convert at the boundary with `toEitherPath` or `toMaybePath`.
-* **`map` transforms, `via` chains.** A function returning a plain value belongs in `map`; one returning a Path belongs in `via`, and the HKJ checker warns about a `map` given one.
-* **A step may fail with a variant of the chain's error, not a wider one.** Type the chain on the wider error where it starts, or map the step's error into the chain's.
-~~~
 
 ~~~admonish tip title="See Also"
 - [Compile-Time Checks](../tooling/compile_checks.md): the checker's notes beside these errors, with setup and configuration
