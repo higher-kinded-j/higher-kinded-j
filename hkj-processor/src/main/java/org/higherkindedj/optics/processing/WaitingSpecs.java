@@ -25,6 +25,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
@@ -957,8 +958,15 @@ final class WaitingSpecs {
               });
     }
 
-    /** A class-file type's names, which no unresolved part of it turns into waiting. */
+    /**
+     * A class-file type's names, an array's component among them, which no unresolved part of it
+     * turns into waiting.
+     */
     private void name(TypeMirror mirror) {
+      if (mirror instanceof ArrayType array) {
+        name(array.getComponentType());
+        return;
+      }
       declaredType(mirror)
           .ifPresent(
               declared -> {

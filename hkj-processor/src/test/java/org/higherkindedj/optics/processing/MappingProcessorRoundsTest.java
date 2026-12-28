@@ -988,9 +988,15 @@ class MappingProcessorRoundsTest {
     }
   }
 
-  @Test
+  @ParameterizedTest(name = "{0} from {1}")
+  @CsvSource({
+    "Money, MoneyDto",
+    "java.util.List<Money>, java.util.List<MoneyDto>",
+    "Money[], MoneyDto[]"
+  })
   @DisplayName("a spec over a dependency's records waits with the waiting spec it nests through")
-  void aSpecOverClassFileRecordsWaitsWithTheSpecItNests() throws IOException {
+  void aSpecOverClassFileRecordsWaitsWithTheSpecItNests(String total, String totalDto)
+      throws IOException {
     Compilation library =
         javac()
             .compile(
@@ -1006,11 +1012,12 @@ class MappingProcessorRoundsTest {
 
                       public record MoneyDto(String amount) {}
 
-                      public record Order(String id, Money total) {}
+                      public record Order(String id, %s total) {}
 
-                      public record OrderDto(String id, MoneyDto total) {}
+                      public record OrderDto(String id, %s total) {}
                     }
-                    """));
+                    """
+                        .formatted(total, totalDto)));
     assertThat(library).succeeded();
     Path libraryClasses = GeneratorTestHelper.classDirectory(library, tmp.resolve("library"));
     Compilation compilation =
@@ -3131,6 +3138,38 @@ class MappingProcessorRoundsTest {
       Reprocessing.Run run =
           afterAChange(
               List.of(TAG_DTO, TAG_MAPPING, ORDER, ORDER_DTO_BEAN, ORDER_MAPPING),
+              List.of(),
+              writing("Tag", TAG));
+
+      Assertions.assertThat(run.succeeded()).isFalse();
+      Assertions.assertThat(run.diagnostics())
+          .containsExactlyInAnyOrder(
+              refusal("@GenerateMapping", "TagMapping", "Tag"),
+              nestingRefusal("@GenerateMapping", "OrderMapping", "TagMapping"));
+    }
+
+    @ParameterizedTest(name = "in {0}")
+    @ValueSource(
+        strings = {
+          "public record OrderDto(TagDto[] tags) {}",
+          """
+          public class OrderDto {
+            private TagDto[] tags;
+            public TagDto[] getTags() { return tags; }
+            public void setTags(TagDto[] tags) { this.tags = tags; }
+          }
+          """
+        })
+    @DisplayName("a spec nesting a refused spec through an array names that spec")
+    void aSpecNestingARefusedSpecThroughAnArrayNamesIt(String orderDto) throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  TAG_DTO,
+                  TAG_MAPPING,
+                  source("Order", "public record Order(Tag[] tags) {}"),
+                  source("OrderDto", orderDto),
+                  ORDER_MAPPING),
               List.of(),
               writing("Tag", TAG));
 
