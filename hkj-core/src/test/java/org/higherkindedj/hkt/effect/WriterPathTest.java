@@ -4,7 +4,10 @@ package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.*;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
@@ -1179,6 +1182,30 @@ class WriterPathTest {
       // 2^100,000 entries of 1, added in a long that wraps round
       assertThat(path.written()).isZero();
       assertThat(sum.combined.get()).isLessThan(1_000_000);
+    }
+
+    @Test
+    @DisplayName("holding updates can be applied, however many shared logs are inside one another")
+    void deeplySharedUpdatesCanBeApplied() throws Exception {
+      Monoid<Update<Long>> updates = Monoids.update();
+      Update<Long> increment = n -> n + 1;
+      int prefixes = 4_000;
+      List<WriterPath<Update<Long>, Integer>> chain = new ArrayList<>();
+      chain.add(WriterPath.writer(0, increment, updates));
+      for (int i = 1; i < prefixes; i++) {
+        chain.add(chain.getLast().then(() -> WriterPath.writer(0, increment, updates)));
+      }
+
+      // Longest first, so the first log applied holds every shorter one inside it
+      WriterPath<Update<Long>, Integer> all =
+          chain.reversed().stream()
+              .reduce((longer, shorter) -> longer.zipWith(shorter, (left, right) -> left))
+              .orElseThrow();
+
+      // A small stack, so that nesting this shallow would overflow it if the calls nested too
+      FutureTask<Long> applied = new FutureTask<>(() -> all.written().apply(0L));
+      new Thread(null, applied, "small stack", 192 * 1024).start();
+      assertThat(applied.get(30, TimeUnit.SECONDS)).isEqualTo(prefixes * (prefixes + 1L) / 2);
     }
 
     @Test
