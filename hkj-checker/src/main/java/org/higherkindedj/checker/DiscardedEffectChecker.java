@@ -58,17 +58,17 @@ import javax.tools.Diagnostic;
  *       or referenced method/constructor produces such an unrun effect.
  * </ol>
  *
- * <p>Two consequences keep this false-positive-free:
+ * <p>Three consequences keep this false-positive-free:
  *
  * <ul>
- *   <li><b>Readers and runners return an enclosing type parameter.</b> A method whose declared
- *       return type is a type variable declared on its enclosing class or interface (such as {@code
- *       VTask<A>.run()}, {@code VTask<A>.execute()}, {@code Effectful<P, A>.unsafeRun()}, {@code
- *       Supplier<T>.get()}, or {@code CompletableFuture<T>.join()}) reads or runs an existing value
- *       rather than constructing a new effect, and is skipped for both {@code Deferred} and {@code
- *       VTask}. Methods declaring a concrete effect return type (such as {@code VTaskPath.run()} or
- *       {@code Ref.set}) or their own method-level type parameter (such as {@code Either.fold})
- *       remain checked.
+ *   <li><b>Readers, runners and keepers return an enclosing type parameter.</b> A method whose
+ *       declared return type is a type variable declared on its enclosing class or interface (such
+ *       as {@code VTask<A>.run()}, {@code VTask<A>.execute()}, {@code Effectful<P, A>.unsafeRun()},
+ *       {@code Supplier<T>.get()}, {@code CompletableFuture<T>.join()} or {@code Map<K, V>.put})
+ *       reads, runs or keeps an existing value rather than constructing a new effect, and is
+ *       skipped for both {@code Deferred} and {@code VTask}. Methods declaring a concrete effect
+ *       return type (such as {@code VTaskPath.run()} or {@code Ref.set}) or their own method-level
+ *       type parameter (such as {@code Either.fold}) remain checked.
  *   <li><b>Only genuine discards are considered.</b> Assignments, compound assignments and {@code
  *       i++} are expression statements too, but the value is consumed; restricting to
  *       invocation/constructor expressions excludes them. Returned/passed effects are not
@@ -77,7 +77,9 @@ import javax.tools.Diagnostic;
  *       Objects.requireNonNull(path, "…")} hands back the very effect it was given, so its value is
  *       not a discard: the effect already exists and is used further down. Any method whose return
  *       type is one of its own type variables, used again among its parameters, is pass-through by
- *       signature and is skipped.
+ *       signature and is skipped. A method that returns its class's type variable is not one:
+ *       {@code map.put(key, task())} keeps the task and returns the value it replaced, so the
+ *       readers, runners and keepers rule skips it.
  * </ul>
  *
  * <p><b>Accepted scope boundaries:</b>
@@ -92,6 +94,10 @@ import javax.tools.Diagnostic;
  *       save.apply(7);}, or the equivalent {@code BiFunction.apply} / {@code UnaryOperator.apply})
  *       is indistinguishable by signature from a reader such as {@code Supplier.get()} and is
  *       skipped without dataflow.
+ *   <li>An effect built as the argument of a call that returns its class's type variable and does
+ *       not keep it, such as {@code optional.orElse(task())} or {@code map.getOrDefault(key,
+ *       task())}, is indistinguishable by signature from {@code map.put(key, task())} and is
+ *       skipped.
  *   <li><b>False-positive limitation on {@code Runnable} assertion helpers:</b> exception-testing
  *       APIs whose functional interface declares {@code throws Throwable} (such as AssertJ's {@code
  *       ThrowingCallable} and JUnit's {@code Executable}) are skipped by the empty-{@code throws}
@@ -286,6 +292,11 @@ public final class DiscardedEffectChecker implements CheckVisitor {
    * call. {@code <T> T requireNonNull(T, String)} is the archetype: the return type is a type
    * variable of the method that also types a parameter, so the result is necessarily that argument.
    *
+   * <p>The type variable must not be the class's. {@code V Map.put(K, V)} returns the map's {@code
+   * V}, and what it hands back is the value it replaced, not the argument it stored, so a class's
+   * type variable says nothing about the argument. Such a call is left to {@link
+   * #returnsEnclosingTypeParameter}, which skips it.
+   *
    * <p>When several parameters share the returned type variable the first is followed. Guards take
    * one value, so the distinction has no practical instance; a wrong guess here can only make the
    * check quieter, never noisier.
@@ -300,6 +311,9 @@ public final class DiscardedEffectChecker implements CheckVisitor {
       return null;
     }
     Element returnedDeclaration = returned.asElement();
+    if (returnsEnclosingTypeParameter(method)) {
+      return null;
+    }
     List<? extends VariableElement> parameters = method.getParameters();
     List<? extends ExpressionTree> arguments = invocation.getArguments();
     int positions = Math.min(parameters.size(), arguments.size());
