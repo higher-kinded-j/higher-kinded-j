@@ -1682,7 +1682,10 @@ final class CopyStrategyChecks {
       return Optional.empty();
     }
 
-    if (!members.isVisibleFrom(parameterElement, targetPackage)) {
+    if (!ProcessorUtils.reachableFrom(elementUtils, parameterElement, targetPackage)) {
+      // A private type, or one nested in a private type, can be named from no package at all.
+      String home = elementUtils.getPackageOf(parameterElement).getQualifiedName().toString();
+      boolean heldPrivate = !ProcessorUtils.reachableFrom(elementUtils, parameterElement, home);
       Diagnostics.error(
           messager,
           method,
@@ -1696,9 +1699,11 @@ final class CopyStrategyChecks {
               + parameterElement.getSimpleName()
               + ") source', so it has to be able to name the type; passing the source unchanged"
               + " never names it.",
-          "Name a public supertype, generate into '"
-              + elementUtils.getPackageOf(parameterElement).getQualifiedName()
-              + "' with @ImportOptics(targetPackage = ...), or drop the attribute.");
+          heldPrivate
+              ? "Name a supertype no private type hides, or drop the attribute."
+              : "Name a public supertype, generate into '"
+                  + home
+                  + "' with @ImportOptics(targetPackage = ...), or drop the attribute.");
       return Optional.empty();
     }
 

@@ -509,9 +509,14 @@ final class BuilderChainChecks {
       String stepCall,
       DeclaredType sourceType,
       String targetPackage) {
-    if (members.isVisibleFrom(step, targetPackage)) {
+    if (ProcessorUtils.reachableFrom(elementUtils, step, targetPackage)) {
       return false;
     }
+    // Where the step's own package cannot name it either, a private type hides it, and widening
+    // the step alone need not be enough.
+    boolean heldPrivate =
+        !ProcessorUtils.reachableFrom(
+            elementUtils, step, elementUtils.getPackageOf(step).getQualifiedName().toString());
     Diagnostics.error(
         messager,
         method,
@@ -527,7 +532,7 @@ final class BuilderChainChecks {
             + " error in a file its author never wrote.",
         "Make '"
             + step.getSimpleName()
-            + "' public, or "
+            + (heldPrivate ? "', and each type it is nested in, public, or " : "' public, or ")
             + RefusalWording.rebuildAnotherWay(sourceType, "@ViaBuilder")
             + ".");
     return true;

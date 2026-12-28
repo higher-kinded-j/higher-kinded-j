@@ -146,6 +146,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **Traversals have a direct `modify`, so `modifyAll` allocates a third as much** ([#1984](https://github.com/higher-kinded-j/higher-kinded-j/issues/1984)). `Traversal.modify` runs without an applicative or cons-list on `forList`, `forArray`, `forSet`, `forMapValues`, `forCollection`, `forOptional`, `filtered` and the eleven core composites, cutting `ParcelFocus.packets().weight().modifyAll` over 1,000 items from 163 KB (30 µs) to 56 KB (18 µs). `TraversalLaws` now checks `modify` against `modifyF`.
 
 ---
+- **A `@ViaBuilder` or `@ViaCopyAndSet` spec that leads through a private nested type is refused at the spec method** ([#1068](https://github.com/higher-kinded-j/higher-kinded-j/issues/1068), [#1138](https://github.com/higher-kinded-j/higher-kinded-j/issues/1138)). A private builder, or a private `copyConstructor` supertype, in the package the optics class is generated into used to pass the spec and fail in the generated file. A type nested in a private one is refused the same way.
 
 ## Effect Paths {#effect-paths}
 

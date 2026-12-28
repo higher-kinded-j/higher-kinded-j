@@ -2092,6 +2092,58 @@ class SpecInterfaceProcessingTest {
     }
 
     @Test
+    @DisplayName("should reject a private copyConstructor in the generated class's own package")
+    void shouldRejectPrivateCopyConstructorBesideTheGeneratedClass() {
+      final var holder =
+          JavaFileObjects.forSourceString(
+              "com.myapp.Holder",
+              """
+              package com.myapp;
+
+              public final class Holder {
+                  private static class Base { protected String name; }
+
+                  public static class Item extends Base {
+                      public Item(Base other) { this.name = other.name; }
+                      public Item(Item other) { this.name = other.name; }
+                      public String name() { return name; }
+                      public void setName(String name) { this.name = name; }
+                  }
+              }
+              """);
+      final var specInterface =
+          JavaFileObjects.forSourceString(
+              "com.myapp.ItemOpticsSpec",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.Lens;
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+              import org.higherkindedj.optics.annotations.ViaCopyAndSet;
+
+              @ImportOptics
+              public interface ItemOpticsSpec extends OpticsSpec<Holder.Item> {
+
+                  @ViaCopyAndSet(copyConstructor = "com.myapp.Holder.Base", setter = "setName")
+                  Lens<Holder.Item, String> name();
+              }
+              """);
+
+      Compilation compilation =
+          javac().withProcessors(new ImportOpticsProcessor()).compile(holder, specInterface);
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "copyConstructor names 'com.myapp.Holder.Base', which is not public and so cannot"
+                  + " be named from 'com.myapp'.");
+      assertThat(compilation)
+          .hadErrorContaining("Name a supertype no private type hides, or drop the attribute.");
+      assertThat(compilation).hadErrorCount(1);
+    }
+
+    @Test
     @DisplayName("should not blame the attribute when the hierarchy cannot be read")
     void shouldNotRejectWhenASupertypeIsUnresolved(@TempDir Path dir) throws IOException {
       // Broken is read from a class file whose superclass is missing from the classpath, so the
