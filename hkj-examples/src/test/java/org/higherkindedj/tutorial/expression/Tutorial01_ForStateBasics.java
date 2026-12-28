@@ -74,6 +74,9 @@ import org.junit.jupiter.api.Test;
  *
  * <p>By the end of this tutorial you will understand how ForState enables declarative, type-safe
  * workflow definitions.
+ *
+ * <p>Replace each {@code answerRequired()} call with the correct code to make the tests pass. Each
+ * exercise has a Nudge, a Strategy and a Spoiler. Stop reading once you have enough.
  */
 public class Tutorial01_ForStateBasics {
 
@@ -523,9 +526,11 @@ public class Tutorial01_ForStateBasics {
   void exercise9c_filterableToStateBridge() {
     MonadZero<MaybeKind.Witness> maybeMonad = Instances.monadZero(maybe());
 
-    // TODO: Build both dashboards and apply the count guard.
+    // TODO: Bridge "Grace" and a count of 8 into a dashboard, keep it only if the count is over 5,
+    //       and mark it ready.
     Kind<MaybeKind.Witness, Dashboard> passResult = answerRequired();
 
+    // TODO: Put "Hank" and a count of 2 through the same guard, which should stop the workflow.
     Kind<MaybeKind.Witness, Dashboard> failResult = answerRequired();
 
     Maybe<Dashboard> pass = MAYBE.narrow(passResult);

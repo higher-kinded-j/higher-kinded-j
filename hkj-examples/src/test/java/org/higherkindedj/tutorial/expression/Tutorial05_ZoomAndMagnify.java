@@ -10,9 +10,10 @@ import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
 import java.util.Optional;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monad;
-import org.higherkindedj.hkt.MonadError;
-import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.MonadZero;
 import org.higherkindedj.hkt.effect.ReaderPath;
+import org.higherkindedj.hkt.expression.ForState;
+import org.higherkindedj.hkt.id.Id;
 import org.higherkindedj.hkt.id.IdKind;
 import org.higherkindedj.hkt.id.IdKindHelper;
 import org.higherkindedj.hkt.instances.Instances;
@@ -56,6 +57,8 @@ import org.junit.jupiter.api.Test;
  *
  * <p>Tiered hints. Each exercise uses the Nudge / Strategy / Spoiler ladder. Stop reading the hints
  * as soon as you have what you need.
+ *
+ * <p>The answers also use {@link ForState} and {@link Id}, which are imported already.
  *
  * <p>Replace each {@code answerRequired()} call with the correct code to make the tests pass.
  */
@@ -206,7 +209,7 @@ public class Tutorial05_ZoomAndMagnify {
   @Test
   @DisplayName("Exercise 3: zoom(AffinePath) updates inner state when target is present")
   void exercise3_zoomAffinePathPresent() {
-    MonadError<MaybeKind.Witness, Unit> maybeMonad = Instances.monadError(maybe());
+    MonadZero<MaybeKind.Witness> maybeMonad = Instances.monadZero(maybe());
     OptionalAddressCustomer initial =
         new OptionalAddressCustomer(
             "Alice", Optional.of(new Address("123 Main St", "Springfield", "62701")));
@@ -245,7 +248,7 @@ public class Tutorial05_ZoomAndMagnify {
   @Test
   @DisplayName("Exercise 4: zoom(AffinePath) short-circuits to Nothing when target is absent")
   void exercise4_zoomAffinePathAbsent() {
-    MonadError<MaybeKind.Witness, Unit> maybeMonad = Instances.monadError(maybe());
+    MonadZero<MaybeKind.Witness> maybeMonad = Instances.monadZero(maybe());
     OptionalAddressCustomer initial = new OptionalAddressCustomer("Alice", Optional.empty());
     AffinePath<OptionalAddressCustomer, Address> addressPath = AffinePath.of(optionalAddressAffine);
 
@@ -334,7 +337,8 @@ public class Tutorial05_ZoomAndMagnify {
     //
     // The right escape hatch when you do not have an optic is local(Function).
 
-    // TODO: Adapt the reader with a function that extracts the database settings.
+    // TODO: Adapt the reader with a function that extracts the database settings, then run it
+    //       against production.
     User viaLocal = answerRequired();
 
     // Confirm the optic form gives the same answer.
