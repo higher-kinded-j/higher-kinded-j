@@ -531,6 +531,7 @@ class CallerTimeoutTest {
   @DisplayName("still runs out when no platform thread can be started for its interrupt")
   void runsOutWhenNoPlatformThreadCanBeStarted() throws Exception {
     ThreadFactory working = CallerTimeout.EXPIRY.getThreadFactory();
+    long keepAlive = CallerTimeout.EXPIRY.getKeepAliveTime(TimeUnit.NANOSECONDS);
     // A parked thread would take the expiry, so the pool must have none to offer
     CallerTimeout.EXPIRY.setKeepAliveTime(1, TimeUnit.MILLISECONDS);
     try {
@@ -548,7 +549,7 @@ class CallerTimeoutTest {
       assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
     } finally {
       CallerTimeout.EXPIRY.setThreadFactory(working);
-      CallerTimeout.EXPIRY.setKeepAliveTime(30, TimeUnit.SECONDS);
+      CallerTimeout.EXPIRY.setKeepAliveTime(keepAlive, TimeUnit.NANOSECONDS);
     }
   }
 

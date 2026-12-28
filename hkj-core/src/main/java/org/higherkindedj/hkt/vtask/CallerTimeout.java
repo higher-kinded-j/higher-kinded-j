@@ -235,7 +235,7 @@ final class CallerTimeout {
     /**
      * The timer fires: another thread sends the interrupt, so a slow one holds up no other. Where
      * no platform thread can be had, as when the process is at its limit of them, a virtual thread
-     * sends it, late if the carriers are busy and never lost.
+     * sends it, late if the carriers are busy, rather than lose it.
      */
     @Override
     public void run() {

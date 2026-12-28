@@ -382,7 +382,7 @@ public interface VTask<A> extends VTaskKind<A> {
    * bindings and {@code ThreadLocal}s, such as a request's context or a logging context, and runs
    * on the caller's bulkhead permits. A shared timer interrupts the thread when the time runs out,
    * from a platform thread, so the interrupt arrives even while every virtual-thread carrier is
-   * busy, and the new task fails with a {@link TimeoutException} once this task has stopped, so its
+   * busy. The new task fails with a {@link TimeoutException} once this task has stopped, so its
    * cleanup has run and it is not left running. The timer's interrupt does not outlive the new
    * task: the interrupt status this task leaves is cleared, unless an enclosing timeout has run out
    * too. A duration of zero or less runs out at once, so this task runs interrupted and the new
