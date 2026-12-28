@@ -137,8 +137,8 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
   //
   // On first read computeLog() flattens the tree iteratively (no recursion, no stack overflow),
   // calls monoid.combineAll(), and writes Evaluated back into logState, releasing the tree. A
-  // tree the walk finds itself going over twice has each sub-tree two parents hold combined once,
-  // with a combineAll() of its own.
+  // tree the walk finds itself going over again and again has each sub-tree two parents hold
+  // combined once, with a combineAll() of its own.
   // Subsequent reads return the cached W immediately.
   // No synchronisation block is needed: at worst two threads race to evaluate and both write the
   // same value.
@@ -345,11 +345,11 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
   /**
    * The tree's entries left to right, or null where the walk has met one of its nodes twice.
    *
-   * <p>Only a {@link LogNode.Join} can put one sub-tree under two parents, so a tree with none is
+   * <p>Only a tree with a {@link LogNode.Join} can hold one sub-tree twice, so a tree with none is
    * walked with no check. In a tree with one, once it has yielded {@link #UNCHECKED_ENTRIES}
-   * entries, every {@link #CHECKED_EVERY}th node is remembered, and meeting a remembered node again
-   * ends the walk. A walk that ends without doing so has met each node of the tree at most {@code
-   * CHECKED_EVERY} times on average, so its work is within that factor of the tree's size, however
+   * entries, every {@link #CHECKED_EVERY}th compound node is remembered, and the walk ends when one
+   * it comes to remember is remembered already. Either way the walk passes about {@code
+   * CHECKED_EVERY} nodes for each compound node the tree holds, beyond the unchecked start, however
    * the tree is shared.
    */
   private @Nullable List<W> flattened(LogNode<W> root) {

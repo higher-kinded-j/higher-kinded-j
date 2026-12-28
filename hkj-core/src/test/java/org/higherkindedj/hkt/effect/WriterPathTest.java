@@ -1170,17 +1170,23 @@ class WriterPathTest {
     void aLongZipThatSharesNothingKeepsItsOrder() {
       Monoid<List<Integer>> numbers = Monoids.list();
       int zips = 20_000;
-      WriterPath<List<Integer>, Integer> path = WriterPath.writer(0, List.of(0), numbers);
+      WriterPath<List<Integer>, Integer> onTheLeft = WriterPath.writer(0, List.of(0), numbers);
+      WriterPath<List<Integer>, Integer> onTheRight = WriterPath.writer(0, List.of(0), numbers);
 
       for (int i = 1; i <= zips; i++) {
-        path = path.zipWith(WriterPath.writer(0, List.of(i), numbers), (left, right) -> left);
+        WriterPath<List<Integer>, Integer> next = WriterPath.writer(0, List.of(i), numbers);
+        onTheLeft = onTheLeft.zipWith(next, (left, right) -> left);
+        // Yields an entry before each zip below it, so the walk checks as it goes
+        onTheRight = next.zipWith(onTheRight, (left, right) -> left);
       }
 
-      assertThat(path.written()).isEqualTo(IntStream.rangeClosed(0, zips).boxed().toList());
+      List<Integer> ascending = IntStream.rangeClosed(0, zips).boxed().toList();
+      assertThat(onTheLeft.written()).isEqualTo(ascending);
+      assertThat(onTheRight.written()).isEqualTo(ascending.reversed());
     }
 
     @Test
-    @DisplayName("a long log held twice, and no more, keeps its order however it is read")
+    @DisplayName("a long log held twice, and no more, is flattened in order")
     void aLongLogHeldTwiceKeepsItsOrder() {
       WriterPath<String, Integer> chain = WriterPath.writer(0, "", TEXT);
       StringBuilder once = new StringBuilder();
