@@ -460,6 +460,26 @@ class CompletableFuturePathReturnValueHandlerTest {
   class TimeoutTests {
 
     @Test
+    @DisplayName("A timeout during the write waits for it, so Spring's own 503 never replaces it")
+    void timeoutDuringTheWriteWaitsForIt() throws Exception {
+      SlowBody body = new SlowBody();
+      StandardServletAsyncWebRequest asyncWebRequest =
+          new StandardServletAsyncWebRequest(mockRequest, mockResponse);
+      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(asyncWebRequest);
+      CompletableFuture<SlowBody> future = new CompletableFuture<>();
+
+      handler.handleReturnValue(Path.future(future), returnType, mavContainer, webRequest);
+      // Completed from a thread of its own, so the write runs there and not in the handler's caller
+      Thread.ofVirtual().start(() -> future.complete(body));
+
+      TimeoutDuringWrite.assertWaits(
+          body,
+          () -> asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext())),
+          webRequest,
+          mockResponse);
+    }
+
+    @Test
     @DisplayName("Timeout writes 504, cancels the future, and late completion is ignored")
     void timeoutWrites504AndLateCompletionIsIgnored() throws Exception {
       CompletableFuture<TestUser> source = new CompletableFuture<>();

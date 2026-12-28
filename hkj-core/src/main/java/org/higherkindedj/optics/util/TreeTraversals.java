@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -18,8 +19,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
+import org.higherkindedj.hkt.Monad;
 import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Monoids;
 import org.higherkindedj.hkt.TypeArity;
@@ -59,7 +62,10 @@ import org.jspecify.annotations.Nullable;
  * gives the function each node's {@link Trail} beside the node: its depth and its ancestors.
  *
  * <p>{@link #transform(Lens, Function, Object)} is not an optic. It rewrites a nested tree from the
- * leaves up, for the rewrite in which a parent must see its rewritten children.
+ * leaves up, for the rewrite in which a parent must see its rewritten children. {@link
+ * #transformM(Lens, Function, Object, Monad)} is the same rewrite where each node's new value is an
+ * effect, and {@link #rewrite(Lens, Function, Object)} applies a rule from the leaves up until it
+ * gives empty at every node. Neither of these is an optic either.
  *
  * <p>Each walk throws a {@code NullPointerException} when it meets a null child or row, and when a
  * function that rewrites a node returns null.
@@ -129,7 +135,7 @@ public final class TreeTraversals {
           final Function<A, Kind<F, A>> f, final A source, final Applicative<F> applicative) {
         final List<A> parentsFirst = new ArrayList<>();
         final List<Integer> childCounts = new ArrayList<>();
-        collect(source, children, parentsFirst, childCounts);
+        collect(source, children, List::reversed, parentsFirst, childCounts);
         return applicative.map(
             modified -> rebuild(modified, childCounts, children, Function.identity()),
             inOrder.modifyF(f, parentsFirst, applicative));
@@ -173,7 +179,7 @@ public final class TreeTraversals {
           final Applicative<F> applicative) {
         final List<A> parentsFirst = new ArrayList<>();
         final List<Integer> childCounts = new ArrayList<>();
-        collect(source, children, parentsFirst, childCounts);
+        collect(source, children, List::reversed, parentsFirst, childCounts);
         return applicative.map(
             modified -> rebuild(modified, childCounts, children, Function.identity()),
             traverseTrails(trails(parentsFirst, childCounts), f, applicative));
@@ -229,7 +235,7 @@ public final class TreeTraversals {
     Objects.requireNonNull(f, "f must not be null");
     final List<A> parentsFirst = new ArrayList<>();
     final List<Integer> childCounts = new ArrayList<>();
-    collect(root, children, parentsFirst, childCounts);
+    collect(root, children, List::reversed, parentsFirst, childCounts);
     return rebuild(
         parentsFirst,
         childCounts,
@@ -238,12 +244,178 @@ public final class TreeTraversals {
   }
 
   /**
+   * Rewrites a nested tree from the leaves up, as {@link #transform(Lens, Function, Object)} does,
+   * where the new value of each node is an effect: one looked up in a service, numbered from a
+   * {@code State} counter, or checked by a step that can fail.
+   *
+   * <p>{@code f} is given each node holding its rewritten children, as an unmodifiable list. The
+   * effects run one after another: a node's children before the node, and siblings in list order.
+   * Each is chained on the last through {@link Monad#flatMap}, so a monad that stops at a failure,
+   * as with an empty {@code Optional} or a {@code Left}, stops calling {@code f} there. With a
+   * monad that has several results, such as {@code List}, {@code f} is called again for each result
+   * of the nodes before.
+   *
+   * <p>The nodes must form a tree, as for {@code nested}. The walk keeps its own stack, and the
+   * binds are split in halves, so they nest only as deep as the logarithm of the number of nodes.
+   * Whether a large tree overflows the thread's stack then depends on the monad's {@code flatMap}.
+   * {@code VStream} is safe with it. {@code Stream} overflows on a large tree even so, because
+   * Java's own {@code Stream.flatMap} overflows on a long chain of calls.
+   *
+   * <p>Example:
+   *
+   * <pre>{@code
+   * record Folder(String name, long size, List<Folder> children) {}
+   *
+   * // each folder's size becomes its own plus the totals below it, and the first negative size fails
+   * Kind<EitherKind.Witness<String>, Folder> totalled =
+   *     TreeTraversals.transformM(
+   *         children,
+   *         folder ->
+   *             EITHER.widen(
+   *                 folder.size() < 0
+   *                     ? Either.left(folder.name() + " has a negative size")
+   *                     : Either.right(withTotal(folder))),
+   *         root,
+   *         EitherMonad.instance());
+   * }</pre>
+   *
+   * @param children A lens onto a node's immediate children, none of them null: an empty list,
+   *     never null, for a node with none.
+   * @param f Gives the effect that rewrites a node whose children have been rewritten, never null
+   *     and never holding a null node.
+   * @param root The root of the tree to rewrite.
+   * @param monad Sequences the effects.
+   * @param <F> The witness type of the monad.
+   * @param <A> The node type.
+   * @return The effect of rewriting the tree, holding the rewritten root.
+   * @throws NullPointerException if {@code children}, {@code f} or {@code monad} is null, or if
+   *     {@code f} returns null or an effect holding null. A monad that runs later throws the last
+   *     two when run.
+   */
+  public static <F extends WitnessArity<TypeArity.Unary>, A> Kind<F, A> transformM(
+      final Lens<A, List<A>> children,
+      final Function<? super A, ? extends Kind<F, A>> f,
+      final A root,
+      final Monad<F> monad) {
+    Objects.requireNonNull(children, "children must not be null");
+    Objects.requireNonNull(f, "f must not be null");
+    Objects.requireNonNull(monad, "monad must not be null");
+    final List<A> childrenFirst = new ArrayList<>();
+    final List<Integer> childCounts = new ArrayList<>();
+    // Pushing siblings in list order lists them mirrored, which reversed is children first
+    collect(root, children, UnaryOperator.identity(), childrenFirst, childCounts);
+    Collections.reverse(childrenFirst);
+    Collections.reverse(childCounts);
+    final EffectfulWalk<F, A> walk =
+        new EffectfulWalk<>(childrenFirst, childCounts, children, f, monad);
+    final Done<A> none = new Done<>(null, null);
+    final Kind<F, Done<A>> done =
+        monad.flatMap(start -> walk.run(start, 0, childrenFirst.size()), monad.of(none));
+    return monad.map(last -> Objects.requireNonNull(last.head()), done);
+  }
+
+  /**
+   * Rewrites a nested tree from the leaves up until {@code rule} gives empty at every node: for a
+   * simplifier whose rules feed each other, where one pass is not enough.
+   *
+   * <p>A node's children are rewritten first, and {@code rule} is then given the node holding them.
+   * When the rule gives a node back, that node's children are rewritten in their turn, and the rule
+   * is tried on the result. The walk remembers by identity each node it has finished, so a result
+   * that reuses finished subtrees does not walk them again. Where no rule fires, the root returned
+   * is the one given.
+   *
+   * <p>A rule that cycles or grows for ever never returns. A rule that returns the node it was
+   * given is refused, so return {@code Optional.empty()} to leave a node as it is. The rule must be
+   * pure: a node that is finished is not offered to it again. A finished node is remembered until
+   * the rewrite ends, so one that a later firing drops from the tree stays in memory until then.
+   *
+   * <p>The nodes must form a tree, as for {@code nested}. The walk keeps its own stack, so a deep
+   * tree cannot overflow the thread's.
+   *
+   * <p>Example:
+   *
+   * <pre>{@code
+   * record Expr(String op, List<Expr> operands) {}
+   *
+   * // "not(not(x))" becomes "x", wherever it appears and however many times over
+   * Expr simplified =
+   *     TreeTraversals.rewrite(
+   *         operands,
+   *         expr ->
+   *             expr.op().equals("not") && expr.operands().getFirst().op().equals("not")
+   *                 ? Optional.of(expr.operands().getFirst().operands().getFirst())
+   *                 : Optional.empty(),
+   *         root);
+   * }</pre>
+   *
+   * @param children A lens onto a node's immediate children, none of them null: an empty list,
+   *     never null, for a node with none.
+   * @param rule Gives the node to put in this one's place, or empty, never null, to leave it.
+   * @param root The root of the tree to rewrite.
+   * @param <A> The node type.
+   * @return The rewritten root.
+   * @throws NullPointerException if {@code children} or {@code rule} is null, or if {@code rule}
+   *     returns null.
+   * @throws IllegalArgumentException if {@code rule} returns the node it was given.
+   */
+  public static <A> A rewrite(
+      final Lens<A, List<A>> children, final Function<? super A, Optional<A>> rule, final A root) {
+    Objects.requireNonNull(children, "children must not be null");
+    Objects.requireNonNull(rule, "rule must not be null");
+    final Set<A> finished = Collections.newSetFromMap(new IdentityHashMap<>());
+    final Deque<Frame<A>> path = new ArrayDeque<>();
+    path.push(Frame.of(children, root));
+    while (true) {
+      final Frame<A> frame = path.element();
+      if (frame.done().size() < frame.kids().size()) {
+        final A kid =
+            Objects.requireNonNull(
+                frame.kids().get(frame.done().size()), "children must not contain null");
+        if (finished.contains(kid)) {
+          frame.done().add(kid);
+        } else {
+          path.push(Frame.of(children, kid));
+        }
+        continue;
+      }
+      final A node =
+          frame.changed()
+              ? children.set(Collections.unmodifiableList(frame.done()), frame.node())
+              : frame.node();
+      final Optional<A> fired =
+          Objects.requireNonNull(rule.apply(node), "rule must not return null");
+      final A result = fired.orElse(node);
+      if (fired.isPresent()) {
+        if (result == node) {
+          // The node is left out of the message: a record's toString recurses
+          throw new IllegalArgumentException(
+              "rule must not return the node it was given:"
+                  + " return Optional.empty() to leave it as it is");
+        }
+        if (!finished.contains(result)) {
+          path.pop();
+          path.push(Frame.of(children, result));
+          continue;
+        }
+      }
+      finished.add(result);
+      path.pop();
+      if (path.isEmpty()) {
+        return result;
+      }
+      path.element().done().add(result);
+    }
+  }
+
+  /**
    * Lists the nodes of a tree parents first, and beside each the number of children it has, which
-   * is what {@link #rebuild} needs to put the tree back together.
+   * is what {@link #rebuild} needs to put the tree back together. A node's children are pushed in
+   * the order {@code pushOrder} gives: {@code List::reversed} lists siblings in list order.
    */
   private static <A> void collect(
       final A source,
       final Lens<A, List<A>> children,
+      final UnaryOperator<List<A>> pushOrder,
       final List<A> parentsFirst,
       final List<Integer> childCounts) {
     final Deque<A> pending = new ArrayDeque<>();
@@ -254,9 +426,70 @@ public final class TreeTraversals {
           Objects.requireNonNull(children.get(node), "children must not return null");
       parentsFirst.add(node);
       childCounts.add(kids.size());
-      for (final A kid : kids.reversed()) {
+      for (final A kid : pushOrder.apply(kids)) {
         pending.push(Objects.requireNonNull(kid, "children must not contain null"));
       }
+    }
+  }
+
+  /** The rewritten subtrees no parent has claimed yet, newest first. A value can run again. */
+  private record Done<A>(@Nullable A head, @Nullable Done<A> tail) {}
+
+  /** What {@link #transformM} walks: the nodes children first, siblings in list order. */
+  private record EffectfulWalk<F extends WitnessArity<TypeArity.Unary>, A>(
+      List<A> childrenFirst,
+      List<Integer> childCounts,
+      Lens<A, List<A>> children,
+      Function<? super A, ? extends Kind<F, A>> f,
+      Monad<F> monad) {
+
+    /**
+     * Rewrites the nodes from {@code from} up to {@code to}. The second half is built inside the
+     * first's bind, so that the binds nest about log n deep and not n.
+     */
+    Kind<F, Done<A>> run(final Done<A> done, final int from, final int to) {
+      if (to - from == 1) {
+        return visit(done, from);
+      }
+      final int middle = (from + to) >>> 1;
+      return monad.flatMap(after -> run(after, middle, to), run(done, from, middle));
+    }
+
+    /** Rewrites one node: claims its children's results and adds its own. */
+    private Kind<F, Done<A>> visit(final Done<A> done, final int index) {
+      final int count = childCounts.get(index);
+      final List<A> kids = new ArrayList<>(count);
+      Done<A> rest = done;
+      for (int child = 0; child < count; child++) {
+        kids.add(Objects.requireNonNull(rest.head()));
+        rest = Objects.requireNonNull(rest.tail());
+      }
+      Collections.reverse(kids);
+      final Done<A> below = rest;
+      final A node = children.set(Collections.unmodifiableList(kids), childrenFirst.get(index));
+      return monad.map(
+          result -> new Done<>(Objects.requireNonNull(result, "f must not return null"), below),
+          Objects.requireNonNull(f.apply(node), "f must not return null"));
+    }
+  }
+
+  /** A node {@link #rewrite} is working on: its children, and those of them already rewritten. */
+  private record Frame<A>(A node, List<A> kids, List<A> done) {
+
+    static <A> Frame<A> of(final Lens<A, List<A>> children, final A node) {
+      final List<A> kids =
+          new ArrayList<>(
+              Objects.requireNonNull(children.get(node), "children must not return null"));
+      return new Frame<>(node, kids, new ArrayList<>(kids.size()));
+    }
+
+    boolean changed() {
+      for (int index = 0; index < kids.size(); index++) {
+        if (done.get(index) != kids.get(index)) {
+          return true;
+        }
+      }
+      return false;
     }
   }
 

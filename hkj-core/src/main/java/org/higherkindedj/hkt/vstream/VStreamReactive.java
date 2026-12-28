@@ -66,8 +66,9 @@ public final class VStreamReactive {
    * <p>Each subscriber receives all elements from the stream. Backpressure is respected: the stream
    * is pulled while the subscriber has outstanding demand, and when the demand runs out it is
    * pulled on until it gives an element or ends, so that its end is noticed without more demand. An
-   * element pulled that way is held until the subscriber asks for it. Elements are pulled on
-   * virtual threads.
+   * element pulled that way is held until the subscriber asks for it. Demand that adds up past
+   * {@code Long.MAX_VALUE} counts as {@code Long.MAX_VALUE}. Elements are pulled on virtual
+   * threads.
    *
    * <p>If the stream produces an error, {@link Flow.Subscriber#onError(Throwable)} is called. When
    * the stream completes, {@link Flow.Subscriber#onComplete()} is called.
@@ -464,10 +465,21 @@ public final class VStreamReactive {
         return;
       }
 
-      long prev = demand.getAndAdd(n);
+      long prev = demand.getAndAccumulate(n, VStreamSubscription::demandOf);
       if (prev == 0) {
         drain();
       }
+    }
+
+    /**
+     * The demand outstanding once {@code requested} more is asked for: their sum, or {@code
+     * Long.MAX_VALUE} where the sum passes it. A subscriber may ask for that much and then for
+     * more, and a sum left to wrap round would be a demand below zero, which nothing delivers
+     * against.
+     */
+    private static long demandOf(long outstanding, long requested) {
+      long sum = outstanding + requested;
+      return sum < 0 ? Long.MAX_VALUE : sum;
     }
 
     @Override

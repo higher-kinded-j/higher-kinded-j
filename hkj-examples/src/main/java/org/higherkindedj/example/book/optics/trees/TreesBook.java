@@ -3,9 +3,13 @@
 package org.higherkindedj.example.book.optics.trees;
 
 // ANCHOR: imports
+import static org.higherkindedj.hkt.either.EitherKindHelper.EITHER;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.either.EitherMonad;
 import org.higherkindedj.optics.Fold;
 import org.higherkindedj.optics.Traversal;
 import org.higherkindedj.optics.indexed.IndexedTraversal;
@@ -19,8 +23,9 @@ import org.higherkindedj.optics.util.TreeTraversals;
 /**
  * The code shown on the book's <a
  * href="https://higher-kinded-j.github.io/latest/optics/tree_traversals.html">Tree Traversals</a>
- * page, one region for each shape a tree arrives in. The page {@code {{#include}}}s the anchored
- * regions, and {@code TreesBookTest} holds the claims the page makes about this code.
+ * page, one region for each shape a tree arrives in and each rewrite from the leaves up. The page
+ * {@code {{#include}}}s the anchored regions, and {@code TreesBookTest} holds the claims the page
+ * makes about this code.
  */
 public final class TreesBook {
 
@@ -141,6 +146,74 @@ public final class TreesBook {
     // all, garden, home
     // ANCHOR_END: reachable
     return new Reached(everything, oneStep);
+  }
+
+  static Either<String, CategoryNode> labelled(CategoryNode catalogue) {
+    // ANCHOR: transform_m
+    // stands in for a service that knows each category's label
+    Map<String, String> labels =
+        Map.of(
+            "all", "Everything",
+            "garden", "Garden",
+            "tools", "Tools",
+            "seeds", "Seeds",
+            "home", "Home",
+            "lighting", "Lighting");
+
+    Either<String, CategoryNode> labelled =
+        EITHER.narrow(
+            TreeTraversals.transformM(
+                CategoryNodeLenses.children(),
+                node ->
+                    EITHER.widen(
+                        labels.containsKey(node.name())
+                            ? Either.right(
+                                new CategoryNode(labels.get(node.name()), node.children()))
+                            : Either.left("no label for " + node.name())),
+                catalogue,
+                EitherMonad.<String>instance()));
+    // a Right holding the relabelled tree, or a Left naming the first category with no label
+    // ANCHOR_END: transform_m
+    return labelled;
+  }
+
+  static CategoryNode pruned() {
+    // ANCHOR: rewrite
+    CategoryNode catalogue =
+        new CategoryNode(
+            "all",
+            List.of(
+                new CategoryNode(
+                    "garden",
+                    List.of(
+                        new CategoryNode("tools", List.of()),
+                        new CategoryNode("archive", List.of()))),
+                new CategoryNode("home", List.of(new CategoryNode("lighting", List.of())))));
+
+    CategoryNode pruned =
+        TreeTraversals.rewrite(
+            CategoryNodeLenses.children(),
+            node -> {
+              List<CategoryNode> kept =
+                  node.children().stream()
+                      .filter(child -> !child.name().equals("archive"))
+                      .toList();
+              if (kept.size() < node.children().size()) {
+                // first rule: drop an archive
+                return Optional.of(new CategoryNode(node.name(), kept));
+              }
+              if (kept.size() == 1) {
+                // second rule: join a category to its only sub-category
+                CategoryNode only = kept.getFirst();
+                return Optional.of(
+                    new CategoryNode(node.name() + "/" + only.name(), only.children()));
+              }
+              return Optional.empty();
+            },
+            catalogue);
+    // all, holding garden/tools and home/lighting
+    // ANCHOR_END: rewrite
+    return pruned;
   }
 
   static List<String> indented(CategoryNode catalogue) {

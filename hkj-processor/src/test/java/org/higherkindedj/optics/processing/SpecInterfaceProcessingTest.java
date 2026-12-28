@@ -2088,6 +2088,91 @@ class SpecInterfaceProcessingTest {
 
       assertThat(compilation).failed();
       assertThat(compilation).hadErrorContaining("is not public and so cannot be named from");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Name a public supertype, generate into 'com.external' with"
+                  + " @ImportOptics(targetPackage = ...), or drop the attribute.");
+      assertThat(compilation).hadErrorCount(1);
+    }
+
+    /**
+     * A public {@code Item} over a private nested {@code Base}, declared in {@code packageName}.
+     */
+    private static JavaFileObject holderIn(String packageName) {
+      return JavaFileObjects.forSourceString(
+          packageName + ".Holder",
+          """
+          package %s;
+
+          public final class Holder {
+              private static class Base { protected String name; }
+
+              public static class Item extends Base {
+                  public Item(Base other) { this.name = other.name; }
+                  public Item(Item other) { this.name = other.name; }
+                  public String name() { return name; }
+                  public void setName(String name) { this.name = name; }
+              }
+          }
+          """
+              .formatted(packageName));
+    }
+
+    /** A spec in {@code com.myapp} naming {@code Holder.Base}, as {@link #holderIn} declares it. */
+    private static JavaFileObject itemSpecOver(String packageName) {
+      return JavaFileObjects.forSourceString(
+          "com.myapp.ItemOpticsSpec",
+          """
+          package com.myapp;
+
+          import %1$s.Holder;
+          import org.higherkindedj.optics.Lens;
+          import org.higherkindedj.optics.annotations.ImportOptics;
+          import org.higherkindedj.optics.annotations.OpticsSpec;
+          import org.higherkindedj.optics.annotations.ViaCopyAndSet;
+
+          @ImportOptics
+          public interface ItemOpticsSpec extends OpticsSpec<Holder.Item> {
+
+              @ViaCopyAndSet(copyConstructor = "%1$s.Holder.Base", setter = "setName")
+              Lens<Holder.Item, String> name();
+          }
+          """
+              .formatted(packageName));
+    }
+
+    @Test
+    @DisplayName("should reject a private copyConstructor in the generated class's own package")
+    void shouldRejectPrivateCopyConstructorBesideTheGeneratedClass() {
+      Compilation compilation =
+          javac()
+              .withProcessors(new ImportOpticsProcessor())
+              .compile(holderIn("com.myapp"), itemSpecOver("com.myapp"));
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "copyConstructor names 'com.myapp.Holder.Base', which is not public and so cannot"
+                  + " be named from 'com.myapp'.");
+      assertThat(compilation)
+          .hadErrorContaining("Remove 'private' from 'Base', or drop the attribute.");
+      assertThat(compilation).hadErrorCount(1);
+    }
+
+    @Test
+    @DisplayName("should not offer targetPackage for a private copyConstructor in another package")
+    void shouldNotOfferTargetPackageForPrivateCopyConstructor() {
+      Compilation compilation =
+          javac()
+              .withProcessors(new ImportOpticsProcessor())
+              .compile(holderIn("com.external"), itemSpecOver("com.external"));
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "copyConstructor names 'com.external.Holder.Base', which is not public and so"
+                  + " cannot be named from 'com.myapp'.");
+      assertThat(compilation).hadErrorContaining("Make 'Base' public, or drop the attribute.");
       assertThat(compilation).hadErrorCount(1);
     }
 
