@@ -52,8 +52,8 @@ public class VStreamMonad extends VStreamApplicative implements Monad<VStreamKin
    * stream.
    *
    * <p>This operation maintains lazy evaluation. No elements are produced until a terminal
-   * operation is invoked on the resulting stream. The flatMap implementation is stack-safe for deep
-   * chains.
+   * operation is invoked on the resulting stream. A long run of {@code flatMap} calls does not
+   * overflow the stack, as {@link VStream#flatMap} describes.
    *
    * @param <A> The type of elements in the input stream {@code ma}.
    * @param <B> The type of elements in the sub-streams produced by {@code f}.

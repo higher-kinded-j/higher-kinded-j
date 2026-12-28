@@ -154,7 +154,7 @@ Use these expectations to identify potential problems in benchmark results:
 | Construction | Very fast (~100+ ops/us) | Lazy wrappers, no materialisation |
 | VStream map vs Java Stream map | VStream slower | A step and a call for each element, on the caller's thread |
 | Deep map chain (50) | Completes without error | A run of `map` and `filter` calls is one stage |
-| Deep flatMap chain (50) | Completes without error | FlatMapStream iterative processing |
+| Deep flatMap chain (50) | Completes without error | A run of `flatMap` calls is one stage |
 | `existsEarlyMatch` vs `existsNoMatch` | Early match much faster | Short-circuit avoids full traversal |
 
 **Warning signs:**
@@ -638,7 +638,7 @@ Available profilers:
 |--------|----------|----------|
 | `zipTwoTasks` / `zip3Tasks` | Parallel | A `Par` zip whose forks carry nothing, a registered key, a registered thread-local that copies a map as the MDC does, or both (`carried`) |
 
-### VStreamBenchmark (47 methods)
+### VStreamBenchmark (49 methods)
 
 | Method | Category | Measures |
 |--------|----------|----------|
@@ -651,6 +651,7 @@ Available profilers:
 | `toListExecution` / `foldLeftExecution` / `countExecution` | Execution | Terminal operations |
 | `existsEarlyMatch` / `existsNoMatch` / `findEarlyMatch` | Execution | Short-circuit terminals |
 | `pipelineFilterMap` / `pipelineMapFilterTake` | Composition | Multi-stage pipelines |
+| `pipelineThreeFlatMaps` | Composition | Three `flatMap` calls in a row, which run as one stage |
 | `deepMapChainConstruction` / `deepMapChainExecution` | Composition | 50-deep map chains |
 | `deepFlatMapChainExecution` | Composition | Stack safety for flatMap chains |
 | `mapTaskExecution` | Execution | A task for each element, none failing |

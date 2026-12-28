@@ -217,6 +217,17 @@ public class VStreamBenchmark {
     return prebuiltStream.map(x -> x + 1).filter(x -> x % 2 == 0).map(x -> x * 3).toList().run();
   }
 
+  /** Three flatMap calls in a row, which run as one stage. */
+  @Benchmark
+  public List<Integer> pipelineThreeFlatMaps() {
+    return prebuiltStream
+        .flatMap(x -> VStream.of(x, x * 2))
+        .flatMap(x -> VStream.of(x + 1))
+        .flatMap(x -> VStream.of(x * 3))
+        .toList()
+        .run();
+  }
+
   /** A pipeline with a user-written, pull-only stage between library operators. */
   @Benchmark
   public List<Integer> pipelineWithCustomStage() {

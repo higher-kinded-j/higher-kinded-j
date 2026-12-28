@@ -588,8 +588,9 @@ public interface VStream<A> extends VStreamKind<A> {
    * Substitutes each element with a sub-stream produced by the given function, and flattens the
    * results into a single stream. This is the monadic bind (flatMap) operation for {@code VStream}.
    *
-   * <p>The implementation uses an iterative approach for processing Skip and Done steps from inner
-   * streams, ensuring stack safety for deep flatMap chains.
+   * <p>A run of {@code flatMap} calls is one stage, so a long one built in a loop does not overflow
+   * the stack. Any other operator between two calls ends the run, so a chain of thousands that
+   * alternates {@code flatMap} with {@code map}, say, still can.
    *
    * <p>Closing it closes this stream and the sub-stream it is reading. A sub-stream it has not yet
    * pulled is left as it is, as {@link #concat(VStream)} leaves a stream it has not reached. So
@@ -2049,8 +2050,9 @@ public interface VStream<A> extends VStreamKind<A> {
 // =====================================================================
 
 /**
- * Stack-safe flatMap implementation. Maintains an inner stream reference and processes steps
- * iteratively within each pull.
+ * One {@code flatMap} call. It hands on each element's sub-stream in front of the rest of itself. A
+ * call on another call's stream is read as one stage with it, by {@link FlatMapChain}, and closed
+ * in a loop, so a chain of calls does not nest.
  *
  * <p>A sub-stream is handed on unreached, so a stop before its first pull leaves it as it is,
  * unless the stream owns its sub-streams, as {@code VStreamPar.parEvalFlatMap} does, whose batch
@@ -2058,7 +2060,7 @@ public interface VStream<A> extends VStreamKind<A> {
  */
 final class FlatMapStream<A, B> extends SteppedStream.Derived<A, B> {
 
-  private final Function<? super A, ? extends VStream<B>> f;
+  final Function<? super A, ? extends VStream<B>> f;
   private final boolean ownsSubStreams;
 
   FlatMapStream(
@@ -2073,8 +2075,32 @@ final class FlatMapStream<A, B> extends SteppedStream.Derived<A, B> {
     return new FlatMapStream<>(tail, f, ownsSubStreams);
   }
 
+  /**
+   * The call this one is read as one stage with, or null. One that owns its sub-streams is not, on
+   * either side, since a function given to {@code flatMap} never hands over ownership.
+   */
+  @Nullable FlatMapStream<?, A> joined() {
+    return !ownsSubStreams
+            && upstream instanceof FlatMapStream<?, A> before
+            && !before.ownsSubStreams
+        ? before
+        : null;
+  }
+
+  @Override
+  public VTask<Unit> close() {
+    VStream<?> source = upstream;
+    while (source instanceof FlatMapStream<?, ?> call) {
+      source = call.upstream;
+    }
+    return source.close();
+  }
+
   @Override
   Step<B> step() throws Throwable {
+    if (joined() != null) {
+      return FlatMapChain.firstStep(this);
+    }
     return switch (Executing.pulled(upstream)) {
       case Step.Emit<A> e -> {
         VStream<B> inner =
