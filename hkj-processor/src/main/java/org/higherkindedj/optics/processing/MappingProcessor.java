@@ -81,6 +81,7 @@ import org.higherkindedj.optics.processing.SpecNesting.PairSites;
 import org.higherkindedj.optics.processing.SpecNesting.PrismResolution;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.InterfaceMembers;
 import org.higherkindedj.optics.processing.internal.NamingConvention;
 import org.higherkindedj.optics.processing.internal.Reachability;
@@ -5333,12 +5334,13 @@ public class MappingProcessor extends AbstractProcessor {
   /**
    * Whether a spec whose pair names none of its type parameters declares an abstract leaf, whose
    * prism its Impl takes from the caller. Only a generic spec's Impl can, so its parameters are
-   * there for that.
+   * there for that. A mix-in javac hides may declare such a leaf, so a spec extending one counts.
    */
   private static boolean genericForItsLeaves(
       ProcessingEnvironment env, TypeElement spec, TypeMirror domain, TypeMirror wire) {
     return unnamedParameters(spec, domain, wire).size() == spec.getTypeParameters().size()
-        && !leafGroups(env, spec).isEmpty();
+        && (!leafGroups(env, spec).isEmpty()
+            || HiddenTypes.hidesMethods(env.getTypeUtils(), spec.asType()));
   }
 
   /**
@@ -8930,12 +8932,18 @@ public class MappingProcessor extends AbstractProcessor {
       TypeMirror domainType,
       TypeMirror wireType) {
     if (candidate.spec().getTypeParameters().isEmpty()) {
-      return types.isSameType(candidate.domain(), domainType)
-          && types.isSameType(candidate.wire(), wireType);
+      return samePair(types, candidate, domainType, wireType);
     }
     return threadedBindings(types, user, candidate, domainType, wireType)
         .filter(bindings -> outOfBounds(types, candidate, bindings).isEmpty())
         .isPresent();
+  }
+
+  /** Whether a spec's declared pair is exactly a use site's, as one naming no variable must be. */
+  private static boolean samePair(
+      Types types, RegisteredSpec candidate, TypeMirror domainType, TypeMirror wireType) {
+    return types.isSameType(candidate.domain(), domainType)
+        && types.isSameType(candidate.wire(), wireType);
   }
 
   /**
@@ -8978,7 +8986,8 @@ public class MappingProcessor extends AbstractProcessor {
    * A generic spec whose pair has a use site's shape, and the type parameters its pair never names,
    * which nothing can bind. This compilation's is refused where it is declared ({@link
    * #checkParametersNamed}), unless {@code forItsLeaves}, where only a caller can use it ({@link
-   * #genericForItsLeaves}); a dependency's may be from a processor that did not ask.
+   * #genericForItsLeaves}), or refused first for a type javac hides, which leaves the parameter
+   * unsaid there; a dependency's may be from a processor that did not ask.
    */
   private record Unbindable(
       RegisteredSpec candidate, List<TypeParameterElement> parameters, boolean forItsLeaves) {
@@ -9020,8 +9029,8 @@ public class MappingProcessor extends AbstractProcessor {
   /**
    * The generic specs whose pair has a use site's shape, with one of {@code wireTypes}, but never
    * names one of their parameters, for a site no registered spec serves. Those with a {@link
-   * Unbindable#remedy} come first, wherever they are declared: each one's own refusal asks for the
-   * same change, and a second spec beside it would then clash with it.
+   * Unbindable#remedy} come first, wherever they are declared: this compilation asks for that
+   * change in any case, and a second spec beside it would then clash with it.
    */
   private static List<Unbindable> unbindable(
       ProcessingEnvironment env,
@@ -9050,8 +9059,10 @@ public class MappingProcessor extends AbstractProcessor {
    * What nothing binds of a spec whose pair has a use site's shape, or empty where its pair names
    * every parameter, or where the site leaves one it names unbound, as {@link #unify} does one
    * named only in an inner class's enclosing type, or where the spec's bounds refuse the site: it
-   * would serve neither with the unnamed parameters gone. A bound that names one of those is read
-   * by its erasure, since removing the parameter rewrites its arguments.
+   * would serve neither with the unnamed parameters gone. A pair that names no parameter is matched
+   * as the concrete spec it is without them, and by name too, as javac may call a type it hides the
+   * same as any other. A bound that names an unnamed one is read by its erasure, since removing the
+   * parameter rewrites its arguments.
    */
   private static Optional<Unbindable> unbound(
       ProcessingEnvironment env,
@@ -9062,8 +9073,17 @@ public class MappingProcessor extends AbstractProcessor {
     Types types = env.getTypeUtils();
     List<TypeParameterElement> unnamed =
         unnamedParameters(candidate.spec(), candidate.domain(), candidate.wire());
-    return unifiedBindings(types, user, candidate, domainType, wireType)
-        .filter(bindings -> !unnamed.isEmpty())
+    if (unnamed.isEmpty()) {
+      return Optional.empty();
+    }
+    Optional<Map<Element, TypeMirror>> matched =
+        unnamed.size() < candidate.spec().getTypeParameters().size()
+            ? unifiedBindings(types, user, candidate, domainType, wireType)
+            : Optional.of(Map.<Element, TypeMirror>of())
+                .filter(none -> samePair(types, candidate, domainType, wireType))
+                .filter(none -> sameName(candidate.domain(), domainType))
+                .filter(none -> sameName(candidate.wire(), wireType));
+    return matched
         .filter(
             bindings ->
                 bindings.size() + unnamed.size() == candidate.spec().getTypeParameters().size())
@@ -14201,11 +14221,11 @@ public class MappingProcessor extends AbstractProcessor {
    * Names a spec that maps the pair but does not serve the site, and what it lacks; {@code purpose}
    * is what the site would have used it for. A generic spec maps it where it {@link #covers} it, as
    * it would have been matched had it served. Before it comes a spec that would serve once a type
-   * parameter its pair never names is removed ({@link #mendable}), as in sealed dispatch. Where no
-   * spec maps the pair, it names instead another whose author can remove one, a generic spec whose
-   * bounds refuse the pair ({@link #outOfBoundsHint}), or else one that no removal mends ({@link
-   * #unbindable}). Empty when there is none. Shared with a merge's fills, whose spec is the merge
-   * interface.
+   * parameter its pair never names is removed ({@link #mendable}), as in sealed dispatch, unless
+   * the one that maps it is refused in this compilation or has two halves. Where no spec maps the
+   * pair, it names instead another whose author can remove one, a generic spec whose bounds refuse
+   * the pair ({@link #outOfBoundsHint}), or else one that no removal mends ({@link #unbindable}).
+   * Empty when there is none. Shared with a merge's fills, whose spec is the merge interface.
    */
   static String unusableSpecHint(
       ProcessingEnvironment env,
@@ -14273,7 +14293,11 @@ public class MappingProcessor extends AbstractProcessor {
             .findFirst());
   }
 
-  /** Reports that {@code spec} is not generated for want of {@code refused}, where there is one. */
+  /**
+   * Reports that {@code spec} is not generated for want of {@code refused}, where there is one.
+   * Sealed dispatch, which matches by name, may reach one whose pair also leaves a type parameter
+   * unnamed: its own error does not say so, and correcting that alone would not make it serve.
+   */
   private static boolean reportedRefused(
       ProcessingEnvironment env,
       Element at,
@@ -14281,18 +14305,38 @@ public class MappingProcessor extends AbstractProcessor {
       TypeElement spec,
       Optional<RegisteredSpec> refused) {
     refused.ifPresent(
-        through ->
-            Diagnostics.error(
-                env.getMessager(),
-                at,
-                tag,
-                "the Impl of '"
-                    + spec.getQualifiedName()
-                    + "' cannot be generated in this compilation.",
-                "It nests through '"
-                    + through.spec().getQualifiedName()
-                    + "', which is refused in this compilation.",
-                "Correct what the error on that spec says, and this Impl is generated too."));
+        through -> {
+          List<TypeParameterElement> unnamed =
+              unnamedParameters(through.spec(), through.domain(), through.wire());
+          String correct = "Correct what the error on that spec says";
+          Diagnostics.error(
+              env.getMessager(),
+              at,
+              tag,
+              "the Impl of '"
+                  + spec.getQualifiedName()
+                  + "' cannot be generated in this compilation.",
+              "It nests through '"
+                  + through.spec().getQualifiedName()
+                  + "', which is refused in this compilation"
+                  + (unnamed.isEmpty()
+                      ? "."
+                      : ", and nothing in that spec's pair binds its type parameter"
+                          + (unnamed.size() == 1 ? " " : "s ")
+                          + quotedNames(unnamed)
+                          + "."),
+              unnamed.isEmpty()
+                  ? correct + ", and this Impl is generated too."
+                  : genericForItsLeaves(env, through.spec(), through.domain(), through.wire())
+                      ? correct
+                          + ", and declare another @GenerateMapping spec for its pair,"
+                          + declarationSites(env, spec)
+                          + "."
+                      : correct
+                          + ", remove "
+                          + quotedNames(unnamed)
+                          + " from it, and this Impl is generated too.");
+        });
     return refused.isPresent();
   }
 

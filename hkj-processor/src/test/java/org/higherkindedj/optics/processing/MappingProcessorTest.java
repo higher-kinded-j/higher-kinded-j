@@ -9333,6 +9333,18 @@ class MappingProcessorTest {
       assertThat(spare)
           .hadErrorContaining("results()' to the spec, or declare a @GenerateMapping spec");
 
+      // Nor to remove one from a spec over another argument of the enclosing type.
+      Compilation other =
+          compileWith(
+              report("", "", "Page<Outer<Integer>.In>", "PageDto<Outer<Integer>.In>"),
+              PAGE,
+              PAGE_DTO,
+              outer,
+              spec("InPageMapping", "<U>", "Page<Outer<String>.In>, PageDto<Outer<String>.In>"));
+      assertThat(other).hadErrorCount(2);
+      assertThat(other)
+          .hadErrorContaining("results()' to the spec, or declare a @GenerateMapping spec");
+
       // A leaf over such a pair is as abstract as one over the variable itself.
       assertThat(compileWith(report("<X>", "<X>", "Outer<X>.In", "Outer<X>.InDto"), outer))
           .hadErrorContaining(
