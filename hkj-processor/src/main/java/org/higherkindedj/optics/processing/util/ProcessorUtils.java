@@ -67,6 +67,7 @@ import javax.lang.model.util.SimpleAnnotationValueVisitor14;
 import javax.lang.model.util.Types;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
+import org.higherkindedj.optics.processing.internal.CopiedAnnotation;
 import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.WrittenType;
 
@@ -2533,7 +2534,7 @@ public final class ProcessorUtils {
                         annotation.getAnnotationType().asElement(), annotation));
       }
       List<AnnotationSpec> specs =
-          annotations.values().stream().filter(writable).map(AnnotationSpec::get).toList();
+          annotations.values().stream().filter(writable).map(CopiedAnnotation::specOf).toList();
       // Dispatch on the kind, as javapoet's own visitor does, rather than on the interface: javac's
       // intersection implements DeclaredType, so a pattern switch would send one down the declared
       // arm and ask it for a class element it does not have. Everything this does not rebuild -

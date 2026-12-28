@@ -542,6 +542,65 @@ class HkjHttpClientProcessorTest {
     }
 
     @Test
+    @DisplayName("a float or double with no literal is copied as the constant that holds it")
+    void notFiniteNumber() {
+      // NaN and Infinity are names in Java source, not literals, so a copy that wrote them as
+      // javapoet does would not compile. One sits in an array, and one in a nested annotation.
+      Compilation compilation =
+          compile(
+              JavaFileObjects.forSourceLines(
+                  "com.example.Range",
+                  "package com.example;",
+                  "import java.lang.annotation.ElementType;",
+                  "import java.lang.annotation.Target;",
+                  "@Target({ElementType.METHOD, ElementType.PARAMETER})",
+                  "public @interface Range { double min(); double max(); float[] steps(); }"),
+              JavaFileObjects.forSourceLines(
+                  "com.example.Ranged",
+                  "package com.example;",
+                  "import java.lang.annotation.ElementType;",
+                  "import java.lang.annotation.Target;",
+                  "@Target(ElementType.METHOD)",
+                  "public @interface Ranged { Range value(); }"),
+              JavaFileObjects.forSourceLines(
+                  "com.example.UserApi",
+                  "package com.example;",
+                  "import org.higherkindedj.hkt.effect.EitherPath;",
+                  "import org.higherkindedj.spring.client.HkjHttpClient;",
+                  "import org.springframework.web.bind.annotation.PathVariable;",
+                  "import org.springframework.web.service.annotation.GetExchange;",
+                  "import org.springframework.web.service.annotation.HttpExchange;",
+                  "@HttpExchange(\"/users\")",
+                  "@HkjHttpClient",
+                  "public interface UserApi {",
+                  "  @GetExchange(\"/{id}\")",
+                  "  @Ranged(@Range(min = Double.NaN, max = 1.5, steps = {}))",
+                  "  EitherPath<UserError, UserDto> getUser(",
+                  "      @PathVariable",
+                  "      @Range(",
+                  "          min = Double.NEGATIVE_INFINITY,",
+                  "          max = Double.POSITIVE_INFINITY,",
+                  "          steps = {0.5f, Float.NaN, Float.POSITIVE_INFINITY})",
+                  "      String id);",
+                  "}"),
+              USER_DTO,
+              USER_ERROR);
+
+      // Each generated file is compiled here too, so a name javac cannot resolve fails the build.
+      assertThat(compilation).succeeded();
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiHttpExchange")
+          .contentsAsUtf8String()
+          .contains("@Ranged(@Range(min = Double.NaN, max = 1.5, steps = {}))");
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiHttpExchange")
+          .contentsAsUtf8String()
+          .containsMatch(
+              "@Range\\(\\s*min = Double\\.NEGATIVE_INFINITY,\\s*max = Double\\.POSITIVE_INFINITY,"
+                  + "\\s*steps = \\{\\s*0\\.5f,\\s*Float\\.NaN,\\s*Float\\.POSITIVE_INFINITY\\s*}\\s*\\)");
+    }
+
+    @Test
     @DisplayName("a binding named empty is given the parameter's name, as an unnamed one is")
     void emptyBindingName() {
       // Spring reads an empty name as none and binds by the parameter's, which a build without
