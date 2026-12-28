@@ -112,7 +112,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **A `par` step later in a `VTaskPath` comprehension runs its paths at once** ([#1936](https://github.com/higher-kinded-j/higher-kinded-j/pull/1936)), as `ForPath.par` at the start of one does. See [What a running program can notice](#runtime-changes).
 - **`Par.map4` runs four tasks at once** ([#1936](https://github.com/higher-kinded-j/higher-kinded-j/pull/1936)), as `map2` and `map3` do, and the first failure cancels the other three.
 - **`IOPath`'s parallel operators run each path on a virtual thread, and cancel the paths they no longer need** ([#1940](https://github.com/higher-kinded-j/higher-kinded-j/pull/1940)). `parZipWith`, `race`, `PathOps.parSequenceIO`, `parZip3`, `parZip4` and `raceIO` ran on the JVM's common pool, so blocking work queued behind its few threads, and a path saw no request context. See [What a running program can notice](#runtime-changes).
-
+- **`StreamPath` gains `zipWith3`, and its `zipWith` pairs elements by position** ([#1306](https://github.com/higher-kinded-j/higher-kinded-j/issues/1306)), as `ListPath` and `VStreamPath` do. Both read their paths one element at a time and stop at the end of the shorter, so one path can be infinite. See [What a running program can notice](#runtime-effect-paths).
 ---
 
 ## Spring {#spring}
@@ -228,6 +228,10 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **These operators wait for the paths they cancel to stop** ([#1940](https://github.com/higher-kinded-j/higher-kinded-j/pull/1940)). A path that ignores interrupts now holds the result back, even under `withTimeout`, which returned at once and left it running. An interrupt during this wait stays set, and the result stands. `detachOnCancel()` lets the caller go on, but the paths then see none of its [bindings](../monads/context_scoped.md#onto-a-thread-that-sees-none).
 - **`raceIO` throws the first failure when every path fails** ([#1940](https://github.com/higher-kinded-j/higher-kinded-j/pull/1940)), as `raceVTask` does. It threw the last.
 - **`IOPath`'s parallel operators throw an `Error` from a path as it is, and wrap a checked exception in `VTaskExecutionException`** ([#1940](https://github.com/higher-kinded-j/higher-kinded-j/pull/1940)). They wrapped both in a plain `RuntimeException`, so `runSafe()` caught the `Error`; now it lets it through, as it does for any other path.
+
+#### Effect Paths {#runtime-effect-paths}
+
+- **`StreamPath.zipWith` pairs elements by position** ([#1306](https://github.com/higher-kinded-j/higher-kinded-j/issues/1306)): it combined every element of one path with every element of the other, so two paths of three gave nine results. It now gives three, as `ListPath.zipWith` does. For every combination, write `a.via(x -> b.map(y -> f.apply(x, y)))`, or convert both with `toNonDetPath()`.
 
 ### What stops a build that compiled {#build-changes}
 
