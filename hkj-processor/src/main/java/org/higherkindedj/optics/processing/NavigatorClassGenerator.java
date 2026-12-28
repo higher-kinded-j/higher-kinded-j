@@ -23,6 +23,7 @@ import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
@@ -1395,6 +1396,8 @@ public class NavigatorClassGenerator {
       switch (fieldShape(targetRecord, targetFocusClass, component)) {
         case FieldShape.Unresolvable unresolvable ->
             reportUnresolvableField(owner, targetFocusClass, fieldName, unresolvable.type());
+        case FieldShape.BoundedTighter tighter ->
+            reportTighterField(owner, targetRecord, targetFocusClass, fieldName, tighter);
         case FieldShape.Unrecognised _ ->
             reportUnrecognisedField(owner, targetRecord, targetFocusClass, fieldName);
         case FieldShape.Composable composable -> fields.add(new TargetField(component, composable));
@@ -1594,25 +1597,18 @@ public class NavigatorClassGenerator {
    */
   private void reportUnresolvableField(
       RecordComponentElement owner, ClassName targetFocusClass, String fieldName, TypeMirror type) {
-    processingEnv
-        .getMessager()
-        .printMessage(
-            Diagnostic.Kind.NOTE,
-            "Navigator for field '"
-                + owner.getSimpleName()
-                + "' has no '"
-                + fieldName
-                + "' method: "
-                + targetFocusClass.canonicalName()
-                + "."
-                + fieldName
-                + "() names "
-                + ProcessorUtils.qualifiedTypeName(type)
-                + ", which is not on this module's compile classpath. Put the module declaring it on"
-                + " this module's compile classpath to navigate through '"
-                + fieldName
-                + "'.",
-            owner);
+    noteNoMethod(
+        owner,
+        fieldName,
+        targetFocusClass.canonicalName()
+            + "."
+            + fieldName
+            + "() names "
+            + ProcessorUtils.qualifiedTypeName(type)
+            + ", which is not on this module's compile classpath. Put the module declaring it on"
+            + " this module's compile classpath to navigate through '"
+            + fieldName
+            + "'.");
   }
 
   /**
@@ -1625,6 +1621,54 @@ public class NavigatorClassGenerator {
       TypeElement targetRecord,
       ClassName targetFocusClass,
       String fieldName) {
+    noteNoMethod(
+        owner,
+        fieldName,
+        targetFocusClass.canonicalName()
+            + " has no public static "
+            + fieldName
+            + "() returning a path or navigator over "
+            + targetRecord.getSimpleName()
+            + notGeneratedFrom(targetRecord, targetFocusClass)
+            + "rename it or redirect the generated one with targetPackage.");
+  }
+
+  /**
+   * Says why a navigator has no method for one of its target's fields: the method the target's
+   * companion published bounds a type parameter more tightly than the target does, so the
+   * navigator's own, bounded as the target's, cannot be passed to it.
+   */
+  private void reportTighterField(
+      RecordComponentElement owner,
+      TypeElement targetRecord,
+      ClassName targetFocusClass,
+      String fieldName,
+      FieldShape.BoundedTighter tighter) {
+    noteNoMethod(
+        owner,
+        fieldName,
+        targetFocusClass.canonicalName()
+            + "."
+            + fieldName
+            + "() bounds "
+            + tighter.parameter().getSimpleName()
+            + " by "
+            + tighter.refusing().stream()
+                .map(ProcessorUtils::simpleTypeName)
+                .collect(Collectors.joining(" & "))
+            + ", more tightly than "
+            + targetRecord.getSimpleName()
+            + " does"
+            + notGeneratedFrom(targetRecord, targetFocusClass)
+            + "declare the type parameters of "
+            + fieldName
+            + "() as "
+            + targetRecord.getSimpleName()
+            + " declares its own.");
+  }
+
+  /** Notes, on the component a navigator belongs to, the target field it has no method for. */
+  private void noteNoMethod(RecordComponentElement owner, String fieldName, String reason) {
     processingEnv
         .getMessager()
         .printMessage(
@@ -1634,20 +1678,22 @@ public class NavigatorClassGenerator {
                 + "' has no '"
                 + fieldName
                 + "' method: "
-                + targetFocusClass.canonicalName()
-                + " has no public static "
-                + fieldName
-                + "() returning a path or navigator over "
-                + targetRecord.getSimpleName()
-                + ", so hkj-processor did not generate it from "
-                + targetRecord.getSimpleName()
-                + " as it now is. Rebuild the module declaring "
-                + targetRecord.getSimpleName()
-                + " with hkj-processor; if "
-                + targetFocusClass.simpleName()
-                + " is a class of your own, rename it or redirect the generated one with"
-                + " targetPackage.",
+                + reason,
             owner);
+  }
+
+  /**
+   * What follows from a companion publishing something other than hkj-processor would generate from
+   * the target, up to what to do where the companion is the reader's own.
+   */
+  private static String notGeneratedFrom(TypeElement targetRecord, ClassName targetFocusClass) {
+    return ", so hkj-processor did not generate it from "
+        + targetRecord.getSimpleName()
+        + " as it now is. Rebuild the module declaring "
+        + targetRecord.getSimpleName()
+        + " with hkj-processor; if "
+        + targetFocusClass.simpleName()
+        + " is a class of your own, ";
   }
 
   /**
@@ -1733,6 +1779,21 @@ public class NavigatorClassGenerator {
     /** A published method naming a type this compilation cannot resolve. */
     record Unresolvable(TypeMirror type) implements FieldShape {}
 
+    /**
+     * A published method that bounds one of the target's type parameters more tightly than the
+     * target does.
+     *
+     * @param parameter the method's type parameter
+     * @param refusing its bounds that the target's own type parameter does not meet
+     */
+    record BoundedTighter(TypeParameterElement parameter, List<TypeMirror> refusing)
+        implements FieldShape {
+
+      public BoundedTighter {
+        refusing = List.copyOf(refusing);
+      }
+    }
+
     /** A companion with no method for the field that a navigator can compose. */
     record Unrecognised() implements FieldShape {}
   }
@@ -1791,42 +1852,68 @@ public class NavigatorClassGenerator {
                 method.getSimpleName().contentEquals(fieldName)
                     && publicStatic(method)
                     && method.getParameters().isEmpty()
-                    && declaresTargetParameters(method, targetRecord))
+                    && namesOf(method.getTypeParameters())
+                        .equals(namesOf(targetRecord.getTypeParameters())))
         .findFirst()
-        .map(method -> shapeOf(focus, sourceOf(targetRecord, method), method.getReturnType()))
+        .map(method -> shapeOf(focus, targetRecord, method))
         .orElseGet(FieldShape.Unrecognised::new);
   }
 
   /**
-   * Whether a published method declares the target's type parameters: the same names in the same
-   * order, each bounded no more tightly than the target's own, so that the navigator's variables,
-   * which carry the target's names and bounds, can be passed as its type arguments.
+   * The shape of a published method whose type parameters carry the target's names: what it
+   * returns, where the navigator's variables, bounded as the target's, can be passed as its type
+   * arguments.
    */
-  private boolean declaresTargetParameters(ExecutableElement method, TypeElement targetRecord) {
-    List<? extends TypeParameterElement> declared = method.getTypeParameters();
-    List<? extends TypeParameterElement> own = targetRecord.getTypeParameters();
-    return namesOf(declared).equals(namesOf(own)) && boundedNoTighter(declared, own);
+  private FieldShape shapeOf(
+      TypeElement focus, TypeElement targetRecord, ExecutableElement method) {
+    List<? extends TypeParameterElement> parameters = method.getTypeParameters();
+    Optional<TypeMirror> unresolved = unresolvedBound(parameters);
+    if (unresolved.isPresent()) {
+      return new FieldShape.Unresolvable(unresolved.orElseThrow());
+    }
+    return boundedTighter(parameters, targetRecord.getTypeParameters())
+        .<FieldShape>map(tighter -> tighter)
+        .orElseGet(() -> shapeOf(focus, sourceOf(targetRecord, method), method.getReturnType()));
+  }
+
+  /** The first type a bound of these type parameters names that javac could not resolve, if any. */
+  private static Optional<TypeMirror> unresolvedBound(
+      List<? extends TypeParameterElement> parameters) {
+    return parameters.stream()
+        .flatMap(parameter -> parameter.getBounds().stream())
+        .flatMap(bound -> unresolvedPart(bound).stream())
+        .findFirst();
   }
 
   /**
-   * Whether there are as many type parameters as among {@code own}, each bounded no more tightly
-   * than the one in the same place, so that what {@code own} accepts they accept too.
+   * The first type parameter a companion published that is bounded more tightly than the one of
+   * {@code own} in its place, or empty where each accepts what that one does.
+   *
+   * <p>Each bound is read as javac reads a call's type arguments, with the variables of {@code own}
+   * in place of the published ones ({@link ProcessorUtils#boundsRefusing}). A {@code T extends
+   * Comparable<? super T>} is not a {@code Comparable<T>}, though the two bounds erase alike, and
+   * an unbounded {@code U} is not a {@code U extends T}. The published bounds must name no type
+   * javac could not resolve ({@link #unresolvedBound}), since comparing one can stop the
+   * compilation.
+   *
+   * @param published the type parameters a companion published
+   * @param own the type parameters whose variables are passed for them, as many
    */
-  private boolean boundedNoTighter(
-      List<? extends TypeParameterElement> declared, List<? extends TypeParameterElement> own) {
-    Types types = processingEnv.getTypeUtils();
-    return declared.size() == own.size()
-        && IntStream.range(0, own.size())
-            .allMatch(
-                i ->
-                    declared.get(i).getBounds().stream()
-                        .allMatch(
-                            bound ->
-                                own.get(i).getBounds().stream()
-                                    .anyMatch(
-                                        ownBound ->
-                                            types.isSubtype(
-                                                types.erasure(ownBound), types.erasure(bound)))));
+  private Optional<FieldShape.BoundedTighter> boundedTighter(
+      List<? extends TypeParameterElement> published, List<? extends TypeParameterElement> own) {
+    Map<TypeParameterElement, TypeMirror> bindings =
+        IntStream.range(0, published.size())
+            .boxed()
+            .collect(Collectors.toUnmodifiableMap(published::get, i -> own.get(i).asType()));
+    return published.stream()
+        .map(
+            parameter ->
+                new FieldShape.BoundedTighter(
+                    parameter,
+                    ProcessorUtils.boundsRefusing(
+                        processingEnv.getTypeUtils(), (TypeVariable) parameter.asType(), bindings)))
+        .filter(tighter -> !tighter.refusing().isEmpty())
+        .findFirst();
   }
 
   /** The simple names of a list of type parameters, in order. */
@@ -1914,7 +2001,7 @@ public class NavigatorClassGenerator {
       DeclaredType source,
       FieldShape.Navigator own) {
     if (!publicStatic(form)
-        || !boundedNoTighter(form.getTypeParameters(), navigator.getTypeParameters())) {
+        || !acceptsAsMuch(form.getTypeParameters(), navigator.getTypeParameters())) {
       return false;
     }
     DeclaredType instantiated =
@@ -1924,6 +2011,28 @@ public class NavigatorClassGenerator {
     return navigatorShape(form, instantiated, source) instanceof FieldShape.Navigator shape
         && shape.tier() == tier
         && shape.focusType().equals(own.focusType());
+  }
+
+  /**
+   * Whether a form declares as many type parameters as its navigator, none bounded more tightly.
+   *
+   * <p>They are compared with the navigator's own parameters, not with the type arguments a method
+   * gives it: the companion's module checked those against the navigator's bounds, and this one may
+   * not see every supertype they have. A form that declares them as its navigator does, as every
+   * one hkj-processor generates, needs no comparison, so its bounds may name a type this
+   * compilation cannot resolve: a hop never writes them. Any other form naming one is not taken to
+   * accept as much.
+   */
+  private boolean acceptsAsMuch(
+      List<? extends TypeParameterElement> form, List<? extends TypeParameterElement> navigator) {
+    return form.size() == navigator.size()
+        && (declarationsOf(form).equals(declarationsOf(navigator))
+            || (unresolvedBound(form).isEmpty() && boundedTighter(form, navigator).isEmpty()));
+  }
+
+  /** A list of type parameters as they are declared, each by its name and its bounds, in order. */
+  private static List<String> declarationsOf(List<? extends TypeParameterElement> parameters) {
+    return parameters.stream().map(parameter -> parameter + " " + parameter.getBounds()).toList();
   }
 
   /**
@@ -2008,14 +2117,31 @@ public class NavigatorClassGenerator {
 
   /**
    * Whether a navigator class nested in a companion can be named as {@code Navigator<S, ...>} from
-   * generated code in another package, and was published over the target.
+   * generated code in another package, whatever {@code S} is, and was published over the target.
    */
   private boolean nameableNavigator(
       TypeElement navigator, DeclaredType returned, DeclaredType source) {
     return navigator.getKind() == ElementKind.CLASS
         && publicStatic(navigator)
         && !returned.getTypeArguments().isEmpty()
-        && processingEnv.getTypeUtils().isSameType(returned.getTypeArguments().getFirst(), source);
+        && processingEnv.getTypeUtils().isSameType(returned.getTypeArguments().getFirst(), source)
+        && acceptsAnySource(navigator);
+  }
+
+  /**
+   * Whether a navigator class leaves its source, its first type parameter, unbounded, and bounds no
+   * other parameter by it. A hop instantiates the navigator over its own source, a type variable
+   * with no bound, which would not meet such a bound where the companion's target does.
+   */
+  private boolean acceptsAnySource(TypeElement navigator) {
+    List<? extends TypeParameterElement> parameters = navigator.getTypeParameters();
+    TypeParameterElement source = parameters.getFirst();
+    TypeMirror object = processingEnv.getElementUtils().getTypeElement("java.lang.Object").asType();
+    return source.getBounds().stream()
+            .allMatch(bound -> processingEnv.getTypeUtils().isSameType(bound, object))
+        && parameters.stream()
+            .flatMap(parameter -> parameter.getBounds().stream())
+            .noneMatch(bound -> ProcessorUtils.mentions(bound, source));
   }
 
   /**
