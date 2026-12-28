@@ -8,13 +8,20 @@
 // NOTE: the imports below look unused *here*. They are for the snippet this file is spliced into.
 // That is why spotless excludes src/test/resources/fixtures (see build.gradle.kts).
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
+import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
+
 import java.io.IOException;
+import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import javax.sql.DataSource;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.IOPath;
 import org.higherkindedj.hkt.effect.MaybePath;
@@ -23,12 +30,17 @@ import org.higherkindedj.hkt.effect.TryPath;
 import org.higherkindedj.hkt.effect.ValidationPath;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.expression.ForPath;
-import org.higherkindedj.hkt.maybe.Maybe;
+import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
-import org.higherkindedj.hkt.trymonad.Try;
+import org.higherkindedj.hkt.validated.FieldError;
+import org.junit.jupiter.api.Test;
 
 /** The reader's own domain. */
 record User(String name, String email, int age) {}
+
+/** The form the validation examples check. */
+record UserInput(String name, String email, int age) {}
 
 record Item(String sku) {}
 
@@ -60,6 +72,9 @@ record Config(int port) {
   }
 }
 
+/** What the caller's work on a connection gives. */
+record Result(int rows) {}
+
 record Data(List<String> rows) {
   static Data empty() {
     return new Data(List.of());
@@ -83,6 +98,16 @@ sealed interface UserError {
     public String message() {
       return "no user " + id;
     }
+  }
+}
+
+/** What a caller that expects an exception is given. */
+final class UserRefused extends RuntimeException {
+  final UserError error;
+
+  UserRefused(UserError error) {
+    super(error.message());
+    this.error = error;
   }
 }
 
@@ -114,18 +139,9 @@ final class Log {
   void warn(String message, Object... args) {}
 }
 
-/** The repository the service converts at its boundary: absence is normal, so it returns `Maybe`. */
-final class UserRepository {
-  Maybe<User> findById(String id) {
-    return Maybe.just(new User("Ada", "ada@example.com", 36));
-  }
-}
-
-/** Stands in for Spring's JdbcTemplate: generic in the row type, as the real one is. */
-final class JdbcTemplate {
-  <T> Optional<T> queryForOptional(String sql, Object... args) {
-    return Optional.empty();
-  }
+/** The one lookup the service needs, with the shape of Spring Data's {@code findById}. */
+interface UserRepository {
+  Optional<User> findById(String id);
 }
 
 final class UserService {
@@ -177,8 +193,14 @@ class Fixture {
 
   static final Log log = new Log();
 
-  static final UserRepository repository = new UserRepository();
-  static final JdbcTemplate jdbcTemplate = new JdbcTemplate();
+  static final User ada = new User("Ada", "ada@example.com", 36);
+  static final UserRepository repository = _ -> Optional.of(ada);
+  static final UserService service = new UserService();
+  static final CircuitBreaker serviceBreaker = CircuitBreaker.withDefaults();
+
+  /** Only the shape matters: no snippet opens a connection. */
+  static DataSource dataSource;
+
   static final UserService users = new UserService();
   static final InventoryService inventory = new InventoryService();
   static final PaymentService payments = new PaymentService();
@@ -194,6 +216,32 @@ class Fixture {
   static final EitherPath<AppError, String> path = Path.left(new AppError("boom"));
 
   static final String fallback = "fallback";
+
+  // ----- the validation examples -----
+
+  static EitherPath<String, String> checkName(String raw) {
+    return Path.right(raw);
+  }
+
+  static EitherPath<String, String> checkEmail(String raw) {
+    return Path.right(raw);
+  }
+
+  static EitherPath<String, Integer> checkAge(int raw) {
+    return Path.right(raw);
+  }
+
+  static ValidationPath<NonEmptyList<FieldError>, String> nameField(String raw) {
+    return Path.validNel(raw);
+  }
+
+  static ValidationPath<NonEmptyList<FieldError>, String> emailField(String raw) {
+    return Path.validNel(raw);
+  }
+
+  static ValidationPath<NonEmptyList<FieldError>, Integer> ageField(int raw) {
+    return Path.validNel(raw);
+  }
 
   // ----- the service-layer examples -----
 
