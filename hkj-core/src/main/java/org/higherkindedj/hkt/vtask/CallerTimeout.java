@@ -232,10 +232,19 @@ final class CallerTimeout {
       return deadline;
     }
 
-    /** The timer fires: another thread sends the interrupt, so a slow one holds up no other. */
+    /**
+     * The timer fires: another thread sends the interrupt, so a slow one holds up no other. Where
+     * no platform thread can be had, as when the process is at its limit of them, a virtual thread
+     * sends it, late if the carriers are busy and never lost.
+     */
     @Override
     public void run() {
-      EXPIRY.execute(this::expire);
+      try {
+        EXPIRY.execute(this::expire);
+      } catch (Throwable noThread) {
+        // An Error too: the failure to start a native thread is an OutOfMemoryError
+        Thread.ofVirtual().name("hkj-vtask-timeout-expiry").start(this::expire);
+      }
     }
 
     /** The time has run out: interrupts the task, unless it has ended. */

@@ -5,6 +5,7 @@ package org.higherkindedj.hkt.vtask;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.awaitility.Awaitility.await;
 
 import java.io.IOException;
 import java.nio.channels.spi.AbstractInterruptibleChannel;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -523,6 +525,31 @@ class CallerTimeoutTest {
     assertThat(CallerTimeout.EXPIRY.getPoolSize())
         .as("threads kept for the next expiry")
         .isPositive();
+  }
+
+  @Test
+  @DisplayName("still runs out when no platform thread can be started for its interrupt")
+  void runsOutWhenNoPlatformThreadCanBeStarted() throws Exception {
+    ThreadFactory working = CallerTimeout.EXPIRY.getThreadFactory();
+    // A parked thread would take the expiry, so the pool must have none to offer
+    CallerTimeout.EXPIRY.setKeepAliveTime(1, TimeUnit.MILLISECONDS);
+    try {
+      await().atMost(Duration.ofSeconds(5)).until(() -> CallerTimeout.EXPIRY.getPoolSize() == 0);
+      // As the pool finds it when the process is at its limit of native threads
+      CallerTimeout.EXPIRY.setThreadFactory(
+          runnable -> {
+            throw new OutOfMemoryError("unable to create native thread");
+          });
+
+      long start = System.nanoTime();
+      assertThatThrownBy(
+              VTask.of(CallerTimeoutTest::ignoreBlocked).timeout(Duration.ofMillis(10))::execute)
+          .isInstanceOf(TimeoutException.class);
+      assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+    } finally {
+      CallerTimeout.EXPIRY.setThreadFactory(working);
+      CallerTimeout.EXPIRY.setKeepAliveTime(30, TimeUnit.SECONDS);
+    }
   }
 
   @Test
