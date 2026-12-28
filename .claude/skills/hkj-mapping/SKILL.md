@@ -705,8 +705,10 @@ matter: it maps build-only whatever its width, derived fields included.
   names it, so a spec reading one, or a spec that is one, is refused there (`the Impl of '...'
   cannot be generated in this compilation`): build from clean, declare that type in source, or
   have its processor write it in a source set of its own, with `hkj-processor` there too where it
-  writes a spec. Where another processor writes every spec, in a later round than that type, the
-  spec waits for it instead, and its `Impl` goes missing unreported.
+  writes a spec. That includes a builder, superclass or interface of an unchanged wire bean, an
+  empty interface too. A spec nesting a refused one is refused too, naming it. Where another processor writes every spec, in a later round than that type, the
+  spec waits for it instead, and its `Impl` goes missing, unreported unless a class file names that
+  type (`generated nothing for '...'`).
 - **No component ceiling** on `parse`, the validated `patch`, or `@GenerateMerge`'s fallible
   merge: each is assembled via `Validated.fields()` ladders, chunked and combined applicatively
   past 16 legs, so a flat 20-30 field DTO maps without nesting. Error semantics are identical to

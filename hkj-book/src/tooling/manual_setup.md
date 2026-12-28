@@ -246,7 +246,7 @@ dependencies {
 
 A mapping may name a type another annotation processor writes in the same compilation: a wire class generated from a schema, say. Such a type exists only from the round after the one that writes it, so the mapping processors wait. A `@GenerateMapping` or `@GenerateMerge` spec whose domain or wire type, or anything read from them (a record component, a bean property, a builder), or a mix-in method it inherits, names a type not written yet is generated once that type exists, and so is any spec that nests it. So is a mapping spec setting `@MapField` or `@MapKey` to such a type's constant. It maps as it would were the type written by hand, with nothing to configure in a clean build; this section ends with what an [incremental build](#incremental-compilation) needs.
 
-If the type never appears, as when its processor is missing from the processor path, the spec generates nothing, nor does a spec nesting it. javac names what is missing, and code that uses the spec's `Impl` reports that `Impl` missing too; supply the type and both errors go.
+If the type never appears, as when its processor is missing from the processor path, the spec generates nothing, nor does a spec nesting it. javac names what is missing, and code that uses the spec's `Impl` reports that `Impl` missing too; supply the type and both errors go. In an incremental build only a class file may name the type, where javac can stay silent, so the spec reports it: `generated nothing for '…'`.
 
 A spec may also name an `Impl` the mapping processors write, its own or another spec's:
 
@@ -266,9 +266,11 @@ A type another processor writes is not read that way. Once a class file of that 
 | The spec itself | Refuse the spec: `the Impl of '…' cannot be generated in this compilation`, as its supertypes and methods cannot be read. A source set of its own needs `hkj-processor` beside the processor writing it |
 | A spec's domain or wire type, a merge's source or target, an interface the spec itself extends, or the signature of a method its `Impl` inherits from the spec | Refuse the spec: `the Impl of '…' cannot be generated in this compilation`, naming the type |
 | A record, bean or mix-in the spec reads, which Gradle recompiled | Refuse the spec the same way |
-| A record, bean or mix-in the spec reads from its class file | Read it as javac leaves it. A component only copied across maps as in a clean build. One needing a nested spec is refused as having `no usable source`, since that spec is itself refused. A bean whose superclass or builder is the hidden type can map fewer properties, or one way only, with no message |
+| A wire bean read from its class file, as what `builder()` or `newBuilder()` returns, or as a class or interface the bean or its builder inherits from, at any depth | Refuse the spec the same way, as the accessors that type declares cannot be read. That holds for an interface that declares none, as javac does not show that either |
+| Anywhere else in a record, bean or mix-in the spec reads from its class file | Read it as javac leaves it. A component or property only copied across maps as in a clean build |
+| The domain or wire type of a spec refused for it, where another spec nests that pair | Refuse the nesting spec too, naming the first: `It nests through '…', which is refused in this compilation` |
 
-The processors tell such a type from one not written yet only once they have run, which they do from the first round holding a spec. Where another processor writes every spec, in a later round than the type, a spec reading the type waits for it as for one never written. Its `Impl` then goes missing with no message.
+The processors tell such a type from one not written yet only once they have run, which they do from the first round holding a spec. Where another processor writes every spec, in a later round than the type, a spec reading the type waits for it as for one never written. Its `Impl` can go missing with no message.
 
 A clean build compiles every type from source, and generates them all. To avoid a clean build after each change, do one of these:
 

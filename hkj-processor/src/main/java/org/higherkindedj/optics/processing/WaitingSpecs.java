@@ -18,6 +18,7 @@ import java.util.WeakHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.Messager;
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -72,28 +73,30 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * it only through a class file, as its clauses can bind the type variable of a mix-in whose methods
  * the spec inherits. In Gradle's incremental build a type of this compilation is read from a class
  * file too, the generated types it names deleted, so a domain, wire or parent interface that names
- * one no longer holds a spec back there. A class file still names the types a spec nests through,
- * though, so its record components and permitted subtypes count towards the specs a blocked mapping
- * holds back (see {@link Waits}). A spec still waiting when processing ends generates nothing.
- * Everything it waits for is a source reference, which javac reports as {@code cannot find symbol},
- * so it reports nothing more, unless what it names is another spec's Impl: javac says only that the
- * Impl cannot be found, so the spec says it waited for a spec that waited too (see {@link
- * #reportUnwritten}). Which file a type was read from is the compiler's to say (see {@link
- * ProcessorUtils#compiledFromSource}); a type it cannot place is read as a class file. A spec's own
- * declaration is read whatever the compiler says, the spec Gradle's incremental build hands over by
- * name as well as one met in source, so the spec still waits for a type it names itself, and for a
- * blocked spec it nests through a record component or a permitted subtype.
+ * one no longer holds a spec back there. What a wire bean inherits, and its builder, are the
+ * exception, as the accessors read there would be left out unsaid (see {@link Reach#bean}). A class
+ * file still names the types a spec nests through, though, so its record components and permitted
+ * subtypes count towards the specs a blocked mapping holds back (see {@link Waits}). A spec still
+ * waiting when processing ends generates nothing. What it waits for is a source reference, which
+ * javac reports as {@code cannot find symbol}, so it reports nothing more, but for two it does
+ * report (see {@link #reportUnwritten}): a type a class file names, of which javac may say nothing,
+ * and another spec's Impl, of which javac says only that it cannot be found. Which file a type was
+ * read from is the compiler's to say (see {@link ProcessorUtils#compiledFromSource}); a type it
+ * cannot place is read as a class file. A spec's own declaration is read whatever the compiler
+ * says, the spec Gradle's incremental build hands over by name as well as one met in source, so the
+ * spec still waits for a type it names itself, and for a blocked spec it nests through a record
+ * component or a permitted subtype.
  *
  * <p>A type a round has brought is the exception, as javac may never resolve one that a class file
  * of this compilation named before a round wrote it, even where a declaration in source names it
  * (see {@link HiddenTypes}), so the spec would wait for ever. The spec stops waiting for another
  * spec's Impl once a round has brought it (see {@link #bring}), and is classified against the
- * placeholder instead, as a spec is against a generated type named only inside a record, bean or
- * mix-in read from a class file. Any other type javac hides is one classification cannot do
- * without: read against the placeholder, the spec would be refused for a reason that is not true.
- * So the spec does not wait for it, and is refused, saying what javac hides and why (see {@link
- * #refusedHidden}), unless its processor was first called after the round that brought the type,
- * where it waits as for a missing class (see {@link HiddenTypes}).
+ * placeholder instead, as a spec is against a generated type named only by a record, a bean's
+ * property or a mix-in read from a class file. Any other type javac hides is one classification
+ * cannot do without: read against the placeholder, the spec would be refused for a reason that is
+ * not true. So the spec does not wait for it, and is refused, saying what javac hides and why (see
+ * {@link #refusedHidden}), unless its processor was first called after the round that brought the
+ * type, where it waits as for a missing class (see {@link HiddenTypes}).
  *
  * <p>The mapping and merge specs a compilation has met are kept here for both processors ({@link
  * #meetMappings}, {@link #meetMerges}), each recording both kinds every round: {@link
@@ -293,7 +296,7 @@ final class WaitingSpecs {
    *
    * <p>A type javac hides though a round has brought it (see {@link HiddenTypes}) makes no spec
    * wait, as no round shows it. A spec whose classification would read one is refused in the round
-   * that brings the type (see {@link #refusedHidden}), and never registers. It neither waits nor
+   * that brings the type (see {@link #refusedHidden}), and no spec nests it. It neither waits nor
    * blocks, whatever else it reads: no later round would let it generate, and a spec waiting for
    * its Impl, which never comes, would keep it waiting, unrefused, until the rounds end.
    *
@@ -314,10 +317,11 @@ final class WaitingSpecs {
    * one imported from another package, is also matched by its simple name.
    */
   static Waits among(
-      Elements elements, List<TypeElement> mappingSpecs, List<TypeElement> mergeSpecs) {
+      ProcessingEnvironment env, List<TypeElement> mappingSpecs, List<TypeElement> mergeSpecs) {
+    Elements elements = env.getElementUtils();
     Set<ImplName> impls = metImpls(elements);
     Map<TypeKey, Reach> reaches =
-        reachesOf(elements, mappingSpecs, mergeSpecs, impls, brought(elements));
+        reachesOf(env, mappingSpecs, mergeSpecs, impls, brought(elements));
     Map<TypeKey, List<TypeElement>> hidden = new LinkedHashMap<>();
     reaches.forEach(
         (key, reach) -> {
@@ -368,8 +372,8 @@ final class WaitingSpecs {
    *     waited for one.
    * @param hidden the types javac hides (see {@link HiddenTypes}) that each spec's classification
    *     would read, in the order met, by spec, for each spec reading any. Such a spec neither waits
-   *     nor blocks, and is refused (see {@link #refusedHidden}); it never registers, as javac's
-   *     placeholder for a hidden domain or wire type would pass for any pair a spec nests.
+   *     nor blocks, and is refused (see {@link #refusedHidden}); no spec nests it, as it gets no
+   *     Impl, and it registers only so that a spec whose nesting fails for want of it can name it.
    */
   record Waits(Set<TypeKey> waiting, Set<TypeKey> blocked, Map<TypeKey, List<TypeElement>> hidden) {
 
@@ -381,12 +385,6 @@ final class WaitingSpecs {
               .collect(
                   Collectors.toUnmodifiableMap(
                       Map.Entry::getKey, entry -> List.copyOf(entry.getValue())));
-    }
-
-    /** The specs no spec may nest this round: the blocked ones, and those reading a hidden type. */
-    Set<TypeKey> unregistered() {
-      return Stream.concat(blocked.stream(), hidden.keySet().stream())
-          .collect(Collectors.toUnmodifiableSet());
     }
   }
 
@@ -425,14 +423,17 @@ final class WaitingSpecs {
   }
 
   /**
-   * Reports each of {@code waiting}, still waiting in the last round, that names the Impl of
-   * another spec this compilation met and never wrote, since that spec waited too. javac's own
-   * error at the name says only that the Impl cannot be found. Where that spec names this one's
-   * Impl in turn, at any remove, the specs wait for each other, and the report says so.
+   * Reports each of {@code waiting}, still waiting in the last round, that javac's own errors leave
+   * unexplained. One waits for a type a class file names, the spec's own or one its wire bean is
+   * read through (see {@link Reach#bean}), which no round brought: where no source names that type
+   * too, javac says nothing. The other names the Impl of another spec this compilation met and
+   * never wrote, since that spec waited too: javac's error at the name says only that the Impl
+   * cannot be found. Where that spec names this one's Impl in turn, at any remove, the specs wait
+   * for each other, and the report says so.
    *
    * @param messager where the reports go
    * @param tag the annotation the waiting specs carry, as a report names it
-   * @param elements the compilation's element utilities
+   * @param env the processing environment
    * @param waiting the specs still waiting, each one of {@code mappingSpecs} or {@code mergeSpecs}
    * @param mappingSpecs every mapping spec the compilation has met
    * @param mergeSpecs every merge spec the compilation has met
@@ -440,17 +441,18 @@ final class WaitingSpecs {
   static void reportUnwritten(
       Messager messager,
       String tag,
-      Elements elements,
+      ProcessingEnvironment env,
       List<TypeElement> waiting,
       List<TypeElement> mappingSpecs,
       List<TypeElement> mergeSpecs) {
     if (waiting.isEmpty()) {
       return;
     }
+    Elements elements = env.getElementUtils();
     Set<ImplName> impls = metImpls(elements);
     Set<ImplName> brought = brought(elements);
     Set<ImplName> written = writtenImpls(impls, brought);
-    Map<TypeKey, Reach> reaches = reachesOf(elements, mappingSpecs, mergeSpecs, impls, brought);
+    Map<TypeKey, Reach> reaches = reachesOf(env, mappingSpecs, mergeSpecs, impls, brought);
     Map<TypeKey, List<TypeElement>> named =
         implsNamed(
             elements,
@@ -468,6 +470,7 @@ final class WaitingSpecs {
                     .collect(Collectors.toCollection(LinkedHashSet::new))));
     for (TypeElement spec : waiting) {
       TypeKey key = TypeKey.of(elements, spec);
+      reaches.get(key).missing.forEach(behind -> reportBehind(messager, tag, spec, behind));
       for (TypeElement from : named.getOrDefault(key, List.of())) {
         report(messager, tag, spec, from, waitsInTurn(before, TypeKey.of(elements, from), key));
       }
@@ -525,6 +528,25 @@ final class WaitingSpecs {
   /** The one spec of {@code specs}, or empty where there are none or several. */
   private static Optional<TypeElement> onlyOne(List<TypeElement> specs) {
     return specs.size() == 1 ? Optional.of(specs.getFirst()) : Optional.empty();
+  }
+
+  /**
+   * Reports that {@code spec} generated nothing, waiting for a type a class file names, which no
+   * round brought.
+   */
+  private static void reportBehind(Messager messager, String tag, TypeElement spec, Behind behind) {
+    Diagnostics.error(
+        messager,
+        spec,
+        tag,
+        "generated nothing for '" + spec.getQualifiedName() + "'.",
+        "'"
+            + behind.from().getQualifiedName()
+            + "', read from a class file, names '"
+            + behind.missing().getQualifiedName()
+            + "', which no round this processor was called in wrote.",
+        "Restore what writes it, or build from clean, where javac reports each source that names it"
+            + " if nothing writes it.");
   }
 
   /**
@@ -598,21 +620,22 @@ final class WaitingSpecs {
 
   /** What each spec's classification reads, by spec, the mapping specs first. */
   private static Map<TypeKey, Reach> reachesOf(
-      Elements elements,
+      ProcessingEnvironment env,
       List<TypeElement> mappingSpecs,
       List<TypeElement> mergeSpecs,
       Set<ImplName> impls,
       Set<ImplName> brought) {
+    Elements elements = env.getElementUtils();
     Map<TypeKey, Reach> reaches = new LinkedHashMap<>();
     for (TypeElement spec : mappingSpecs) {
-      Reach reach = new Reach(elements, ImplName.of(elements, spec), impls, brought);
+      Reach reach = new Reach(env, ImplName.of(elements, spec), impls, brought);
       reach.declaration(spec);
       reach.values(spec);
       reach.sides(spec);
       reaches.put(TypeKey.of(elements, spec), reach);
     }
     for (TypeElement spec : mergeSpecs) {
-      Reach reach = new Reach(elements, ImplName.of(elements, spec), impls, brought);
+      Reach reach = new Reach(env, ImplName.of(elements, spec), impls, brought);
       reach.declaration(spec);
       ElementFilter.methodsIn(spec.getEnclosedElements()).stream()
           .filter(WaitingSpecs::inherited)
@@ -664,12 +687,22 @@ final class WaitingSpecs {
   }
 
   /**
+   * A type a spec waits for that a class file names, which javac cannot find.
+   *
+   * @param from the type read from the class file: the spec itself where Gradle hands it over by
+   *     name
+   * @param missing the type javac cannot find
+   */
+  private record Behind(TypeElement from, TypeElement missing) {}
+
+  /**
    * What one spec's classification reads, as far as a later round can still change it: whether any
    * of it is unresolved, the unresolved names it waits for, the types javac hides, which no round
    * can change, and every type it names, which is how a spec nesting a waiting one is found.
    */
   private static final class Reach {
 
+    private final ProcessingEnvironment env;
     private final Elements elements;
     private final ImplName own;
     private final Set<ImplName> impls;
@@ -681,6 +714,12 @@ final class WaitingSpecs {
 
     /** The interfaces read from a class file that the walk over supertypes has crossed. */
     private final Set<TypeKey> crossed = new HashSet<>();
+
+    /** The types the walk over a wire bean's supertypes, and its builder's, has read. */
+    private final Set<TypeKey> climbed = new HashSet<>();
+
+    /** Each unresolved type it waits for that a class file names, another spec's Impl aside. */
+    private final Set<Behind> missing = new LinkedHashSet<>();
 
     /** Each unresolved type it names, read as the Impl it would be, its own Impl aside. */
     private final Set<Awaited> awaited = new LinkedHashSet<>();
@@ -707,12 +746,14 @@ final class WaitingSpecs {
     private boolean inSides;
 
     /**
+     * @param env the processing environment
      * @param own the Impl the spec is generated as
      * @param impls the Impl of every spec the compilation has met
      * @param brought the types the compilation's rounds have brought as roots
      */
-    Reach(Elements elements, ImplName own, Set<ImplName> impls, Set<ImplName> brought) {
-      this.elements = elements;
+    Reach(ProcessingEnvironment env, ImplName own, Set<ImplName> impls, Set<ImplName> brought) {
+      this.env = env;
+      this.elements = env.getElementUtils();
       this.own = own;
       this.impls = impls;
       this.brought = brought;
@@ -798,7 +839,79 @@ final class WaitingSpecs {
                 type(side, spec);
                 inSides = false;
                 open(side);
+                declaredType(side)
+                    .flatMap(declared -> Optional.ofNullable(MappingProcessor.asBean(declared)))
+                    .ifPresent(this::bean);
               });
+    }
+
+    /**
+     * A wire bean, for what its analysis reads through a class file (see {@link
+     * BeanPropertyAnalyser}): the members of its supertypes, and of the builder its {@code
+     * builder()} or {@code newBuilder()} returns, with that type's supertypes. A class file of this
+     * source set naming a type javac cannot find there holds the spec back, as a declaration in
+     * source does, since the analysis would leave out the accessors that type declares, or the
+     * whole builder, and say nothing. Nothing else the bean's class file names does: a property of
+     * such a type is copied, or converted, by the name it keeps, and another static method's type
+     * is not read. Nor does a type argument of a supertype, which only such a property takes.
+     */
+    private void bean(TypeElement bean) {
+      supertypes(bean);
+      BeanPropertyAnalyser.builderFactories(bean)
+          .forEach(
+              factory -> {
+                TypeMirror builder = factory.getReturnType();
+                fromClassFile(builder, bean);
+                declaredType(builder)
+                    .ifPresent(declared -> supertypes((TypeElement) declared.asElement()));
+              });
+    }
+
+    /**
+     * The supertypes of a type a wire bean's analysis reads, at any remove, each once for this
+     * spec. One declared in source is read as a declaration too (see {@link #open}), which reaches
+     * it otherwise only where nothing between it and the bean comes from a class file. One read
+     * from a class file counts the types its accessors name towards the specs a blocked mapping
+     * holds back, as a record's components do (see {@link #name}).
+     */
+    private void supertypes(TypeElement type) {
+      if (!climbed.add(key(type))) {
+        return;
+      }
+      if (fromSource(type)) {
+        open(type.asType());
+      } else {
+        ElementFilter.methodsIn(type.getEnclosedElements())
+            .forEach(
+                method -> {
+                  name(method.getReturnType());
+                  method.getParameters().forEach(parameter -> name(parameter.asType()));
+                });
+      }
+      Stream.concat(Stream.of(type.getSuperclass()), type.getInterfaces().stream())
+          .forEach(
+              supertype -> {
+                fromClassFile(supertype, type);
+                declaredType(supertype)
+                    .ifPresent(declared -> supertypes((TypeElement) declared.asElement()));
+              });
+    }
+
+    /**
+     * A type {@code from} names where a wire bean's analysis reads it: read as {@link #part} reads
+     * one where javac cannot find it and {@code from} is a class file of this source set. A
+     * dependency's names a type no round supplies, and one in source is read by {@link #open}.
+     *
+     * <p>The source set is asked for only once a type is missing: the Filer answers by looking the
+     * file up in the class output, and an in-memory file manager keeps an empty one for each name
+     * it is asked for.
+     */
+    private void fromClassFile(TypeMirror mirror, TypeElement from) {
+      if (mirror.getKind() == TypeKind.ERROR
+          && !fromSource(from)
+          && ProcessorUtils.ofThisSourceSet(env, from)) {
+        part(mirror, from);
+      }
     }
 
     /**
@@ -816,8 +929,8 @@ final class WaitingSpecs {
      * flattening, dispatch and bean analysis read them, and so do the types its static methods
      * return, which is where a builder comes from; the member signatures of the type and of the
      * types nested in it are read as written. Read from a class file, its record components and
-     * permitted subtypes open for the types they name and nothing else. Each type opens once, so a
-     * recursive record ends.
+     * permitted subtypes open for the types they name and nothing else, a wire bean aside (see
+     * {@link #bean}). Each type opens once, so a recursive record ends.
      */
     private void open(TypeMirror mirror) {
       declaredType(mirror)
@@ -886,7 +999,11 @@ final class WaitingSpecs {
           .forEach(part -> part(part, site));
     }
 
-    /** One part of a type written in {@code site} (see {@link WrittenType#partsOf}). */
+    /**
+     * One part of a type written in {@code site} (see {@link WrittenType#partsOf}). One the spec
+     * waits for is kept for the last round's report where a class file names it, as no source may
+     * then name it for javac to report. Another spec's Impl has a report of its own.
+     */
     private void part(TypeMirror part, Element site) {
       if (part.getKind() == TypeKind.ERROR) {
         Awaited name = awaitedAs(part, site);
@@ -896,8 +1013,13 @@ final class WaitingSpecs {
         hides.ifPresent(hidden::add);
         if (!exempt && hides.isEmpty()) {
           unresolved = true;
-          blocked |= inSides || !anImpl(name);
+          boolean impl = anImpl(name);
+          blocked |= inSides || !impl;
           awaited.add(name);
+          if (!impl && ProcessorUtils.readFromClassFile(elements, site)) {
+            missing.add(
+                new Behind((TypeElement) site, (TypeElement) ((DeclaredType) part).asElement()));
+          }
         }
       } else if (part.getKind() == TypeKind.DECLARED) {
         names.add(key(((DeclaredType) part).asElement()));
