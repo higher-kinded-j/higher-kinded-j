@@ -353,6 +353,11 @@ Validated<NonEmptyList<String>, User> u =
         .apply(User::new);
 ```
 
+**Checking a list.** `Validated.traverse(items, Rules::checkRule)` puts each item's zero-based
+position before its errors. A null item reports `must not be null` at that position. Wrap the result
+in `Validated.under("overrides", result)` to turn `2.key` into `overrides.2.key` outside an assembly.
+For a single item, `Validated.under(2, child)` turns `key` into `2.key`.
+
 **A constructor that may refuse the fields** (a compact constructor enforcing an invariant): end a
 labelled ladder with `construct(User::new, "not a valid User")` instead of `apply(User::new)`. Once
 every field is valid, a `RuntimeException` the constructor throws becomes an unlabelled `FieldError`
