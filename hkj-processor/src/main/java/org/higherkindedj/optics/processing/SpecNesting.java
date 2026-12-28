@@ -2,17 +2,23 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing;
 
+import com.palantir.javapoet.AnnotationSpec;
 import com.palantir.javapoet.ArrayTypeName;
+import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
+import com.palantir.javapoet.TypeVariableName;
+import com.palantir.javapoet.WildcardTypeName;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -89,8 +95,10 @@ record SpecNesting(
     /** What the place is, for the reason a pair resolves to one spec: {@code component}. */
     String kind();
 
-    /** The components holding the pair's two sides, which a call's type witness is named from. */
-    PairSites sides(TypeMirror wireType, TypeMirror domainType);
+    /**
+     * Where the components hold the pair's two sides, which a call's type witness is named from.
+     */
+    PairSites sides();
 
     /** The call to the leaf the using spec has here for exactly the pair, or empty. */
     Optional<CodeBlock> leafCall(TypeMirror wireType, TypeMirror domainType);
@@ -234,15 +242,20 @@ record SpecNesting(
    * so by the time a spec is consulted there is none.
    */
   PrismResolution resolve(TypeMirror wireType, TypeMirror domainType, Need need) {
-    return resolve(wireType, domainType, need, List.of());
+    return resolve(wireType, domainType, need, List.of(), this::siteNames);
   }
 
   /**
    * {@link #resolve(TypeMirror, TypeMirror, Need)} for the whole pair, or for an element pair of
-   * the last of {@code path}, the element-mapped specs being composed, outermost first.
+   * the last of {@code path}, the element-mapped specs being composed, outermost first. {@code
+   * names} is the pair as the Impl names it, asked for only where a generic spec maps it.
    */
   private PrismResolution resolve(
-      TypeMirror wireType, TypeMirror domainType, Need need, List<Composition> path) {
+      TypeMirror wireType,
+      TypeMirror domainType,
+      Need need,
+      List<Composition> path,
+      Supplier<PairNames> names) {
     Types types = env.getTypeUtils();
     Candidates candidates =
         MappingProcessor.servingCandidates(types, user, registry, wireType, domainType, need);
@@ -268,13 +281,14 @@ record SpecNesting(
           : PrismResolution.of(match.nestingPrism(need), List.of()).nesting(decides);
     }
     Composition composition = composition(match, wireType, domainType);
-    CodeBlock witness = typeWitness(composition, site.sides(wireType, domainType));
+    Map<String, TypeName> witnesses = witnesses(composition, names.get());
     PrismResolution resolved =
         composition.leaves().isEmpty()
             ? PrismResolution.of(
-                CodeBlock.of("$T.<$L>instance().asValidatedPrism()", match.impl(), witness),
+                CodeBlock.of(
+                    "$T.<$L>instance().asValidatedPrism()", match.impl(), typeWitness(witnesses)),
                 composition.instantiated().getTypeArguments())
-            : compose(composition, witness, path);
+            : compose(composition, witnesses, path);
     return resolved.reported() ? resolved : resolved.nesting(decides);
   }
 
@@ -309,13 +323,14 @@ record SpecNesting(
 
   /**
    * Composes an element-mapped nested call, {@code XImpl.<A, ...>of(prism, ...)}, then {@code
-   * asValidatedPrism()}: the spec's type witness, and one prism per abstract leaf under the use
-   * site's bindings. A single-leaf spec's element pair may resolve through a leaf on the using spec
-   * named after the component (the container-leaf convention generalised); any pair may resolve
-   * through another registered mapping, itself composed where it is element-mapped.
+   * asValidatedPrism()}: the spec's type witness, written from {@code witnesses}, and one prism per
+   * abstract leaf under the use site's bindings. A single-leaf spec's element pair may resolve
+   * through a leaf on the using spec named after the component (the container-leaf convention
+   * generalised); any pair may resolve through another registered mapping, itself composed where it
+   * is element-mapped.
    */
   private PrismResolution compose(
-      Composition composition, CodeBlock witness, List<Composition> path) {
+      Composition composition, Map<String, TypeName> witnesses, List<Composition> path) {
     Types types = env.getTypeUtils();
     List<Composition> within = Stream.concat(path.stream(), Stream.of(composition)).toList();
     // A self-covering element mapping re-enters composition for the same instantiated spec; the
@@ -359,7 +374,13 @@ record SpecNesting(
       }
       // The element prism goes into of(...), which takes a whole ValidatedPrism, so it needs both
       // directions whatever the site nesting the outer mapping does.
-      PrismResolution element = resolve(elementWire, elementDomain, Need.ELEMENT, within);
+      PrismResolution element =
+          resolve(
+              elementWire,
+              elementDomain,
+              Need.ELEMENT,
+              within,
+              () -> elementNames(composition.match(), leaf, witnesses));
       if (element.reported()) {
         return element;
       }
@@ -374,7 +395,7 @@ record SpecNesting(
         CodeBlock.of(
             "$T.<$L>of($L).asValidatedPrism()",
             composition.match().impl(),
-            witness,
+            typeWitness(witnesses),
             CodeBlock.join(prisms, ", ")),
         witnessed);
   }
@@ -554,9 +575,9 @@ record SpecNesting(
    * Where the mapping has several, the leaf offered is over the whole pair and builds the
    * composition itself, and no spec is offered, since the other leaves may want theirs too. It is
    * over a whole pair too where a composition around it is {@link #shared}. A spec is offered only
-   * for a record pair, the one it can map, and only where no spec of this compilation maps it
-   * already, since a second would make the pair ambiguous, where one declared here takes precedence
-   * over a dependency's.
+   * where one can serve ({@link MappingProcessor#offersSpec}) and no spec of this compilation maps
+   * the pair already, since a second would make the pair ambiguous, where one declared here takes
+   * precedence over a dependency's.
    */
   private void reportNoElementMapping(
       Composition composition,
@@ -574,8 +595,7 @@ record SpecNesting(
                         r.local()
                             && !r.serves(Need.ELEMENT)
                             && MappingProcessor.covers(types, user, r, elementDomain, elementWire))
-            && Stream.of(elementWire, elementDomain)
-                .allMatch(type -> MappingProcessor.asRecord(type) != null);
+            && MappingProcessor.offersSpec(env, user, registry, elementDomain, elementWire);
     Diagnostics.error(
         env.getMessager(),
         site.at(),
@@ -611,7 +631,7 @@ record SpecNesting(
                             + "', so a leaf on this spec has to be over that mapping's whole pair.")
                 .orElse("")
             + MappingProcessor.unusableSpecHint(
-                types,
+                env,
                 user,
                 registry,
                 elementWire,
@@ -722,160 +742,251 @@ record SpecNesting(
 
   /**
    * The type witness a nested call on a generic spec's Impl writes, its variables in declaration
-   * order: each named as the using records name it ({@link #witnessNames}), or else as its binding.
-   * Written for {@code of(...)} as for {@code instance()}, since a variable no leaf's types name is
-   * one javac cannot infer from the prisms, and the chained call gives it no target type.
+   * order. Written for {@code of(...)} as for {@code instance()}, since a variable no leaf's types
+   * name is one javac cannot infer from the prisms, and the chained call gives it no target type.
    */
-  private CodeBlock typeWitness(Composition composition, PairSites sites) {
-    Map<Element, TypeName> witnesses = witnessNames(composition.match(), sites);
-    List<? extends TypeParameterElement> variables = composition.match().spec().getTypeParameters();
-    List<? extends TypeMirror> bindings = composition.instantiated().getTypeArguments();
-    return IntStream.range(0, variables.size())
-        .mapToObj(
-            index ->
-                CodeBlock.of(
-                    "$T",
-                    witnesses.getOrDefault(
-                        variables.get(index),
-                        ProcessorUtils.typeNameOf(
-                            env.getTypeUtils(),
-                            env.getElementUtils(),
-                            bindings.get(index),
-                            MappingProcessor.implPackage(user)))))
+  private static CodeBlock typeWitness(Map<String, TypeName> witnesses) {
+    return witnesses.values().stream()
+        .map(name -> CodeBlock.of("$T", name))
         .collect(CodeBlock.joining(", "));
   }
 
   /**
-   * The record components holding a nested pair's two sides, each read under the record as the
-   * using spec instantiates it, with the side's type at the use site: the whole component, or an
-   * element a container lifts. A side lies in no component on a bean wire or in a sealed variant,
-   * and a merge's sides are its target's and its source's components.
+   * Where the record components of the using spec hold a nested pair's two sides: each component,
+   * read under the record as the using spec instantiates it, and the place of the side within it. A
+   * side lies in no component on a bean wire or in a sealed variant, and a merge's sides are its
+   * target's and its source's components.
    */
   record PairSites(Optional<ComponentSite> domain, Optional<ComponentSite> wire) {
 
+    /** A pair no component holds, whose binding is all there is to name it from. */
+    static final PairSites NONE = new PairSites(Optional.empty(), Optional.empty());
+
     /**
-     * The component of {@code domainOwner} named {@code domainName} holding {@code domainUse}, and
-     * the component of {@code wireOwner} named {@code wireName} holding {@code wireUse}; either is
-     * absent where its owner is no record or has no such component.
+     * The whole of {@code domainOwner}'s component named {@code domainName}, and of {@code
+     * wireOwner}'s named {@code wireName}; either is absent where its owner is no record or has no
+     * such component.
      */
     static PairSites of(
-        DeclaredType domainOwner,
-        String domainName,
-        TypeMirror domainUse,
-        DeclaredType wireOwner,
-        String wireName,
-        TypeMirror wireUse) {
+        DeclaredType domainOwner, String domainName, DeclaredType wireOwner, String wireName) {
       return new PairSites(
-          ComponentSite.of(domainOwner, domainName, domainUse),
-          ComponentSite.of(wireOwner, wireName, wireUse));
-    }
-  }
-
-  /**
-   * One side of {@link PairSites}: a record component, read under its owner, and the use within it.
-   */
-  record ComponentSite(DeclaredType owner, RecordComponentElement component, TypeMirror use) {
-
-    static Optional<ComponentSite> of(DeclaredType owner, String name, TypeMirror use) {
-      return Optional.ofNullable(MappingProcessor.asRecord(owner))
-          .flatMap(record -> Optional.ofNullable(MappingProcessor.componentNamed(record, name)))
-          .map(component -> new ComponentSite(owner, component, use));
+          ComponentSite.of(domainOwner, domainName), ComponentSite.of(wireOwner, wireName));
     }
 
     /**
-     * The use site's type as the Impl names it, part for part as the component's declaration wrote
-     * it, or empty where the use site is no part of the component.
+     * The pair a container on both sides lifts, held as its type argument at {@code index}: a
+     * {@code Map}'s value is its second.
      */
-    Optional<TypeName> named(Types types, Elements elements, String implPackage) {
-      TypeMirror read = MappingProcessor.componentType(types, owner, component);
-      return nameAt(
-          types,
-          read,
-          ProcessorUtils.typeNameOf(types, elements, read, component.asType(), owner, implPackage),
-          use);
+    PairSites lifted(int index) {
+      return new PairSites(
+          domain.map(site -> site.argument(index)), wire.map(site -> site.argument(index)));
+    }
+
+    /** The pair an Optional bridge converts: the value the domain's {@code Optional} holds. */
+    PairSites bridged() {
+      return new PairSites(domain.map(site -> site.argument(0)), wire);
     }
   }
 
   /**
-   * The names a generic spec's variables take in the type witness of a nested call, where the using
-   * records' components can supply them.
-   *
-   * <p>Unification binds each variable from the use site's type, which was read under the using
-   * spec's instantiation, and reading a record component that way drops what its declaration wrote
-   * on a type variable's use: {@code Box<@Nullable T> box} under {@code Outer<String>} reads as
-   * {@code Box<String>}, and the witness would claim a non-null element. So each side's component
-   * is named as the Impl would name it, from its declaration; the use site is found inside it, the
-   * whole component or the element a container lifts; and each variable takes the name at its place
-   * in the registered spec's domain, or, for a variable only the spec's wire names, as an
-   * element-mapped spec's wire element is, at its place in the wire. A variable not reached that
-   * way keeps its binding's name: one whose use site is no component of the using spec's records,
-   * as for a flattened group's inner component, or not a part of one, as for an element pair built
-   * from a leaf's own types.
+   * One side of {@link PairSites}: a record component, read under its owner, and the type arguments
+   * leading to the side from the component's type, outermost first, none where it is the whole
+   * component. The place is kept rather than searched for, since two parts of one type may differ
+   * only in their annotations, which no comparison of types reads: the key and the value of a
+   * {@code Map<Box<X>, Box<@Nullable X>>}.
    */
-  private Map<Element, TypeName> witnessNames(RegisteredSpec match, PairSites sites) {
+  record ComponentSite(
+      DeclaredType owner, RecordComponentElement component, List<Integer> arguments) {
+
+    ComponentSite {
+      arguments = List.copyOf(arguments);
+    }
+
+    static Optional<ComponentSite> of(DeclaredType owner, String name) {
+      return Optional.ofNullable(MappingProcessor.asRecord(owner))
+          .flatMap(record -> Optional.ofNullable(MappingProcessor.componentNamed(record, name)))
+          .map(component -> new ComponentSite(owner, component, List.of()));
+    }
+
+    private ComponentSite argument(int index) {
+      return new ComponentSite(
+          owner, component, Stream.concat(arguments.stream(), Stream.of(index)).toList());
+    }
+
+    /**
+     * The side's type as the Impl names it, part for part as the component's declaration wrote it.
+     */
+    private TypeName named(Types types, Elements elements, String implPackage) {
+      TypeName name =
+          ProcessorUtils.typeNameOf(
+              types,
+              elements,
+              MappingProcessor.componentType(types, owner, component),
+              component.asType(),
+              owner,
+              implPackage);
+      for (int index : arguments) {
+        // Each step is into a container that lifts or bridges, so the type is parameterised.
+        TypeName argument = ((ParameterizedTypeName) name).typeArguments().get(index);
+        // A bridge reads an Optional<? extends Box<X>> as holding a Box<X>.
+        name =
+            argument instanceof WildcardTypeName wildcard
+                ? wildcard.upperBounds().getFirst()
+                : argument;
+      }
+      return name;
+    }
+  }
+
+  /**
+   * A pair's two sides as the Impl names them, each annotated as its declaration wrote it, and
+   * absent where nothing the Impl can read declares it.
+   */
+  private record PairNames(Optional<TypeName> domain, Optional<TypeName> wire) {}
+
+  /** The whole pair's names, from the components holding it. */
+  private PairNames siteNames() {
     Types types = env.getTypeUtils();
     Elements elements = env.getElementUtils();
     String implPackage = MappingProcessor.implPackage(user);
-    Map<Element, TypeName> witnesses = new HashMap<>();
-    sites
-        .domain()
-        .flatMap(site -> site.named(types, elements, implPackage))
-        .ifPresent(named -> collectWitnesses(match.domain(), named, witnesses));
-    Set<Element> domainVariables = variablesIn(match.domain());
-    Map<Element, TypeName> wireWitnesses = new HashMap<>();
-    sites
-        .wire()
-        .flatMap(site -> site.named(types, elements, implPackage))
-        .ifPresent(named -> collectWitnesses(match.wire(), named, wireWitnesses));
-    wireWitnesses.forEach(
-        (variable, named) -> {
-          if (!domainVariables.contains(variable)) {
-            witnesses.putIfAbsent(variable, named);
-          }
-        });
-    return witnesses;
+    PairSites sites = site.sides();
+    return new PairNames(
+        sites.domain().map(side -> side.named(types, elements, implPackage)),
+        sites.wire().map(side -> side.named(types, elements, implPackage)));
   }
 
-  /** The type variables {@code type} names, through arrays and type arguments. */
-  private static Set<Element> variablesIn(TypeMirror type) {
-    return switch (type.getKind()) {
-      case TYPEVAR -> Set.of(((TypeVariable) type).asElement());
-      case ARRAY -> variablesIn(((ArrayType) type).getComponentType());
-      case DECLARED ->
-          ((DeclaredType) type)
-              .getTypeArguments().stream()
-                  .flatMap(argument -> variablesIn(argument).stream())
-                  .collect(Collectors.toUnmodifiableSet());
-      default -> Set.of();
+  /**
+   * The names of the element pair {@code leaf} converts: its type as {@code spec} declares it, with
+   * {@code witnesses} in place of the spec's variables.
+   */
+  private PairNames elementNames(
+      RegisteredSpec spec, ExecutableElement leaf, Map<String, TypeName> witnesses) {
+    Types types = env.getTypeUtils();
+    DeclaredType declared = (DeclaredType) spec.spec().asType();
+    // An abstract leaf returns a ValidatedPrism<Wire, Domain>.
+    ParameterizedTypeName prism =
+        (ParameterizedTypeName)
+            ProcessorUtils.typeNameOf(
+                types,
+                env.getElementUtils(),
+                ProcessorUtils.returnTypeIn(types, declared, leaf),
+                leaf.getReturnType(),
+                declared,
+                MappingProcessor.implPackage(user));
+    return new PairNames(
+        Optional.of(substituted(prism.typeArguments().getLast(), witnesses)),
+        Optional.of(substituted(prism.typeArguments().getFirst(), witnesses)));
+  }
+
+  /**
+   * {@code name} with what each type variable stands for in its place, keeping what is written on
+   * the variable's use. A variable of the leaf's own, on a spec refused for declaring one, stands
+   * for nothing and is left as it is.
+   */
+  private static TypeName substituted(TypeName name, Map<String, TypeName> variables) {
+    return switch (name) {
+      case TypeVariableName variable ->
+          asUsed(variables.getOrDefault(variable.name(), variable), variable.annotations());
+      case ArrayTypeName array ->
+          ArrayTypeName.of(substituted(array.componentType(), variables))
+              .annotated(array.annotations());
+      case ParameterizedTypeName generic -> {
+        List<TypeName> arguments =
+            generic.typeArguments().stream()
+                .map(argument -> substituted(argument, variables))
+                .toList();
+        ParameterizedTypeName enclosing = generic.enclosingType();
+        // The raw type carries what is written on the whole, and a nested class is named afresh.
+        yield enclosing == null
+            ? ParameterizedTypeName.get(generic.rawType(), arguments.toArray(new TypeName[0]))
+            : ((ParameterizedTypeName) substituted(enclosing, variables))
+                .nestedClass(generic.rawType().simpleName(), arguments)
+                .annotated(generic.annotations());
+      }
+      // Only an enclosing type can hold one: a pair a generic spec covers has no wildcard argument.
+      // Annotations on the wildcard itself are not kept, since javapoet writes none.
+      case WildcardTypeName wildcard ->
+          wildcard.lowerBounds().isEmpty()
+              ? WildcardTypeName.subtypeOf(
+                  substituted(wildcard.upperBounds().getFirst(), variables))
+              : WildcardTypeName.supertypeOf(
+                  substituted(wildcard.lowerBounds().getFirst(), variables));
+      default -> name;
     };
   }
 
   /**
-   * The name of the part of {@code read} that is {@code useSite}, found through type arguments, or
-   * empty when it is no part of it. {@code named} is {@code read} as the Impl names it, part for
-   * part. An array is not searched: a generic element cannot be lifted through one.
+   * {@code name}, what a type variable stands for, as a use of the variable carrying {@code
+   * written} reads: it takes those annotations too, in place of its own of the same type. One that
+   * speaks of {@code null} decides, so a {@code @NonNull T} over a {@code @Nullable X} is a
+   * {@code @NonNull X}, and one that says nothing leaves {@code name}'s own nullness to count.
    */
-  private static Optional<TypeName> nameAt(
-      Types types, TypeMirror read, TypeName named, TypeMirror useSite) {
-    if (types.isSameType(read, useSite)) {
-      return Optional.of(named);
+  private static TypeName asUsed(TypeName name, List<AnnotationSpec> written) {
+    if (written.isEmpty()) {
+      return name;
     }
-    if (read.getKind() != TypeKind.DECLARED) {
-      return Optional.empty();
+    boolean decides = written.stream().anyMatch(NullableAnnotations::annotatesNullness);
+    Set<TypeName> replaced = written.stream().map(AnnotationSpec::type).collect(Collectors.toSet());
+    Stream<AnnotationSpec> kept =
+        name.annotations().stream()
+            .filter(annotation -> !replaced.contains(annotation.type()))
+            .filter(annotation -> !decides || !NullableAnnotations.annotatesNullness(annotation));
+    // Written whole: javapoet's type variable takes the annotations it is given in place of its
+    // own, where its other names add them.
+    return bare(name).annotated(Stream.concat(kept, written.stream()).toList());
+  }
+
+  /**
+   * {@code name} without the annotations on it. What is written on a class it is nested in stays,
+   * which javapoet's own {@code withoutAnnotations} takes from a {@link ClassName} too.
+   */
+  private static TypeName bare(TypeName name) {
+    return switch (name) {
+      case ClassName nested when nested.enclosingClassName() != null ->
+          nested.enclosingClassName().nestedClass(nested.simpleName());
+      case ParameterizedTypeName generic when generic.enclosingType() == null ->
+          ParameterizedTypeName.get(
+              (ClassName) bare(generic.rawType()),
+              generic.typeArguments().toArray(new TypeName[0]));
+      default -> name.withoutAnnotations();
+    };
+  }
+
+  /**
+   * What a generic spec's variables stand for in the type witness of a nested call, by name, in
+   * declaration order.
+   *
+   * <p>Unification binds each variable from the use site's type, which was read under the using
+   * spec's instantiation, and reading a record component that way drops what its declaration wrote
+   * on a type variable's use: {@code Box<@Nullable T> box} under {@code Outer<String>} reads as
+   * {@code Box<String>}, and the witness would claim a non-null element. So each variable takes the
+   * name at its place in the pair's own names, from the registered spec's domain, or, for a
+   * variable the domain does not name, as an element-mapped spec's wire element, from its wire. A
+   * variable neither reaches, as where a bean's property is the pair's wire, keeps its binding's
+   * name.
+   */
+  private Map<String, TypeName> witnesses(Composition composition, PairNames names) {
+    RegisteredSpec match = composition.match();
+    Map<Element, TypeName> named = new HashMap<>();
+    names.domain().ifPresent(domain -> collectWitnesses(match.domain(), domain, named));
+    names.wire().ifPresent(wire -> collectWitnesses(match.wire(), wire, named));
+    List<? extends TypeParameterElement> variables = match.spec().getTypeParameters();
+    List<? extends TypeMirror> bindings = composition.instantiated().getTypeArguments();
+    Map<String, TypeName> witnesses = new LinkedHashMap<>();
+    for (int index = 0; index < variables.size(); index++) {
+      TypeMirror binding = bindings.get(index);
+      witnesses.put(
+          variables.get(index).getSimpleName().toString(),
+          Optional.ofNullable(named.get(variables.get(index)))
+              .orElseGet(
+                  () ->
+                      ProcessorUtils.typeNameOf(
+                          env.getTypeUtils(),
+                          env.getElementUtils(),
+                          binding,
+                          MappingProcessor.implPackage(user))));
     }
-    List<? extends TypeMirror> arguments = ((DeclaredType) read).getTypeArguments();
-    for (int index = 0; index < arguments.size(); index++) {
-      Optional<TypeName> found =
-          nameAt(
-              types,
-              arguments.get(index),
-              ((ParameterizedTypeName) named).typeArguments().get(index),
-              useSite);
-      if (found.isPresent()) {
-        return found;
-      }
-    }
-    return Optional.empty();
+    return witnesses;
   }
 
   /**

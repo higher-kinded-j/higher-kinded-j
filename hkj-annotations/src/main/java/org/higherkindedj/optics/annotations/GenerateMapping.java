@@ -82,9 +82,12 @@ import java.lang.annotation.Target;
  *       prism per leaf, declaration order; the Impl carries them, so no singleton). All three nest:
  *       instantiated mappings register like any other, threaded specs resolve at use sites by
  *       type-argument unification, element-mapped specs compose in place ({@code of(entries())})
- *       with an unresolvable element pair diagnosed. Generic mappings are record-to-record only
- *       (bean-shaped wires and {@code UpdateSpec} mappings stay concrete); raw uses and wildcards
- *       are diagnosed, array arguments are concrete and unify structurally.
+ *       with an unresolvable element pair diagnosed. So the pair names every type parameter the
+ *       spec declares: one neither side names is refused, as nothing could bind it, except on a
+ *       spec over two concrete types with an abstract leaf, whose prism the caller passes to {@code
+ *       of(...)}. Generic mappings are record-to-record only (bean-shaped wires and {@code
+ *       UpdateSpec} mappings stay concrete); raw uses and wildcards are diagnosed, array arguments
+ *       are concrete and unify structurally.
  *   <li>Every reference-typed {@code parse} read is null-guarded into a located {@code FieldError}
  *       (inside containers too: a null element or map value locates by index or key, and a null map
  *       key reports under its map, identity copies included, at every depth and however the
