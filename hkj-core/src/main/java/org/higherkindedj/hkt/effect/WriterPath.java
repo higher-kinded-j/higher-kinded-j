@@ -402,8 +402,8 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
    * Combines the tree's entries left to right, combining each sub-tree in {@code shared} once and
    * using its result wherever it appears, so the work grows with the nodes the tree holds and not
    * with the entries it would flatten to. A shared sub-tree's entries are combined on their own
-   * first; a monoid is associative, so the answer is the same, though one that only nearly is, as a
-   * sum of doubles, may differ in its last digits from the flattened one.
+   * first. A monoid is associative, so the answer is the same; {@link #written()} says what a sum
+   * of doubles, which only nearly is, may give instead.
    *
    * <p>Like {@link #flattened} it keeps its own stacks and never recurses, so a deep tree does not
    * overflow the call stack.
@@ -510,8 +510,9 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
    *
    * <p>The entries are combined left to right, in groups the path's shape decides: a log that both
    * sides of a zip share may be combined on its own before the entries round it. An associative
-   * monoid gives one answer however they are grouped; one that is only nearly so, as a sum of
-   * doubles, may differ in its last digits between two shapes of the same entries.
+   * monoid gives one answer however they are grouped. A sum of doubles is only nearly associative,
+   * so two shapes of the same entries may round differently. Where large entries cancel out, one
+   * shape may lose a small entry that the other keeps, and the answers may share no digits.
    *
    * @return the accumulated log
    */
