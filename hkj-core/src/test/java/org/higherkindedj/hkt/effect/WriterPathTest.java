@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.*;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Monoids;
@@ -17,6 +18,8 @@ import org.higherkindedj.hkt.writer.Writer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Comprehensive test suite for WriterPath.
@@ -1108,14 +1111,17 @@ class WriterPathTest {
       assertThat(sum.combined.get()).isLessThan(1_000);
     }
 
-    @Test
+    // The first of each pair flattens to a few entries, and is flattened whole; the second is
+    // found to go over its nodes again and again, and has each shared log combined once
+
+    @ParameterizedTest(name = "after {0} zips")
+    @ValueSource(ints = {6, 16})
     @DisplayName("keeps its entries in order where the sides add entries of their own")
-    void keepsOrderWhereTheSidesAddTheirOwn() {
+    void keepsOrderWhereTheSidesAddTheirOwn(int zips) {
       WriterPath<String, Integer> path = WriterPath.writer(0, "s", TEXT);
       String expected = "s";
 
-      // Ten rounds flatten to more than a thousand entries, with every earlier path shared
-      for (int i = 0; i < 10; i++) {
+      for (int i = 0; i < zips; i++) {
         WriterPath<String, Integer> shared = path;
         WriterPath<String, Unit> left = shared.then(() -> WriterPath.tell("l", TEXT));
         WriterPath<String, Unit> right = shared.then(() -> WriterPath.tell("r", TEXT));
@@ -1126,13 +1132,14 @@ class WriterPathTest {
       assertThat(path.written()).isEqualTo(expected);
     }
 
-    @Test
+    @ParameterizedTest(name = "after {0} zips")
+    @ValueSource(ints = {6, 17})
     @DisplayName("is combined in order with the entries round it, in a zip of three")
-    void keepsOrderInAZipOfThree() {
+    void keepsOrderInAZipOfThree(int zips) {
       WriterPath<String, Integer> path = WriterPath.writer(0, "a", TEXT);
       String expected = "a";
 
-      for (int i = 0; i < 6; i++) {
+      for (int i = 0; i < zips; i++) {
         WriterPath<String, Integer> shared = path;
         WriterPath<String, Integer> middle = WriterPath.writer(0, "-", TEXT);
         path = shared.zipWith3(middle, shared, (first, second, third) -> 0);
@@ -1159,19 +1166,33 @@ class WriterPathTest {
     }
 
     @Test
-    @DisplayName("a long zip that shares nothing is still combined left to right")
+    @DisplayName("a long zip that shares nothing is flattened, and combined left to right")
     void aLongZipThatSharesNothingKeepsItsOrder() {
-      WriterPath<String, Integer> path = WriterPath.writer(0, "0", TEXT);
-      StringBuilder expected = new StringBuilder("0");
+      Monoid<List<Integer>> numbers = Monoids.list();
+      int zips = 20_000;
+      WriterPath<List<Integer>, Integer> path = WriterPath.writer(0, List.of(0), numbers);
 
-      // More entries than a tree with a zip in it is flattened to, and no sub-tree held twice
-      for (int i = 1; i <= 400; i++) {
-        String entry = "," + i;
-        path = path.zipWith(WriterPath.writer(0, entry, TEXT), (left, right) -> left);
-        expected.append(entry);
+      for (int i = 1; i <= zips; i++) {
+        path = path.zipWith(WriterPath.writer(0, List.of(i), numbers), (left, right) -> left);
       }
 
-      assertThat(path.written()).isEqualTo(expected.toString());
+      assertThat(path.written()).isEqualTo(IntStream.rangeClosed(0, zips).boxed().toList());
+    }
+
+    @Test
+    @DisplayName("a long log held twice, and no more, keeps its order however it is read")
+    void aLongLogHeldTwiceKeepsItsOrder() {
+      WriterPath<String, Integer> chain = WriterPath.writer(0, "", TEXT);
+      StringBuilder once = new StringBuilder();
+      for (int i = 0; i < 1_000; i++) {
+        String entry = String.valueOf((char) ('a' + i % 26));
+        chain = chain.then(() -> WriterPath.tell(entry, TEXT)).map(unit -> 0);
+        once.append(entry);
+      }
+
+      WriterPath<String, Integer> twice = chain.zipWith(chain, (left, right) -> left);
+
+      assertThat(twice.written()).isEqualTo(once.toString() + once);
     }
   }
 }
