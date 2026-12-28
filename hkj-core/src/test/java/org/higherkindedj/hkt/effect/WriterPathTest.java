@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.*;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Monoids;
@@ -1066,6 +1067,111 @@ class WriterPathTest {
 
       assertThat(path1).isNotEqualTo(path2);
       assertThat(path1.equals(path2)).isFalse();
+    }
+  }
+
+  @Nested
+  @DisplayName("A log the two sides of a zip share")
+  class SharedLogTests {
+
+    /** Adds longs, wrapping round, and counts the entries it is asked to combine. */
+    private static final class CountingSum implements Monoid<Long> {
+      final AtomicLong combined = new AtomicLong();
+
+      @Override
+      public Long empty() {
+        return 0L;
+      }
+
+      @Override
+      public Long combine(Long first, Long second) {
+        combined.incrementAndGet();
+        return first + second;
+      }
+    }
+
+    private static final Monoid<String> TEXT = Monoid.of("", String::concat);
+
+    @Test
+    @DisplayName("is combined once for each zip, however many entries it would flatten to")
+    void zippedWithItselfIsCombinedOncePerZip() {
+      CountingSum sum = new CountingSum();
+      WriterPath<Long, Integer> path = WriterPath.writer(0, 1L, sum);
+
+      // Each zip holds the path before it on both sides, so 40 of them flatten to 2^40 entries
+      for (int i = 0; i < 40; i++) {
+        WriterPath<Long, Integer> both = path;
+        path = path.zipWith(both, (left, right) -> left);
+      }
+
+      assertThat(path.written()).isEqualTo(1L << 40);
+      assertThat(sum.combined.get()).isLessThan(1_000);
+    }
+
+    @Test
+    @DisplayName("keeps its entries in order where the sides add entries of their own")
+    void keepsOrderWhereTheSidesAddTheirOwn() {
+      WriterPath<String, Integer> path = WriterPath.writer(0, "s", TEXT);
+      String expected = "s";
+
+      // Ten rounds flatten to more than a thousand entries, with every earlier path shared
+      for (int i = 0; i < 10; i++) {
+        WriterPath<String, Integer> shared = path;
+        WriterPath<String, Unit> left = shared.then(() -> WriterPath.tell("l", TEXT));
+        WriterPath<String, Unit> right = shared.then(() -> WriterPath.tell("r", TEXT));
+        path = left.zipWith(right, (first, second) -> 0);
+        expected = expected + "l" + expected + "r";
+      }
+
+      assertThat(path.written()).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("is combined in order with the entries round it, in a zip of three")
+    void keepsOrderInAZipOfThree() {
+      WriterPath<String, Integer> path = WriterPath.writer(0, "a", TEXT);
+      String expected = "a";
+
+      for (int i = 0; i < 6; i++) {
+        WriterPath<String, Integer> shared = path;
+        WriterPath<String, Integer> middle = WriterPath.writer(0, "-", TEXT);
+        path = shared.zipWith3(middle, shared, (first, second, third) -> 0);
+        expected = expected + "-" + expected;
+      }
+
+      assertThat(path.written()).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("100,000 zips of a path with itself do not overflow the stack")
+    void deepSharingDoesNotOverflowTheStack() {
+      CountingSum sum = new CountingSum();
+      WriterPath<Long, Integer> path = WriterPath.writer(0, 1L, sum);
+
+      for (int i = 0; i < 100_000; i++) {
+        WriterPath<Long, Integer> both = path;
+        path = path.zipWith(both, (left, right) -> left);
+      }
+
+      // 2^100,000 entries of 1, added in a long that wraps round
+      assertThat(path.written()).isZero();
+      assertThat(sum.combined.get()).isLessThan(1_000_000);
+    }
+
+    @Test
+    @DisplayName("a long zip that shares nothing is still combined left to right")
+    void aLongZipThatSharesNothingKeepsItsOrder() {
+      WriterPath<String, Integer> path = WriterPath.writer(0, "0", TEXT);
+      StringBuilder expected = new StringBuilder("0");
+
+      // More entries than a tree with a zip in it is flattened to, and no sub-tree held twice
+      for (int i = 1; i <= 400; i++) {
+        String entry = "," + i;
+        path = path.zipWith(WriterPath.writer(0, entry, TEXT), (left, right) -> left);
+        expected.append(entry);
+      }
+
+      assertThat(path.written()).isEqualTo(expected.toString());
     }
   }
 }

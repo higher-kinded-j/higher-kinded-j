@@ -5,7 +5,9 @@ package org.higherkindedj.hkt.effect;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -291,10 +293,34 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
       return (W) ev.value;
     }
 
-    // Iterative in-order traversal: collect all leaf/part values left-to-right.
     LogNode<W> root = (LogNode<W>) state;
+    List<W> parts = flattened(root);
+    W combined = parts == null ? combinedOnce(root) : monoid.combineAll(parts);
+    // Publish the result and release the tree so it can be garbage-collected.
+    // Benign race: both threads compute the same value.
+    logState = new Evaluated<>(combined);
+    return combined;
+  }
+
+  /**
+   * How many entries a tree that holds a {@link LogNode.Join} may flatten to before {@link
+   * #flattened} hands it to {@link #combinedOnce}.
+   */
+  private static final int SHARING_CHECK = 256;
+
+  /**
+   * The tree's entries left to right, or null where the tree may share a sub-tree many times over.
+   *
+   * <p>A path zipped with itself, or with a path made from it, holds one sub-tree under both sides
+   * of a {@link LogNode.Join}, and each further zip doubles the entries a walk of the tree meets.
+   * Only a {@code Join} can do that, so a tree with none is always flattened whole, and one with a
+   * {@code Join} is given up on once it has yielded {@link #SHARING_CHECK} entries.
+   */
+  private @Nullable List<W> flattened(LogNode<W> root) {
+    // Iterative in-order traversal: collect all leaf/part values left-to-right.
     List<W> parts = new ArrayList<>();
     ArrayDeque<LogNode<W>> stack = new ArrayDeque<>();
+    boolean joins = false;
     stack.push(root);
     while (!stack.isEmpty()) {
       LogNode<W> node = stack.pop();
@@ -310,14 +336,108 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
         LogNode.Join<W> join = (LogNode.Join<W>) node;
         stack.push(join.right());
         stack.push(join.left());
+        joins = true;
+      }
+      if (joins && parts.size() > SHARING_CHECK) {
+        return null;
       }
     }
+    return parts;
+  }
 
-    W combined = monoid.combineAll(parts);
-    // Publish the result and release the tree so it can be garbage-collected.
-    // Benign race: both threads compute the same value.
-    logState = new Evaluated<>(combined);
+  /** One sub-tree being combined: its entries so far, and the nodes still to be read. */
+  private static final class Combining<W> {
+    final LogNode<W> owner;
+    final List<W> parts = new ArrayList<>();
+    final ArrayDeque<LogNode<W>> pending = new ArrayDeque<>();
+
+    Combining(LogNode<W> owner) {
+      this.owner = owner;
+      pending.push(owner);
+    }
+  }
+
+  /**
+   * Combines the tree's entries left to right, combining a sub-tree that two parents share once and
+   * using its result wherever it appears, so the work grows with the nodes the tree holds and not
+   * with the entries it would flatten to. A shared sub-tree's entries are combined on their own
+   * before those round them, which a monoid, being associative, gives the same answer for.
+   *
+   * <p>Like {@link #flattened} it keeps its own stacks and never recurses, so a deep tree does not
+   * overflow the call stack.
+   */
+  private W combinedOnce(LogNode<W> root) {
+    Map<LogNode<W>, Boolean> shared = sharedIn(root);
+    Map<LogNode<W>, W> known = new IdentityHashMap<>();
+    ArrayDeque<Combining<W>> inProgress = new ArrayDeque<>();
+    inProgress.push(new Combining<>(root));
+    W combined = monoid.empty();
+    while (!inProgress.isEmpty()) {
+      Combining<W> current = inProgress.getFirst();
+      LogNode<W> unknown = readUntilUnknown(current, shared, known);
+      if (unknown != null) {
+        // Combine it first, then come back to it here
+        current.pending.push(unknown);
+        inProgress.push(new Combining<>(unknown));
+      } else {
+        combined = monoid.combineAll(current.parts);
+        known.put(current.owner, combined);
+        inProgress.pop();
+      }
+    }
     return combined;
+  }
+
+  /**
+   * Reads the nodes a sub-tree still has pending into its entries, and returns the first shared
+   * sub-tree inside it whose result is not yet known, or null once it has read them all.
+   */
+  private @Nullable LogNode<W> readUntilUnknown(
+      Combining<W> current, Map<LogNode<W>, Boolean> shared, Map<LogNode<W>, W> known) {
+    while (!current.pending.isEmpty()) {
+      LogNode<W> node = current.pending.pop();
+      if (node != current.owner && Boolean.TRUE.equals(shared.get(node))) {
+        W result = known.get(node);
+        if (result == null) {
+          return node;
+        }
+        current.parts.add(result);
+      } else if (node instanceof LogNode.Leaf<W> leaf) {
+        current.parts.add(leaf.value());
+      } else if (node instanceof LogNode.Append<W> append) {
+        current.pending.push(new LogNode.Leaf<>(append.part()));
+        current.pending.push(append.left());
+      } else {
+        LogNode.Join<W> join = (LogNode.Join<W>) node;
+        current.pending.push(join.right());
+        current.pending.push(join.left());
+      }
+    }
+    return null;
+  }
+
+  /** Each compound node the tree holds, by identity, with whether more than one parent holds it. */
+  private static <W> Map<LogNode<W>, Boolean> sharedIn(LogNode<W> root) {
+    Map<LogNode<W>, Boolean> shared = new IdentityHashMap<>();
+    ArrayDeque<LogNode<W>> stack = new ArrayDeque<>();
+    stack.push(root);
+    while (!stack.isEmpty()) {
+      LogNode<W> node = stack.pop();
+      if (node instanceof LogNode.Leaf<W>) {
+        continue;
+      }
+      if (shared.putIfAbsent(node, Boolean.FALSE) != null) {
+        // Met before, so held by a second parent: its sub-tree has been walked already
+        shared.put(node, Boolean.TRUE);
+      } else if (node instanceof LogNode.Append<W> append) {
+        stack.push(append.left());
+      } else {
+        LogNode.Join<W> join = (LogNode.Join<W>) node;
+        stack.push(join.right());
+        stack.push(join.left());
+      }
+    }
+    return shared;
   }
 
   // ===== Terminal Operations =====
