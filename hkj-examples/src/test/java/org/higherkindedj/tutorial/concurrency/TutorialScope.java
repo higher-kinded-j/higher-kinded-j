@@ -42,6 +42,8 @@ import org.junit.jupiter.api.Test;
  * </ul>
  *
  * <p>Prerequisites: complete {@code TutorialVTask} first.
+ *
+ * <p>Each exercise has a Nudge, a Strategy and a Spoiler. Stop reading once you have enough.
  */
 @DisplayName("Tutorial: Structured Concurrency with Scope")
 public class TutorialScope {
@@ -66,6 +68,16 @@ public class TutorialScope {
      * successfully. If any task fails, the entire scope fails and remaining tasks are cancelled.
      *
      * <p>Task: Create a scope that forks three tasks and collects all results into a List
+     *
+     * <pre>
+     *   // Nudge:    Every task must finish successfully before their results come back together.
+     *   // Strategy: allSucceed chooses the policy; fork adds each task and join describes the combined work.
+     *   // Spoiler:  Scope.&lt;String&gt;allSucceed()
+     *   //               .fork(task1)
+     *   //               .fork(task2)
+     *   //               .fork(task3)
+     *   //               .join()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 1: Create scope with allSucceed()")
@@ -74,12 +86,7 @@ public class TutorialScope {
       VTask<String> task2 = VTask.succeed("second");
       VTask<String> task3 = VTask.succeed("third");
 
-      // TODO: Replace answerRequired() with:
-      // Scope.<String>allSucceed()
-      //     .fork(task1)
-      //     .fork(task2)
-      //     .fork(task3)
-      //     .join()
+      // TODO: Collect the results of all three tasks in one scope.
       VTask<List<String>> scopeTask = answerRequired();
 
       assertThatVTask(scopeTask)
@@ -96,6 +103,15 @@ public class TutorialScope {
      * is useful for racing redundant requests (e.g., fetching from multiple mirrors).
      *
      * <p>Task: Create a scope that returns the first successful result
+     *
+     * <pre>
+     *   // Nudge:    The first successful task wins, and the remaining work is cancelled.
+     *   // Strategy: anySucceed chooses the policy; fork adds each task and join returns the work to run.
+     *   // Spoiler:  Scope.&lt;String&gt;anySucceed()
+     *   //               .fork(slow)
+     *   //               .fork(fast)
+     *   //               .join()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 2: Create scope with anySucceed()")
@@ -114,11 +130,7 @@ public class TutorialScope {
                 return "fast";
               });
 
-      // TODO: Replace answerRequired() with:
-      // Scope.<String>anySucceed()
-      //     .fork(slow)
-      //     .fork(fast)
-      //     .join()
+      // TODO: Race the two tasks for the first successful result.
       VTask<String> scopeTask = answerRequired();
 
       assertThatVTask(scopeTask).whenRun().succeeds().hasValue("fast");
@@ -140,6 +152,15 @@ public class TutorialScope {
      * cancels the slower operation. Use it when the fastest answer should win, even a failure.
      *
      * <p>Task: Create a scope that returns the first completed result
+     *
+     * <pre>
+     *   // Nudge:    The first completion wins even if it is a failure.
+     *   // Strategy: firstComplete chooses the policy; fork adds the competitors and join describes the race.
+     *   // Spoiler:  Scope.&lt;String&gt;firstComplete()
+     *   //               .fork(fastButRisky)
+     *   //               .fork(slowButSafe)
+     *   //               .join()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 3: Use firstComplete()")
@@ -158,11 +179,7 @@ public class TutorialScope {
                 return "slow result";
               });
 
-      // TODO: Replace answerRequired() with:
-      // Scope.<String>firstComplete()
-      //     .fork(fastButRisky)
-      //     .fork(slowButSafe)
-      //     .join()
+      // TODO: Race the tasks and keep the first completion.
       VTask<String> scopeTask = answerRequired();
 
       assertThatVTask(scopeTask).whenRun().succeeds().hasValue("fast result");
@@ -176,6 +193,15 @@ public class TutorialScope {
      * TimeoutException.
      *
      * <p>Task: Create a scope with a timeout that will trigger before the slow task completes
+     *
+     * <pre>
+     *   // Nudge:    The work should stop if the deadline passes before it finishes.
+     *   // Strategy: timeout sets a deadline on the scope. joinSafe returns the outcome as a Try.
+     *   // Spoiler:  Scope.&lt;String&gt;allSucceed()
+     *   //               .timeout(Duration.ofMillis(50))
+     *   //               .fork(slowTask)
+     *   //               .joinSafe()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 4: Add timeout to scope")
@@ -187,11 +213,7 @@ public class TutorialScope {
                 return "completed";
               });
 
-      // TODO: Replace answerRequired() with:
-      // Scope.<String>allSucceed()
-      //     .timeout(Duration.ofMillis(50))
-      //     .fork(slowTask)
-      //     .joinSafe()
+      // TODO: Set a deadline for the slow task and capture the outcome safely.
       VTask<Try<List<String>>> scopeTask = answerRequired();
 
       Try<List<String>> result = scopeTask.run();
@@ -215,6 +237,17 @@ public class TutorialScope {
      * validation scenarios.
      *
      * <p>Task: Create a scope that accumulates all validation errors
+     *
+     * <pre>
+     *   // Nudge:    Keep every failure instead of stopping at the first one.
+     *   // Strategy: accumulating takes an error mapper; fork adds each task and join collects the outcomes.
+     *   // Spoiler:  Scope.&lt;String, String&gt;accumulating(Throwable::getMessage)
+     *   //               .fork(valid1)
+     *   //               .fork(invalid1)
+     *   //               .fork(invalid2)
+     *   //               .fork(valid2)
+     *   //               .join()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 5: Accumulate errors")
@@ -224,13 +257,7 @@ public class TutorialScope {
       VTask<String> invalid2 = VTask.fail(new RuntimeException("Error 2"));
       VTask<String> valid2 = VTask.succeed("valid2");
 
-      // TODO: Replace answerRequired() with:
-      // Scope.<String, String>accumulating(Throwable::getMessage)
-      //     .fork(valid1)
-      //     .fork(invalid1)
-      //     .fork(invalid2)
-      //     .fork(valid2)
-      //     .join()
+      // TODO: Run all four tasks and collect their errors.
       VTask<Validated<List<String>, List<String>>> scopeTask = answerRequired();
 
       Validated<List<String>, List<String>> result = scopeTask.run();
@@ -254,6 +281,15 @@ public class TutorialScope {
      * successful values.
      *
      * <p>Task: Handle both success and failure cases of an accumulating scope
+     *
+     * <pre>
+     *   // Nudge:    Both outcomes need a value, but only the successful values should be summed here.
+     *   // Strategy: fold on the result takes one function for errors and another for values.
+     *   // Spoiler:  result.fold(
+     *   //               errors -&gt; -1,
+     *   //               values -&gt; values.stream().mapToInt(Integer::intValue).sum()
+     *   //            )
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 6: Handle Validated result")
@@ -271,11 +307,7 @@ public class TutorialScope {
 
       Validated<List<String>, List<Integer>> result = scopeTask.run();
 
-      // TODO: Replace answerRequired() with:
-      // result.fold(
-      //     errors -> -1,  // Sum of errors (won't be called)
-      //     values -> values.stream().mapToInt(Integer::intValue).sum()
-      // )
+      // TODO: Sum the successful values, with a fallback for errors.
       Integer sum = answerRequired();
       assertThat(sum).isEqualTo(42);
     }
@@ -296,16 +328,21 @@ public class TutorialScope {
      * functional error handling without try-catch blocks.
      *
      * <p>Task: Use joinSafe to capture a scope failure in a Try
+     *
+     * <pre>
+     *   // Nudge:    The failure should be returned as a value that the caller can inspect.
+     *   // Strategy: joinSafe wraps the outcome of joining in a Try.
+     *   // Spoiler:  Scope.&lt;String&gt;allSucceed()
+     *   //               .fork(failingTask)
+     *   //               .joinSafe()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 7: Use joinSafe()")
     void exercise7_joinSafe() {
       VTask<String> failingTask = VTask.fail(new RuntimeException("Task failed"));
 
-      // TODO: Replace answerRequired() with:
-      // Scope.<String>allSucceed()
-      //     .fork(failingTask)
-      //     .joinSafe()
+      // TODO: Collect the failing task's outcome without throwing it.
       VTask<Try<List<String>>> scopeTask = answerRequired();
 
       Try<List<String>> result = scopeTask.run();
@@ -319,6 +356,15 @@ public class TutorialScope {
      * approach to error handling.
      *
      * <p>Task: Use joinEither to get results as Either
+     *
+     * <pre>
+     *   // Nudge:    The caller needs either the failure or the collected values as a value.
+     *   // Strategy: joinEither puts a failure on the left and the results on the right.
+     *   // Spoiler:  Scope.&lt;String&gt;allSucceed()
+     *   //               .fork(task1)
+     *   //               .fork(task2)
+     *   //               .joinEither()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 8: Use joinEither()")
@@ -326,11 +372,7 @@ public class TutorialScope {
       VTask<String> task1 = VTask.succeed("hello");
       VTask<String> task2 = VTask.succeed("world");
 
-      // TODO: Replace answerRequired() with:
-      // Scope.<String>allSucceed()
-      //     .fork(task1)
-      //     .fork(task2)
-      //     .joinEither()
+      // TODO: Collect both task results in an Either.
       VTask<Either<Throwable, List<String>>> scopeTask = answerRequired();
 
       Either<Throwable, List<String>> result = scopeTask.run();
@@ -346,16 +388,21 @@ public class TutorialScope {
      * don't need error details.
      *
      * <p>Task: Use joinMaybe to get an optional result
+     *
+     * <pre>
+     *   // Nudge:    Only the presence of a result matters; the reason for failure can be dropped.
+     *   // Strategy: joinMaybe returns an optional outcome when joining the scope.
+     *   // Spoiler:  Scope.&lt;Integer&gt;allSucceed()
+     *   //               .fork(task)
+     *   //               .joinMaybe()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 9: Use joinMaybe()")
     void exercise9_joinMaybe() {
       VTask<Integer> task = VTask.succeed(42);
 
-      // TODO: Replace answerRequired() with:
-      // Scope.<Integer>allSucceed()
-      //     .fork(task)
-      //     .joinMaybe()
+      // TODO: Collect the task result as a Maybe.
       VTask<Maybe<List<Integer>>> scopeTask = answerRequired();
 
       Maybe<List<Integer>> result = scopeTask.run();
