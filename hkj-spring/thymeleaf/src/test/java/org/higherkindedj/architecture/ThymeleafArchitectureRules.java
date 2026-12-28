@@ -3,6 +3,7 @@
 package org.higherkindedj.architecture;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -85,5 +86,18 @@ class ThymeleafArchitectureRules {
   @DisplayName("Every class should hold only final fields, as every render shares the dialect's")
   void every_class_should_hold_only_final_fields() {
     classes().should().haveOnlyFinalFields().check(classes);
+  }
+
+  @Test
+  @DisplayName("The dialect should not use Spring MVC, as WebFlux applications render with it too")
+  void the_dialect_should_not_use_spring_mvc() {
+    noClasses()
+        .that()
+        .resideInAPackage("org.higherkindedj.spring.thymeleaf")
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage(
+            "jakarta.servlet..", "..web.servlet..", "..boot.webmvc..", "..thymeleaf.htmx..")
+        .check(classes);
   }
 }

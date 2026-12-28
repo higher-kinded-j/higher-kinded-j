@@ -326,14 +326,15 @@ hkj-spring/
 │   ├── HkjOperationCustomizer          # Success body + one response per error status
 │   ├── HkjModelConverter               # Jackson module wire shapes for nested HKJ types
 │   └── HkjOpenApiAutoConfiguration     # Registers both beside springdoc (hkj.openapi.enabled)
-├── thymeleaf/         # Optional: a Thymeleaf dialect for HKJ types in templates
+├── thymeleaf/         # Optional: HKJ types in Thymeleaf templates, and htmx fragments
 │   ├── HkjDialect                      # Gives every template the attributes and expression objects
 │   ├── BranchAttributeProcessor        # hkj:just, hkj:nothing, hkj:right, hkj:left
 │   ├── UnknownAttributeProcessor       # Refuses a misspelt one
 │   ├── MaybeExpressions                # #maybe: isJust, isNothing, orNull, orElse
 │   ├── TryExpressions                  # #try: isSuccess, isFailure, value, message
 │   ├── ValidatedExpressions            # #validated: isValid, isInvalid, value, error
-│   └── HkjThymeleafAutoConfiguration   # Registers the dialect (hkj.thymeleaf.enabled)
+│   ├── PageOrFragment                  # Whether a request wants the page or an htmx fragment
+│   └── HkjThymeleafAutoConfiguration   # Registers the dialect (hkj.thymeleaf.enabled) and PageOrFragment
 ├── starter/           # Dependency aggregator
 ├── example/           # Path handlers server example (Level 0)
 ├── client-example/    # @HkjHttpClient client that calls the example server

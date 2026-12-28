@@ -619,13 +619,19 @@ Read a value inside an expression with an expression object:
 - **`hkj.thymeleaf.enabled=false` registers no dialect.** `hkj:just` then neither guards nor
   binds. An application that builds its own
   template engine calls `engine.addDialect(new HkjDialect())`.
-- **htmx fragments pair with view-returning controllers.** Return `Either<E, String>` or
-  `Either<E, ModelAndView>` with the fragment as the view (`"tour :: panel"`), and give the `Left`
-  a `ViewCarrier` naming the same view. htmx 4 sends `HX-Request-Type: partial` when it wants part
-  of a page, so `@GetMapping(value = "/steps/{n}", headers = "HX-Request-Type=partial")` serves the
-  panel and a second mapping without the header serves the whole page. Set
-  `Vary: HX-Request-Type` on both, so a cache keeps them apart. htmx 2 sends no
-  `HX-Request-Type`: map on `HX-Request=true` and `!HX-History-Restore-Request` instead.
+- **One handler serves a page and its htmx fragment.** Take a `PageOrFragment` parameter
+  (`org.higherkindedj.spring.thymeleaf.htmx`) and return `Either<E, ModelAndView>` with the view
+  `asked.view("tour", "panel")`: `"tour"` for a visit, `"tour :: panel"` for an htmx request that
+  targets the panel. Give the `Left` a `ViewCarrier` naming the same view. Where the two need
+  different work, `switch (asked)` on `PAGE` and `FRAGMENT`. The module reads htmx 4's
+  `HX-Request-Type` and htmx 2's headers, and sets `Vary`. Never read `HX-Request` alone: htmx 4
+  sends it when it wants the whole page too.
+- **A handler that sets an `ETag` needs a different one for each**, as in
+  `webRequest.checkNotModified(version + "-" + asked)`, or a 304 can show the fragment to a visit.
+- **Test the fragment as well as the page.** A misspelt fragment name renders an empty 200, with no
+  error.
+- **`PageOrFragment` is for Spring MVC.** It is `null` in a WebFlux handler. A standalone `MockMvc`
+  adds `PageOrFragmentArgumentResolver` itself.
 
 The `hkj-spring/thymeleaf-example` showcase runs this as a tour in a browser
 (`./gradlew :hkj-spring:thymeleaf-example:bootRun`, port 8082).
