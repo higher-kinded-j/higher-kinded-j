@@ -500,6 +500,11 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
   /**
    * Returns only the accumulated log, discarding the value.
    *
+   * <p>The entries are combined left to right, in groups the path's shape decides: a log that both
+   * sides of a zip share may be combined on its own before the entries round it. An associative
+   * monoid gives one answer however they are grouped; one that is only nearly so, as a sum of
+   * doubles, may differ in its last digits between two shapes of the same entries.
+   *
    * @return the accumulated log
    */
   public W written() {
