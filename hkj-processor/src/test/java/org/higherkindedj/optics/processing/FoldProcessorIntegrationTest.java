@@ -434,7 +434,11 @@ public class FoldProcessorIntegrationTest {
         arguments(
             "record Basket(Kinds<? extends Number> items)",
             KINDS,
-            "public static Fold<Basket, Class<? extends Number>> items()"));
+            "public static Fold<Basket, Class<? extends Number>> items()"),
+        arguments(
+            "record Basket(Kinds<? super Integer> items)",
+            KINDS,
+            "public static Fold<Basket, Object> items()"));
   }
 
   @ParameterizedTest(name = "{0}")
