@@ -47,7 +47,7 @@ The Actuator integration is included in `hkj-spring-boot-starter`:
 
 ```xml
 <dependency>
-    <groupId>org.higherkindedj</groupId>
+    <groupId>io.github.higher-kinded-j</groupId>
     <artifactId>hkj-spring-boot-starter</artifactId>
     <version>${hkj.version}</version>
 </dependency>
@@ -448,9 +448,9 @@ Track success and error rates for synchronous Either operations.
 
 ```promql
 # Prometheus query for Either error rate
-rate(hkj_either_invocations_total{result="error"}[5m])
+sum(rate(hkj_either_invocations_total{result="error"}[5m]))
   /
-rate(hkj_either_invocations_total[5m])
+sum(rate(hkj_either_invocations_total[5m]))
 
 # Track specific error types
 sum by (error_type) (hkj_either_errors_total)
@@ -469,9 +469,9 @@ Track validation success and accumulated error counts.
 
 ```promql
 # Prometheus query for validation success rate
-rate(hkj_validated_invocations_total{result="valid"}[5m])
+sum(rate(hkj_validated_invocations_total{result="valid"}[5m]))
   /
-rate(hkj_validated_invocations_total[5m])
+sum(rate(hkj_validated_invocations_total[5m]))
 
 # Average errors per invalid validation
 rate(hkj_validated_error_count_sum[5m])
@@ -496,9 +496,9 @@ Track virtual thread async operations with success rates and durations.
 
 ```promql
 # Prometheus query for VTask error rate
-rate(hkj_vtask_invocations_total{result="error"}[5m])
+sum(rate(hkj_vtask_invocations_total{result="error"}[5m]))
   /
-rate(hkj_vtask_invocations_total[5m])
+sum(rate(hkj_vtask_invocations_total[5m]))
 
 # VTask p95 latency
 histogram_quantile(0.95,
@@ -531,9 +531,9 @@ A healthy endless stream ends in one of the last two, which `hkj.vstream.aborted
 
 ```promql
 # Prometheus query for VStream success rate
-rate(hkj_vstream_invocations_total{result="success"}[5m])
+sum(rate(hkj_vstream_invocations_total{result="success"}[5m]))
   /
-rate(hkj_vstream_invocations_total[5m])
+sum(rate(hkj_vstream_invocations_total[5m]))
 
 # Average elements per stream
 rate(hkj_vstream_elements_sum[5m])
@@ -698,7 +698,7 @@ Example Grafana queries for HKJ metrics:
       "title": "Either Success Rate",
       "targets": [
         {
-          "expr": "rate(hkj_either_invocations_total{result=\"success\"}[5m]) / rate(hkj_either_invocations_total[5m])"
+          "expr": "sum(rate(hkj_either_invocations_total{result=\"success\"}[5m])) / sum(rate(hkj_either_invocations_total[5m]))"
         }
       ]
     },
@@ -734,9 +734,9 @@ groups:
       # Alert when Either error rate exceeds 50%
       - alert: HighEitherErrorRate
         expr: |
-          rate(hkj_either_invocations_total{result="error"}[5m])
+          sum(rate(hkj_either_invocations_total{result="error"}[5m]))
             /
-          rate(hkj_either_invocations_total[5m]) > 0.5
+          sum(rate(hkj_either_invocations_total[5m])) > 0.5
         for: 5m
         annotations:
           summary: "High Either error rate"
@@ -822,6 +822,7 @@ spring:
     user:
       name: admin
       password: ${ACTUATOR_PASSWORD}
+      roles: ACTUATOR_ADMIN
 ```
 
 ```java
@@ -831,15 +832,18 @@ public class ActuatorSecurityConfig {
     @Bean
     public SecurityFilterChain actuatorSecurity(HttpSecurity http) throws Exception {
         http
-            .requestMatcher(EndpointRequest.toAnyEndpoint())
+            .securityMatcher(EndpointRequest.toAnyEndpoint())
             .authorizeHttpRequests(authz -> authz
                 .requestMatchers(EndpointRequest.to("health")).permitAll()
-                .anyRequest().hasRole("ACTUATOR_ADMIN"));
+                .anyRequest().hasRole("ACTUATOR_ADMIN"))
+            .httpBasic(Customizer.withDefaults());
 
         return http.build();
     }
 }
 ```
+
+This chain covers only the actuator endpoints. Spring Boot protects every path by default, but stops once the application defines a `SecurityFilterChain`, so give your other paths a chain of their own.
 
 ## Testing
 
