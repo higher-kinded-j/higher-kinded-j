@@ -245,6 +245,7 @@ public class VTaskPathReturnValueHandler
             claim.byCompletion(
                 () -> {
                   long durationMillis = (System.nanoTime() - startNanos) / 1_000_000;
+                  // Before the response, so that a client that has its answer finds it counted
                   recording(
                       metrics -> {
                         if (throwable != null) {

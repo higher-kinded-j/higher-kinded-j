@@ -43,7 +43,8 @@ final class ResponseClaim {
   /**
    * Returns whether the timeout is the one to answer. Where the completion is, waits until it has
    * settled the request, even when its write runs past the timeout: a result being serialised, or a
-   * body a slow client is still reading. The wait holds the container's thread for that long. An
+   * body a slow client is still reading. A handler that records metrics first has the wait cover
+   * them too. The wait has no limit of its own, and holds the container's thread for that long. An
    * interrupt ends it and is kept for the caller, which then leaves the request to Spring's timeout
    * handling.
    *

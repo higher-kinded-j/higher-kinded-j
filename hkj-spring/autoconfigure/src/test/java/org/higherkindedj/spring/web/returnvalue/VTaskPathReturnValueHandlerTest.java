@@ -288,10 +288,12 @@ class VTaskPathReturnValueHandlerTest {
               false,
               30000,
               metrics);
+      CountDownLatch started = new CountDownLatch(1);
       CountDownLatch interrupted = new CountDownLatch(1);
       VTaskPath<String> path =
           Path.vtask(
               () -> {
+                started.countDown();
                 try {
                   Thread.sleep(5000);
                 } catch (InterruptedException e) {
@@ -302,6 +304,8 @@ class VTaskPathReturnValueHandlerTest {
 
       try (CapturedLog log = CapturedLog.of(VTaskPathReturnValueHandler.class)) {
         measured.handleReturnValue(path, returnType, mavContainer, webRequest);
+        // A task cancelled before it starts never runs, so it would see no interrupt
+        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
         asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
 
         assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
