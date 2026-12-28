@@ -464,10 +464,21 @@ public final class VStreamReactive {
         return;
       }
 
-      long prev = demand.getAndAdd(n);
+      long prev = demand.getAndAccumulate(n, VStreamSubscription::demandOf);
       if (prev == 0) {
         drain();
       }
+    }
+
+    /**
+     * The demand outstanding once {@code requested} more is asked for: their sum, or {@code
+     * Long.MAX_VALUE} where the sum passes it. A subscriber may ask for that much and then for
+     * more, and a sum left to wrap round would be a demand below zero, which nothing delivers
+     * against.
+     */
+    private static long demandOf(long outstanding, long requested) {
+      long sum = outstanding + requested;
+      return sum < 0 ? Long.MAX_VALUE : sum;
     }
 
     @Override

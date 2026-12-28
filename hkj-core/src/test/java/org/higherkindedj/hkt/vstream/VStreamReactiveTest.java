@@ -504,6 +504,48 @@ class VStreamReactiveTest {
       assertThat(received).containsExactly(1);
     }
 
+    @ParameterizedTest(name = "request({0}) then request({1})")
+    @DisplayName("requests that add up past Long.MAX_VALUE deliver every element")
+    @CsvSource({
+      "9223372036854775807, 1",
+      "9223372036854775807, 9223372036854775807",
+      "9223372036854775806, 2",
+      "1, 9223372036854775807"
+    })
+    void requestsPastTheMaximumDeliverEverything(long first, long second) throws Exception {
+      Flow.Publisher<Integer> publisher = VStreamReactive.toPublisher(VStream.range(0, 5));
+
+      List<Integer> received = new CopyOnWriteArrayList<>();
+      CountDownLatch completed = new CountDownLatch(1);
+
+      publisher.subscribe(
+          new Flow.Subscriber<>() {
+
+            @Override
+            public void onSubscribe(Flow.Subscription subscription) {
+              // Both before anything is delivered, so the two add up while outstanding
+              subscription.request(first);
+              subscription.request(second);
+            }
+
+            @Override
+            public void onNext(Integer item) {
+              received.add(item);
+            }
+
+            @Override
+            public void onError(Throwable throwable) {}
+
+            @Override
+            public void onComplete() {
+              completed.countDown();
+            }
+          });
+
+      assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(received).containsExactly(0, 1, 2, 3, 4);
+    }
+
     @Test
     @DisplayName("empty stream triggers onComplete immediately")
     void emptyStreamTriggersOnCompleteImmediately() throws Exception {
