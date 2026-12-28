@@ -48,6 +48,7 @@ import org.higherkindedj.hkt.tuple.Tuple3;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.hkt.validated.ValidatedKind;
 import org.higherkindedj.hkt.validated.ValidatedMonad;
+import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.optics.Prism;
 import org.higherkindedj.optics.util.ListPrisms;
