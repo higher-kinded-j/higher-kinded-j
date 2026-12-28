@@ -4253,6 +4253,7 @@ class HkjHttpClientProcessorTest {
               JavaFileObjects.forSourceLines(
                   "com.example.InnerApi",
                   "package com.example;",
+                  "import com.example.Order.Held;",
                   "import org.higherkindedj.hkt.effect.EitherPath;",
                   "import org.higherkindedj.spring.client.HkjHttpClient;",
                   "import org.springframework.web.bind.annotation.RequestBody;",
@@ -4269,6 +4270,8 @@ class HkjHttpClientProcessorTest {
                   "  EitherPath<UserError, UserDto> note(@Both @RequestBody Order.Line.Note note);",
                   "  @PostExchange(\"/part\")",
                   "  EitherPath<UserError, UserDto> part(@RequestBody Order.Held.@Both Part part);",
+                  "  @PostExchange(\"/held\")",
+                  "  EitherPath<UserError, UserDto> held(@Both @RequestBody Held.Part held);",
                   "}"),
               USER_DTO,
               USER_ERROR);
@@ -4285,6 +4288,16 @@ class HkjHttpClientProcessorTest {
           .generatedSourceFile("com.example.InnerApiHttpExchange")
           .contentsAsUtf8String()
           .containsMatch("note\\(@RequestBody @Both Order\\.\\s*Line\\.\\s*Note note\\)");
+      assertThat(inner)
+          .generatedSourceFile("com.example.InnerApiHttpExchange")
+          .contentsAsUtf8String()
+          .containsMatch("lines\\(@RequestBody @Both Order\\.\\s*Line\\[] lines\\)");
+      // Held is a static nested class, so its name carries @Both after the dot, where javac reads
+      // it as the type's alone, and the parameter keeps its own copy
+      assertThat(inner)
+          .generatedSourceFile("com.example.InnerApiHttpExchange")
+          .contentsAsUtf8String()
+          .containsMatch("held\\(@Both @RequestBody Order\\.\\s*@Both Held\\.\\s*Part held\\)");
     }
 
     @Test

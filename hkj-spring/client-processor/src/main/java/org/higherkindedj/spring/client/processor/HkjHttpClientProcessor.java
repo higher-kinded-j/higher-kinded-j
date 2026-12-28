@@ -1095,8 +1095,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * alone, so there too the parameter's copy stays.
    *
    * <p>An inner class is the exception among nested types. Its enclosing type is part of the type,
-   * so javac puts the annotation on the outermost type that encloses it, and the name is written
-   * {@code @A Outer.Inner}, annotation first, where javac reads it as the parameter's too.
+   * so javac puts the annotation on the outermost type it is an inner class of, and the name is
+   * written {@code @A Outer.Inner}, annotation first, where javac reads it as the parameter's too.
+   * Where that outermost type is itself a static nested one, its name carries the annotation after
+   * a dot again, and the parameter's copy stays.
    */
   private boolean writtenWithTheType(AnnotationMirror mirror, TypeMirror type, String packageName) {
     TypeMirror first = type;
