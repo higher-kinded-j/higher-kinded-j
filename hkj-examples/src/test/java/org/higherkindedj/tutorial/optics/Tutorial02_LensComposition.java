@@ -288,13 +288,12 @@ public class Tutorial02_LensComposition {
   }
 
   /**
-   * Exercise 6: Lens composition vs generated {@code with*} helpers.
+   * Exercise 6: Lens composition vs rebuilding by hand.
    *
    * <pre>
    *   // Nudge:    Without a composed lens, updating a nested field means rebuilding each enclosing
    *   //           record from inside out.
-   *   // Strategy: Rebuild Person, Company, and Address with new constructors (or generated with*
-   *   //           helpers).
+   *   // Strategy: Call the Person, Company and Address constructors, copying every other field across.
    *   // Spoiler:  new Person(person.name(), person.age(),
    *   //               new Company(person.company().name(),
    *   //                   new Address(person.company().address().street(), "New City",
@@ -302,8 +301,8 @@ public class Tutorial02_LensComposition {
    * </pre>
    */
   @Test
-  @DisplayName("Exercise 6: composed lens vs generated with* helpers")
-  void exercise6_helperMethods() {
+  @DisplayName("Exercise 6: composed lens vs rebuilding by hand")
+  void exercise6_rebuildingByHand() {
     Person person =
         new Person(
             "Alice",
@@ -345,6 +344,27 @@ public class Tutorial02_LensComposition {
     @GenerateLenses
     record User(String id, String name, PaymentInfo paymentInfo) {}
 
+    // Manual lens implementations (annotation processor would generate these classes)
+    class AddressLenses {
+      public static Lens<Address, String> city() {
+        return Lens.of(Address::city, (a, newCity) -> new Address(a.street(), newCity));
+      }
+    }
+
+    class PaymentInfoLenses {
+      public static Lens<PaymentInfo, Address> billingAddress() {
+        return Lens.of(
+            PaymentInfo::billingAddress, (p, newAddr) -> new PaymentInfo(p.cardNumber(), newAddr));
+      }
+    }
+
+    class UserLenses {
+      public static Lens<User, PaymentInfo> paymentInfo() {
+        return Lens.of(
+            User::paymentInfo, (u, newPayment) -> new User(u.id(), u.name(), newPayment));
+      }
+    }
+
     User user =
         new User(
             "user123",
@@ -367,8 +387,8 @@ public class Tutorial02_LensComposition {
    *
    * <p>You now understand: ✓ How to compose lenses with andThen ✓ How to access deeply nested
    * structures type-safely ✓ How to modify nested values without verbose copying ✓ How to create
-   * reusable composed lenses ✓ How composition eliminates boilerplate in complex updates ✓ How to
-   * use generated with* helpers as an alternative
+   * reusable composed lenses ✓ How composition eliminates boilerplate in complex updates ✓ What an
+   * update costs when you rebuild every record by hand
    *
    * <p>Next: Tutorial 03 - Prism Basics
    */

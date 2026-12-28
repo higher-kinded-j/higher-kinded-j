@@ -154,7 +154,7 @@ public class Tutorial04_AffineBasics {
    * Exercise 4: matches() for presence checking.
    *
    * <pre>
-   *   // Nudge:    Check whether the Affine's focus is present without allocating an Optional.
+   *   // Nudge:    Ask whether the Affine finds a value, without asking for the value itself.
    *   // Strategy: Call someAffine.matches(...) on present and empty.
    *   // Spoiler:  someAffine.matches(present)
    *   //           someAffine.matches(empty)
