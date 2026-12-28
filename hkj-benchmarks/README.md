@@ -153,7 +153,7 @@ Use these expectations to identify potential problems in benchmark results:
 |------------|-----------------|-------------|
 | Construction | Very fast (~100+ ops/us) | Lazy wrappers, no materialisation |
 | VStream map vs Java Stream map | VStream slower | A step and a call for each element, on the caller's thread |
-| Deep map chain (50) | Completes without error | MappedStream function composition |
+| Deep map chain (50) | Completes without error | A run of `map` and `filter` calls is one stage |
 | Deep flatMap chain (50) | Completes without error | FlatMapStream iterative processing |
 | `existsEarlyMatch` vs `existsNoMatch` | Early match much faster | Short-circuit avoids full traversal |
 
