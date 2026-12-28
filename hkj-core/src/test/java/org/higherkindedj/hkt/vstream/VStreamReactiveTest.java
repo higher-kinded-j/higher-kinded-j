@@ -513,7 +513,20 @@ class VStreamReactiveTest {
       "1, 9223372036854775807"
     })
     void requestsPastTheMaximumDeliverEverything(long first, long second) throws Exception {
-      Flow.Publisher<Integer> publisher = VStreamReactive.toPublisher(VStream.range(0, 5));
+      CountDownLatch bothRequested = new CountDownLatch(1);
+      // No element is delivered until both requests are in, so the two add up while outstanding
+      VStream<Integer> held =
+          VStream.range(0, 5)
+              .mapTask(
+                  n ->
+                      VTask.of(
+                          () -> {
+                            if (!bothRequested.await(5, TimeUnit.SECONDS)) {
+                              throw new IllegalStateException("the second request never came");
+                            }
+                            return n;
+                          }));
+      Flow.Publisher<Integer> publisher = VStreamReactive.toPublisher(held);
 
       List<Integer> received = new CopyOnWriteArrayList<>();
       CountDownLatch completed = new CountDownLatch(1);
@@ -523,9 +536,9 @@ class VStreamReactiveTest {
 
             @Override
             public void onSubscribe(Flow.Subscription subscription) {
-              // Both before anything is delivered, so the two add up while outstanding
               subscription.request(first);
               subscription.request(second);
+              bothRequested.countDown();
             }
 
             @Override
@@ -534,7 +547,9 @@ class VStreamReactiveTest {
             }
 
             @Override
-            public void onError(Throwable throwable) {}
+            public void onError(Throwable throwable) {
+              completed.countDown();
+            }
 
             @Override
             public void onComplete() {

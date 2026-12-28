@@ -66,8 +66,9 @@ public final class VStreamReactive {
    * <p>Each subscriber receives all elements from the stream. Backpressure is respected: the stream
    * is pulled while the subscriber has outstanding demand, and when the demand runs out it is
    * pulled on until it gives an element or ends, so that its end is noticed without more demand. An
-   * element pulled that way is held until the subscriber asks for it. Elements are pulled on
-   * virtual threads.
+   * element pulled that way is held until the subscriber asks for it. Demand that adds up past
+   * {@code Long.MAX_VALUE} counts as {@code Long.MAX_VALUE}. Elements are pulled on virtual
+   * threads.
    *
    * <p>If the stream produces an error, {@link Flow.Subscriber#onError(Throwable)} is called. When
    * the stream completes, {@link Flow.Subscriber#onComplete()} is called.
