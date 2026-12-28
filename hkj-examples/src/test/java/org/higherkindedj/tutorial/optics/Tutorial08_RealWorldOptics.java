@@ -404,17 +404,17 @@ public class Tutorial08_RealWorldOptics {
     // TODO: Replace null with a traversal that accesses all item prices
     Traversal<Order, Double> pricesTraversal = answerRequired();
 
-    // Calculate total before discount
+    // Calculate total before discount (sum of unit prices)
     List<Double> prices = Traversals.getAll(pricesTraversal, order);
     double total = prices.stream().mapToDouble(p -> p).sum();
-    assertThat(total).isEqualTo(45.0); // 2*10 + 1*25
+    assertThat(total).isEqualTo(35.0); // 10.0 + 25.0 (unit prices only)
 
     // TODO: Replace null with code that applies a 10% discount to all items
     Order discounted = answerRequired();
 
     List<Double> newPrices = Traversals.getAll(pricesTraversal, discounted);
     double newTotal = newPrices.stream().mapToDouble(p -> p).sum();
-    assertThat(newTotal).isCloseTo(40.5, within(0.01)); // 45 * 0.9
+    assertThat(newTotal).isCloseTo(31.5, within(0.01)); // 35.0 * 0.9
 
     // Update order status to shipped
     Lens<Order, OrderStatus3> statusLens = OrderLenses.status();
