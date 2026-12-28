@@ -5,8 +5,8 @@
 // the async services, the nested order records - is supplied here so the recipes stay about the
 // migration.
 //
-// The order records carry @GenerateLenses, so `OrderLenses.customer()` in Recipe 6 is the genuinely
-// generated optic, not a hand-written stand-in: the recipe is checked against the real processor.
+// The order records carry @GenerateFocus, so `OrderFocus.customer()` in Recipe 6 is the genuinely
+// generated path, not a hand-written stand-in: the recipe is checked against the real processor.
 //
 // NOTE: the imports below look unused *here*. They are for the snippet this file is spliced into.
 // That is why spotless excludes src/test/resources/fixtures (see build.gradle.kts).
@@ -16,26 +16,30 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import org.higherkindedj.hkt.Semigroup;
-import org.higherkindedj.hkt.Semigroups;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.effect.CompletableFuturePath;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.MaybePath;
 import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.effect.TryPath;
+import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.effect.ValidationPath;
-import org.higherkindedj.hkt.maybe.Maybe;
+import org.higherkindedj.hkt.expression.ForPath;
+import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.trymonad.Try;
-import org.higherkindedj.optics.annotations.GenerateLenses;
+import org.higherkindedj.hkt.validated.FieldError;
+import org.higherkindedj.optics.annotations.GenerateFocus;
 
 /** The reader's own domain: the nested order the lens recipe navigates. */
-@GenerateLenses
+@GenerateFocus
 record Address(String street, String city, String postcode, String country) {}
 
-@GenerateLenses
+@GenerateFocus
 record Customer(String id, String name, Address shippingAddress) {}
 
-@GenerateLenses
+@GenerateFocus
 record Order(String id, Customer customer, List<Item> items, Status status) {}
 
 record Item(String sku) {}
@@ -50,6 +54,10 @@ record User(String id, String name, List<Item> cartItems) {}
 record Money(long pence) {}
 
 record Stock(List<Item> available) {
+  static Stock none() {
+    return new Stock(List.of());
+  }
+
   Money total() {
     return new Money(1_000);
   }
@@ -57,11 +65,7 @@ record Stock(List<Item> available) {
 
 record Receipt(String id) {}
 
-record OrderConfirmation(User user, Stock stock, Receipt receipt) {
-  static OrderConfirmation failed(String reason) {
-    return new OrderConfirmation(null, null, null);
-  }
-}
+record OrderConfirmation(User user, Stock stock, Receipt receipt) {}
 
 record Metrics(int hits) {}
 
@@ -118,9 +122,6 @@ class Fixture {
   static final PaymentAsyncService paymentService = new PaymentAsyncService();
 
   static final String userId = "u-1";
-  static final String name = "Ada";
-  static final String email = "ada@example.com";
-  static final int age = 36;
 
   static final Order order =
       new Order(
@@ -130,8 +131,8 @@ class Fixture {
           Status.NEW);
 
   /** The accumulated result Recipe 5 hands on to the short-circuiting stage. */
-  static final ValidationPath<List<String>, Registration> result =
-      Path.valid(new Registration("Ada", "ada@example.com", 36), Semigroups.list());
+  static final ValidationPath<NonEmptyList<FieldError>, Registration> registration =
+      Path.validNel(new Registration("Ada", "ada@example.com", 36));
 
   // ----- Recipe 1: try/catch -----
 
@@ -170,13 +171,15 @@ class Fixture {
 
   // ----- Recipe 5: accumulation -----
 
-  static void badRequest(List<String> errors) {}
-
-  static EitherPath<List<String>, Receipt> processRegistration(Registration registration) {
+  static EitherPath<NonEmptyList<FieldError>, Receipt> processRegistration(Registration registration) {
     return Path.right(new Receipt("r-1"));
   }
 
-  // ----- Recipe 6: lenses -----
+  // ----- Recipe 6: the nested update -----
+
+  Order updatePostcode(Order order, String newPostcode) {
+    return order;
+  }
 
   static EitherPath<AppError, String> validatePostcode(String postcode) {
     return Path.right(postcode);

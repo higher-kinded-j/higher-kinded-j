@@ -1522,6 +1522,8 @@ public class FocusProcessorNavigatorTest {
                   String sketch,
                   String mark,
                   String deepish,
+                  String bounded,
+                  String tied,
                   String loose) {}
               """);
       // Stands in for a companion something other than hkj-processor wrote: each method meets one
@@ -1571,6 +1573,8 @@ public class FocusProcessorNavigatorTest {
                 public static DeepishNavigator<Thing, FocusPath<Thing, String>> deepish() {
                   return null;
                 }
+                public static BoundedNavigator<Thing> bounded() { return null; }
+                public static TiedNavigator<Thing, Thing> tied() { return null; }
                 public static LooseNavigator<Thing, Long> loose() { return null; }
 
                 public static final class BoxNavigator<S> {}
@@ -1628,6 +1632,17 @@ public class FocusProcessorNavigatorTest {
                   public P toPath() { return null; }
                 }
 
+                // The source of a hop's path is a type variable with no bound, which meets neither.
+                public static final class BoundedNavigator<S extends Thing> {
+                  public BoundedNavigator(FocusPath<S, String> path) {}
+                  public FocusPath<S, String> toPath() { return null; }
+                }
+
+                public static final class TiedNavigator<S, T extends S> {
+                  public TiedNavigator(FocusPath<S, String> path) {}
+                  public FocusPath<S, String> toPath() { return null; }
+                }
+
                 // T is named by nothing the constructor takes, so the return type alone fixes it.
                 public static final class LooseNavigator<S, T> {
                   public LooseNavigator(FocusPath<S, String> path) {}
@@ -1675,7 +1690,9 @@ public class FocusProcessorNavigatorTest {
               "tag",
               "sketch",
               "mark",
-              "deepish")) {
+              "deepish",
+              "bounded",
+              "tied")) {
         assertGeneratedCodeDoesNotContain(downstream, focus, " " + unrecognised + "()");
         assertThat(downstream)
             .hadNoteContaining(
@@ -1776,6 +1793,138 @@ public class FocusProcessorNavigatorTest {
     }
 
     @Test
+    @DisplayName("a form bounded by a type this module cannot see is handed on as its navigator's")
+    void aFormBoundedByAnUnseenTypeIsHandedOnAsItsNavigators() throws IOException {
+      JavaFileObject unit =
+          JavaFileObjects.forSourceString(
+              "com.a.Unit",
+              """
+              package com.a;
+
+              public interface Unit<X> {}
+              """);
+      JavaFileObject usd =
+          JavaFileObjects.forSourceString(
+              "com.up.Usd",
+              """
+              package com.up;
+
+              import com.a.Money;
+              import java.util.function.Supplier;
+
+              public class Usd implements Supplier<Money> {
+                @Override public Money get() { return new Money(1); }
+              }
+              """);
+      JavaFileObject batch =
+          JavaFileObjects.forSourceString(
+              "com.up.Batch",
+              """
+              package com.up;
+
+              import com.a.Money;
+              import java.util.function.Supplier;
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus(generateNavigators = true)
+              public record Batch<T extends Supplier<? extends Money>>(String label) {}
+              """);
+      JavaFileObject depot =
+          JavaFileObjects.forSourceString(
+              "com.up.Depot",
+              """
+              package com.up;
+
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus(generateNavigators = true)
+              public record Depot(Batch<Usd> batch) {}
+              """);
+      JavaFileObject yard =
+          JavaFileObjects.forSourceString(
+              "com.h.Yard",
+              """
+              package com.h;
+
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus(generateNavigators = true)
+              public record Yard(String lot, String gate) {}
+              """);
+      JavaFileObject yardFocus =
+          JavaFileObjects.forSourceString(
+              "com.h.YardFocus",
+              """
+              package com.h;
+
+              import com.a.Unit;
+              import java.util.List;
+              import org.higherkindedj.optics.focus.FocusPath;
+              import org.higherkindedj.optics.focus.TraversalPath;
+
+              public final class YardFocus {
+                private YardFocus() {}
+
+                public static LotNavigator<Yard, ?> lot() { return null; }
+                public static GateNavigator<Yard, Long> gate() { return null; }
+
+                public static final class LotNavigator<S, T extends List<? extends Unit<T>>> {
+                  public LotNavigator(FocusPath<S, String> path) {}
+                  public FocusPath<S, String> toPath() { return null; }
+
+                  public static final class TraversalForm<S, T extends List<? extends Unit<T>>> {
+                    public TraversalForm(TraversalPath<S, String> path) {}
+                    public TraversalPath<S, String> toPath() { return null; }
+                  }
+                }
+
+                // Its form accepts less than it does, by a type the consumer cannot see.
+                public static final class GateNavigator<S, T> {
+                  public GateNavigator(FocusPath<S, String> path) {}
+                  public FocusPath<S, String> toPath() { return null; }
+
+                  public static final class TraversalForm<S, T extends Unit<T>> {
+                    public TraversalForm(TraversalPath<S, String> path) {}
+                    public TraversalPath<S, String> toPath() { return null; }
+                  }
+                }
+              }
+              """);
+      JavaFileObject fleet =
+          JavaFileObjects.forSourceString(
+              "com.down.Fleet",
+              """
+              package com.down;
+
+              import com.h.Yard;
+              import com.up.Depot;
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus(generateNavigators = true)
+              public record Fleet(List<Depot> depots, List<Yard> yards) {}
+              """);
+      Path hidden = module("a", false, List.of(), MONEY, unit);
+      Path upstream = module("up", true, List.of(hidden), usd, batch, depot);
+      Path companions = module("h", false, List.of(hidden), yard, yardFocus);
+
+      Compilation downstream = compile(true, List.of(upstream, companions), fleet);
+
+      assertThat(downstream).succeeded();
+      // A hop names the form with an argument in place of its parameter, and never the bound.
+      assertGeneratedCodeContains(
+          downstream,
+          "com.down.FleetFocus",
+          "public DepotFocus.BatchNavigator.TraversalForm<S, Usd> batch() {");
+      assertGeneratedCodeContains(
+          downstream,
+          "com.down.FleetFocus",
+          "public YardFocus.LotNavigator.TraversalForm<S, ?> lot() {");
+      assertGeneratedCodeContains(
+          downstream, "com.down.FleetFocus", "public TraversalPath<S, String> gate() {");
+    }
+
+    @Test
     @DisplayName("a published navigator's forms are read for what they publish, not assumed")
     void aPublishedFormIsReadNotAssumed() throws IOException {
       JavaFileObject part =
@@ -1805,6 +1954,8 @@ public class FocusProcessorNavigatorTest {
                   Part shape,
                   Part bare,
                   Part bound,
+                  Part ranked,
+                  Part open,
                   Part tier,
                   Part focus) {}
               """);
@@ -1816,6 +1967,7 @@ public class FocusProcessorNavigatorTest {
               """
               package com.f;
 
+              import java.time.LocalDate;
               import org.higherkindedj.optics.focus.AffinePath;
               import org.higherkindedj.optics.focus.FocusPath;
               import org.higherkindedj.optics.focus.TraversalPath;
@@ -1832,6 +1984,8 @@ public class FocusProcessorNavigatorTest {
                 public static ShapeNavigator<Kit> shape() { return null; }
                 public static BareNavigator<Kit> bare() { return null; }
                 public static BoundNavigator<Kit> bound() { return null; }
+                public static RankedNavigator<Kit, LocalDate> ranked() { return null; }
+                public static OpenNavigator<Kit, ?> open() { return null; }
                 public static TierNavigator<Kit> tier() { return null; }
                 public static FocusNavigator<Kit> focus() { return null; }
 
@@ -1922,6 +2076,29 @@ public class FocusProcessorNavigatorTest {
                   }
                 }
 
+                // Its form's bound erases as its own does, and refuses a LocalDate, which is comparable
+                // only as a ChronoLocalDate.
+                public static final class RankedNavigator<S, T extends Comparable<? super T>> {
+                  public RankedNavigator(FocusPath<S, Part> path) {}
+                  public FocusPath<S, Part> toPath() { return null; }
+
+                  public static final class TraversalForm<S, T extends Comparable<T>> {
+                    public TraversalForm(TraversalPath<S, Part> path) {}
+                    public TraversalPath<S, Part> toPath() { return null; }
+                  }
+                }
+
+                // Its form accepts more than it does.
+                public static final class OpenNavigator<S, T extends Comparable<? super T>> {
+                  public OpenNavigator(FocusPath<S, Part> path) {}
+                  public FocusPath<S, Part> toPath() { return null; }
+
+                  public static final class TraversalForm<S, T> {
+                    public TraversalForm(TraversalPath<S, Part> path) {}
+                    public TraversalPath<S, Part> toPath() { return null; }
+                  }
+                }
+
                 public static final class TierNavigator<S> {
                   public TierNavigator(FocusPath<S, Part> path) {}
                   public FocusPath<S, Part> toPath() { return null; }
@@ -1963,10 +2140,12 @@ public class FocusProcessorNavigatorTest {
       final String focus = "com.c.CrateFocus";
       assertGeneratedCodeContains(
           downstream, focus, "public KitFocus.GoodNavigator.TraversalForm<S> good() {");
+      assertGeneratedCodeContains(
+          downstream, focus, "public KitFocus.OpenNavigator.TraversalForm<S, ?> open() {");
       for (String formless :
           List.of(
-              "none", "stray", "arity", "hidden", "inner", "shape", "bare", "bound", "tier",
-              "focus")) {
+              "none", "stray", "arity", "hidden", "inner", "shape", "bare", "bound", "ranked",
+              "tier", "focus")) {
         assertGeneratedCodeContains(
             downstream, focus, "public TraversalPath<S, Part> " + formless + "() {");
       }
@@ -2221,7 +2400,7 @@ public class FocusProcessorNavigatorTest {
     }
 
     @Test
-    @DisplayName("a generic companion method under other type variables is not composed")
+    @DisplayName("a generic companion method under a type variable of another name is not composed")
     void aGenericMethodUnderOtherVariablesIsNotComposed() throws IOException {
       JavaFileObject tagged =
           JavaFileObjects.forSourceString(
@@ -2232,11 +2411,10 @@ public class FocusProcessorNavigatorTest {
               import org.higherkindedj.optics.annotations.GenerateFocus;
 
               @GenerateFocus(generateNavigators = true)
-              public record Tagged<T>(T value, String label, String note) {}
+              public record Tagged<T>(T value, String label) {}
               """);
-      // A navigator passes its own type variables, named and bounded as Tagged's, to the methods it
-      // composes, and writes their results in those names: a method naming others, or bounding
-      // its own more tightly, is not one it can compose.
+      // A navigator passes its own type variables, named as Tagged's, to the methods it composes,
+      // and writes their results in those names: a method naming others is not one it can compose.
       JavaFileObject taggedFocus =
           JavaFileObjects.forSourceString(
               "com.h.TaggedFocus",
@@ -2250,9 +2428,6 @@ public class FocusProcessorNavigatorTest {
 
                 public static <U> FocusPath<Tagged<U>, U> value() { return null; }
                 public static <T> FocusPath<Tagged<T>, String> label() { return null; }
-                public static <T extends Number> FocusPath<Tagged<T>, String> note() {
-                  return null;
-                }
               }
               """);
       JavaFileObject shelf =
@@ -2275,16 +2450,194 @@ public class FocusProcessorNavigatorTest {
       assertGeneratedCodeContains(
           downstream, focus, "public static TaggedNavigator<Rack, String> tagged() {");
       assertGeneratedCodeContains(downstream, focus, "public FocusPath<S, String> label() {");
-      for (String unrecognised : List.of("value", "note")) {
-        assertGeneratedCodeDoesNotContain(downstream, focus, " " + unrecognised + "()");
-        assertThat(downstream)
-            .hadNoteContaining(
-                "has no '"
-                    + unrecognised
-                    + "' method: com.h.TaggedFocus has no public static "
-                    + unrecognised
-                    + "() returning a path or navigator over Tagged");
-      }
+      assertGeneratedCodeDoesNotContain(downstream, focus, " value()");
+      assertThat(downstream)
+          .hadNoteContaining(
+              "has no 'value' method: com.h.TaggedFocus has no public static value() returning a path"
+                  + " or navigator over Tagged");
+    }
+
+    @Test
+    @DisplayName("a generic companion method is composed where its bounds accept the target's")
+    void aGenericMethodIsComposedWhereItsBoundsAcceptTheTargets() throws IOException {
+      JavaFileObject ranked =
+          JavaFileObjects.forSourceString(
+              "com.h.Ranked",
+              """
+              package com.h;
+
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus(generateNavigators = true)
+              public record Ranked<T extends Comparable<? super T>, U, V>(
+                  String same, String spelled, String erased, String argument, String peer) {}
+              """);
+      JavaFileObject rough =
+          JavaFileObjects.forSourceString(
+              "com.h.Rough",
+              """
+              package com.h;
+
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @SuppressWarnings("rawtypes")
+              @GenerateFocus(generateNavigators = true)
+              public record Rough<T extends Comparable>(String same, String argument) {}
+              """);
+      // Each method names the target's type parameters, and bounds them in its own way.
+      JavaFileObject rankedFocus =
+          JavaFileObjects.forSourceString(
+              "com.h.RankedFocus",
+              """
+              package com.h;
+
+              import org.higherkindedj.optics.focus.FocusPath;
+
+              public final class RankedFocus {
+                private RankedFocus() {}
+
+                public static <T extends Comparable<? super T>, U, V>
+                    FocusPath<Ranked<T, U, V>, String> same() { return null; }
+                public static <T extends Object & Comparable<? super T>, U extends Object, V>
+                    FocusPath<Ranked<T, U, V>, String> spelled() { return null; }
+                public static <T extends Number & Comparable<? super T>, U, V>
+                    FocusPath<Ranked<T, U, V>, String> erased() { return null; }
+                public static <T extends Comparable<T>, U, V>
+                    FocusPath<Ranked<T, U, V>, String> argument() { return null; }
+                public static <T extends Comparable<? super T>, U, V extends U>
+                    FocusPath<Ranked<T, U, V>, String> peer() { return null; }
+              }
+              """);
+      JavaFileObject roughFocus =
+          JavaFileObjects.forSourceString(
+              "com.h.RoughFocus",
+              """
+              package com.h;
+
+              import org.higherkindedj.optics.focus.FocusPath;
+
+              public final class RoughFocus {
+                private RoughFocus() {}
+
+                @SuppressWarnings("rawtypes")
+                public static <T extends Comparable> FocusPath<Rough<T>, String> same() {
+                  return null;
+                }
+                public static <T extends Comparable<T>> FocusPath<Rough<T>, String> argument() {
+                  return null;
+                }
+              }
+              """);
+      JavaFileObject league =
+          JavaFileObjects.forSourceString(
+              "com.c.League",
+              """
+              package com.c;
+
+              import com.h.Ranked;
+              import com.h.Rough;
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus(generateNavigators = true)
+              public record League(List<Ranked<String, Long, Long>> ranked, Rough<String> rough) {}
+              """);
+      Path companions = module("h", false, List.of(), ranked, rough, rankedFocus, roughFocus);
+
+      // A bound javac reaches only through an unchecked conversion is refused too, since composing
+      // it would warn inside the generated class.
+      Compilation downstream =
+          javac()
+              .withProcessors(new FocusProcessor())
+              .withClasspath(classpathWith(companions))
+              .withOptions("-Xlint:unchecked,rawtypes", "-Werror")
+              .compile(league);
+
+      assertThat(downstream).succeededWithoutWarnings();
+      Assertions.assertThat(source(downstream, "com.c.LeagueFocus"))
+          .contains("RankedFocus.<T, U, V>same()")
+          .contains("RankedFocus.<T, U, V>spelled()")
+          .contains("RoughFocus.<T>same()")
+          .doesNotContain(" erased()", " argument()", " peer()");
+      Assertions.assertThat(downstream.notes())
+          .extracting(note -> note.getMessage(null))
+          .containsExactlyInAnyOrder(
+              tighterNote("ranked", "Ranked", "erased", "T by Number"),
+              tighterNote("ranked", "Ranked", "argument", "T by Comparable<T>"),
+              tighterNote("ranked", "Ranked", "peer", "V by U"),
+              tighterNote("rough", "Rough", "argument", "T by Comparable<T>"));
+    }
+
+    /**
+     * The note for a published method that bounds a type parameter more tightly than its target.
+     */
+    private static String tighterNote(String owner, String target, String field, String bounds) {
+      return "Navigator for field '%s' has no '%s' method: com.h.%sFocus.%s() bounds %s, more tightly than %s does, so hkj-processor did not generate it from %s as it now is. Rebuild the module declaring %s with hkj-processor; if %sFocus is a class of your own, declare the type parameters of %s() as %s declares its own."
+          .formatted(
+              owner, field, target, field, bounds, target, target, target, target, field, target);
+    }
+
+    @Test
+    @DisplayName("a companion method bounded by a type this module cannot see is left out")
+    void aMethodBoundedByAnUnseenTypeIsLeftOut() throws IOException {
+      JavaFileObject batch =
+          JavaFileObjects.forSourceString(
+              "com.h.Batch",
+              """
+              package com.h;
+
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus(generateNavigators = true)
+              public record Batch<T extends List<?>>(String label, String total) {}
+              """);
+      JavaFileObject batchFocus =
+          JavaFileObjects.forSourceString(
+              "com.h.BatchFocus",
+              """
+              package com.h;
+
+              import com.a.Money;
+              import java.util.List;
+              import org.higherkindedj.optics.focus.FocusPath;
+
+              public final class BatchFocus {
+                private BatchFocus() {}
+
+                public static <T extends List<?>> FocusPath<Batch<T>, String> label() {
+                  return null;
+                }
+                public static <T extends List<? extends Money>> FocusPath<Batch<T>, String> total() {
+                  return null;
+                }
+              }
+              """);
+      JavaFileObject run =
+          JavaFileObjects.forSourceString(
+              "com.c.Run",
+              """
+              package com.c;
+
+              import com.h.Batch;
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus(generateNavigators = true)
+              public record Run(Batch<List<String>> batch) {}
+              """);
+      Path money = module("a", false, List.of(), MONEY);
+      Compilation downstream =
+          compile(true, List.of(module("h", false, List.of(money), batch, batchFocus)), run);
+
+      assertThat(downstream).succeeded();
+      assertGeneratedCodeContains(
+          downstream, "com.c.RunFocus", "public FocusPath<S, String> label() {");
+      assertGeneratedCodeDoesNotContain(downstream, "com.c.RunFocus", " total()");
+      assertThat(downstream)
+          .hadNoteContaining(
+              "has no 'total' method: com.h.BatchFocus.total() names com.a.Money, which is not on this"
+                  + " module's compile classpath");
     }
 
     @Test
