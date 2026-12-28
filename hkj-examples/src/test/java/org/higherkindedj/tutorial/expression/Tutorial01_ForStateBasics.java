@@ -47,15 +47,18 @@ import org.junit.jupiter.api.Test;
  * declaratively, with {@link Lens} updates instead of mutation:
  *
  * <pre>
- *   ForState.&lt;OrderContext, Maybe&lt;?&gt;&gt;init()
+ *   ForState.withState(maybeMonad, MAYBE.just(OrderContext.start(orderId)))
  *       .update(validatedLens, true)
- *       .when(ctx -&gt; ctx.validated())
+ *       .when(OrderContext::validated)
  *       .update(processedLens, true)
- *       .let(generateId).update(confirmationIdLens, t -&gt; t._1())
- *       .yield(ctx -&gt; ctx);
+ *       .update(confirmationIdLens, "CONF-" + orderId)
+ *       .yield();
  * </pre>
  *
  * <p>Same semantics, no mutation, no shadowed booleans. The original notes follow.
+ *
+ * <p>The answers also use {@link For}, {@link Id} and {@link Traversals}, which are imported
+ * already.
  *
  * <p>Key Concepts:
  *
@@ -110,13 +113,13 @@ public class Tutorial01_ForStateBasics {
    * Exercise 1: Basic state threading with {@code update}.
    *
    * <pre>
-   *   // Nudge:    Three sequential lens updates ending in .yield().
-   *   // Strategy: ForState.withState(idMonad, Id.of(initial))
+   *   // Nudge:    Carry the result of each field change into the next one.
+   *   // Strategy: withState starts with the order. Each update takes a lens and a value. yield returns the final order.
+   *   // Spoiler:  ForState.withState(idMonad, Id.of(initial))
    *   //               .update(validatedLens, true)
    *   //               .update(processedLens, true)
    *   //               .update(confirmationIdLens, "CONF-001")
    *   //               .yield()
-   *   // Spoiler:  exactly that.
    * </pre>
    */
   @Test
@@ -125,14 +128,8 @@ public class Tutorial01_ForStateBasics {
     Monad<IdKind.Witness> idMonad = Instances.monad(id());
     OrderContext initial = OrderContext.start("ORD-100");
 
-    // TODO: Build a ForState workflow using idMonad and Id.of(initial)
-    //   that sets validated=true, processed=true, confirmationId="CONF-001"
-    Kind<IdKind.Witness, OrderContext> result =
-        ForState.withState(idMonad, Id.of(initial))
-            .update(validatedLens, true)
-            .update(processedLens, true)
-            .update(confirmationIdLens, "CONF-001")
-            .yield();
+    // TODO: Set validation, processing and the confirmation identifier in sequence.
+    Kind<IdKind.Witness, OrderContext> result = answerRequired();
 
     OrderContext ctx = IdKindHelper.ID.unwrap(result);
     assertThat(ctx.validated()).isTrue();
@@ -149,10 +146,11 @@ public class Tutorial01_ForStateBasics {
    * Exercise 2: Effectful update with {@code fromThen}.
    *
    * <pre>
-   *   // Nudge:    fromThen runs an effectful computation against the state and stores the result
-   *   //           through a lens.
-   *   // Strategy: .fromThen(ctx -&gt; Id.of("CONF-" + ctx.orderId()), confirmationIdLens)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    The identifier depends on the order already in the state.
+   *   // Strategy: fromThen takes a producer that reads the order and a lens for its result.
+   *   // Spoiler:  ForState.withState(idMonad, Id.of(initial))
+   *   //               .fromThen(ctx -&gt; Id.of("CONF-" + ctx.orderId()), confirmationIdLens)
+   *   //               .yield()
    * </pre>
    */
   @Test
@@ -161,11 +159,8 @@ public class Tutorial01_ForStateBasics {
     Monad<IdKind.Witness> idMonad = Instances.monad(id());
     OrderContext initial = OrderContext.start("ORD-200");
 
-    // TODO: Use fromThen to generate confirmationId = "CONF-ORD-200"
-    Kind<IdKind.Witness, OrderContext> result =
-        ForState.withState(idMonad, Id.of(initial))
-            .fromThen(ctx -> Id.of("CONF-" + ctx.orderId()), confirmationIdLens)
-            .yield();
+    // TODO: Generate the confirmation identifier from the order identifier.
+    Kind<IdKind.Witness, OrderContext> result = answerRequired();
 
     OrderContext ctx = IdKindHelper.ID.unwrap(result);
     assertThat(ctx.confirmationId()).isEqualTo("CONF-ORD-200");
@@ -179,9 +174,9 @@ public class Tutorial01_ForStateBasics {
    * Exercise 3: {@code modify} transforms a field via a function.
    *
    * <pre>
-   *   // Nudge:    modify takes a lens and a transform; analogous to lens.modify on the state.
-   *   // Strategy: .modify(validatedLens, v -&gt; !v)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    The new flag depends on its previous setting.
+   *   // Strategy: modify takes the lens and a function that flips the current flag.
+   *   // Spoiler:  ForState.withState(idMonad, Id.of(initial)).modify(validatedLens, v -&gt; !v).yield()
    * </pre>
    */
   @Test
@@ -190,9 +185,8 @@ public class Tutorial01_ForStateBasics {
     Monad<IdKind.Witness> idMonad = Instances.monad(id());
     OrderContext initial = OrderContext.start("ORD-300");
 
-    // TODO: Use modify to toggle validated from false to true
-    Kind<IdKind.Witness, OrderContext> result =
-        ForState.withState(idMonad, Id.of(initial)).modify(validatedLens, v -> !v).yield();
+    // TODO: Toggle the validation flag.
+    Kind<IdKind.Witness, OrderContext> result = answerRequired();
 
     OrderContext ctx = IdKindHelper.ID.unwrap(result);
     assertThat(ctx.validated()).isTrue();
@@ -206,11 +200,12 @@ public class Tutorial01_ForStateBasics {
    * Exercise 4a: Guard with {@code when} (success path).
    *
    * <pre>
-   *   // Nudge:    when takes a predicate; the workflow proceeds only if the predicate holds.
-   *   // Strategy: ForState.withState(maybeMonad, MAYBE.just(validCtx))
+   *   // Nudge:    Processing should happen only after validation.
+   *   // Strategy: when takes a predicate over the order. Follow it with an update to the processing flag.
+   *   // Spoiler:  ForState.withState(maybeMonad, MAYBE.just(validCtx))
    *   //               .when(OrderContext::validated)
-   *   //               .update(processedLens, true).yield()
-   *   // Spoiler:  exactly that.
+   *   //               .update(processedLens, true)
+   *   //               .yield()
    * </pre>
    */
   @Test
@@ -219,12 +214,8 @@ public class Tutorial01_ForStateBasics {
     MonadZero<MaybeKind.Witness> maybeMonad = Instances.monadZero(maybe());
     OrderContext validCtx = new OrderContext("ORD-400", true, false, null);
 
-    // TODO: Create a workflow with a when() guard on validated, then update processed=true
-    Kind<MaybeKind.Witness, OrderContext> result =
-        ForState.withState(maybeMonad, MAYBE.just(validCtx))
-            .when(OrderContext::validated)
-            .update(processedLens, true)
-            .yield();
+    // TODO: Guard processing on validation and mark the order processed.
+    Kind<MaybeKind.Witness, OrderContext> result = answerRequired();
 
     assertThatMaybe(MAYBE.narrow(result)).hasValue(new OrderContext("ORD-400", true, true, null));
   }
@@ -234,9 +225,12 @@ public class Tutorial01_ForStateBasics {
    * because the predicate fails.
    *
    * <pre>
-   *   // Nudge:    Same call as 4a; the difference is the input state.
-   *   // Strategy: same .when(OrderContext::validated) call.
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    A failed guard should stop the remaining work.
+   *   // Strategy: when takes the validation predicate. Put the processing update after the guard.
+   *   // Spoiler:  ForState.withState(maybeMonad, MAYBE.just(invalidCtx))
+   *   //               .when(OrderContext::validated)
+   *   //               .update(processedLens, true)
+   *   //               .yield()
    * </pre>
    */
   @Test
@@ -245,12 +239,8 @@ public class Tutorial01_ForStateBasics {
     MonadZero<MaybeKind.Witness> maybeMonad = Instances.monadZero(maybe());
     OrderContext invalidCtx = OrderContext.start("ORD-401");
 
-    // TODO: Same workflow as 4a but with invalidCtx (validated=false)
-    Kind<MaybeKind.Witness, OrderContext> result =
-        ForState.withState(maybeMonad, MAYBE.just(invalidCtx))
-            .when(OrderContext::validated)
-            .update(processedLens, true)
-            .yield();
+    // TODO: Try to process the unvalidated order using the same guard.
+    Kind<MaybeKind.Witness, OrderContext> result = answerRequired();
 
     assertThatMaybe(MAYBE.narrow(result)).isNothing();
   }
@@ -282,9 +272,11 @@ public class Tutorial01_ForStateBasics {
    * Exercise 5a: Pattern matching with {@code matchThen} (success path).
    *
    * <pre>
-   *   // Nudge:    matchThen extracts via a prism through a source lens, stores via a target lens.
-   *   // Strategy: .matchThen(matchStatusLens, activeCodePrism, extractedCodeLens)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Only the active case carries a code to save.
+   *   // Strategy: matchThen takes the status lens, the prism for an active code and the destination lens.
+   *   // Spoiler:  ForState.withState(maybeMonad, MAYBE.just(ctx))
+   *   //               .matchThen(matchStatusLens, activeCodePrism, extractedCodeLens)
+   *   //               .yield()
    * </pre>
    */
   @Test
@@ -293,11 +285,8 @@ public class Tutorial01_ForStateBasics {
     MonadZero<MaybeKind.Witness> maybeMonad = Instances.monadZero(maybe());
     MatchContext ctx = new MatchContext(new Status.Active("A-001"), null);
 
-    // TODO: Use matchThen to extract code from Active status into extractedCode
-    Kind<MaybeKind.Witness, MatchContext> result =
-        ForState.withState(maybeMonad, MAYBE.just(ctx))
-            .matchThen(matchStatusLens, activeCodePrism, extractedCodeLens)
-            .yield();
+    // TODO: Extract the active code into the destination field.
+    Kind<MaybeKind.Witness, MatchContext> result = answerRequired();
 
     assertThatMaybe(MAYBE.narrow(result))
         .hasValue(new MatchContext(new Status.Active("A-001"), "A-001"));
@@ -308,9 +297,11 @@ public class Tutorial01_ForStateBasics {
    * match.
    *
    * <pre>
-   *   // Nudge:    Same call as 5a; the prism's getOptional returns empty for Inactive.
-   *   // Strategy: same .matchThen(...) chain.
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    The inactive case has no code, so the workflow should stop.
+   *   // Strategy: matchThen takes the source lens, the active code prism and the destination lens.
+   *   // Spoiler:  ForState.withState(maybeMonad, MAYBE.just(ctx))
+   *   //               .matchThen(matchStatusLens, activeCodePrism, extractedCodeLens)
+   *   //               .yield()
    * </pre>
    */
   @Test
@@ -319,11 +310,8 @@ public class Tutorial01_ForStateBasics {
     MonadZero<MaybeKind.Witness> maybeMonad = Instances.monadZero(maybe());
     MatchContext ctx = new MatchContext(new Status.Inactive("retired"), null);
 
-    // TODO: Same matchThen as 5a but with Inactive status
-    Kind<MaybeKind.Witness, MatchContext> result =
-        ForState.withState(maybeMonad, MAYBE.just(ctx))
-            .matchThen(matchStatusLens, activeCodePrism, extractedCodeLens)
-            .yield();
+    // TODO: Try to extract a code from the inactive status.
+    Kind<MaybeKind.Witness, MatchContext> result = answerRequired();
 
     assertThatMaybe(MAYBE.narrow(result)).isNothing();
   }
@@ -341,9 +329,11 @@ public class Tutorial01_ForStateBasics {
    * Exercise 6: Bulk operations with {@code traverse}.
    *
    * <pre>
-   *   // Nudge:    traverse takes a lens to a collection field, a Traversal helper, and a per-element fn.
-   *   // Strategy: .traverse(itemTagsLens, Traversals.forList(), tag -&gt; Id.of(tag.toUpperCase()))
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Apply the same transformation to each element while keeping the rest of the item intact.
+   *   // Strategy: traverse takes the tags lens, a list traversal and a function returning an effect for each tag.
+   *   // Spoiler:  ForState.withState(idMonad, Id.of(item))
+   *   //               .traverse(itemTagsLens, Traversals.forList(), tag -&gt; Id.of(tag.toUpperCase()))
+   *   //               .yield()
    * </pre>
    */
   @Test
@@ -352,11 +342,8 @@ public class Tutorial01_ForStateBasics {
     Monad<IdKind.Witness> idMonad = Instances.monad(id());
     TaggedItem item = new TaggedItem("Widget", List.of("sale", "new", "featured"));
 
-    // TODO: Use traverse to uppercase all tags
-    Kind<IdKind.Witness, TaggedItem> result =
-        ForState.withState(idMonad, Id.of(item))
-            .traverse(itemTagsLens, Traversals.forList(), tag -> Id.of(tag.toUpperCase()))
-            .yield();
+    // TODO: Convert all tags to uppercase.
+    Kind<IdKind.Witness, TaggedItem> result = answerRequired();
 
     TaggedItem finalItem = IdKindHelper.ID.unwrap(result);
     assertThat(finalItem.tags()).containsExactly("SALE", "NEW", "FEATURED");
@@ -387,11 +374,15 @@ public class Tutorial01_ForStateBasics {
    * Exercise 7: Zooming with {@code zoom} / {@code endZoom}.
    *
    * <pre>
-   *   // Nudge:    zoom narrows state through a lens; endZoom returns to the outer scope.
-   *   // Strategy: .zoom(customerAddressLens)
-   *   //               .update(streetLens, "456 Oak").update(cityLens, "Shelbyville")
-   *   //           .endZoom().update(customerNameLens, "Bob")
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Work inside the address before returning to the customer.
+   *   // Strategy: zoom takes the address lens. Use update for each field and endZoom before changing the name.
+   *   // Spoiler:  ForState.withState(idMonad, Id.of(customer))
+   *   //               .zoom(customerAddressLens)
+   *   //               .update(streetLens, "456 Oak")
+   *   //               .update(cityLens, "Shelbyville")
+   *   //               .endZoom()
+   *   //               .update(customerNameLens, "Bob")
+   *   //               .yield()
    * </pre>
    */
   @Test
@@ -400,15 +391,8 @@ public class Tutorial01_ForStateBasics {
     Monad<IdKind.Witness> idMonad = Instances.monad(id());
     Customer customer = new Customer("Alice", new Address("123 Main", "Springfield", "62701"));
 
-    // TODO: Use zoom to update address fields, then endZoom and update name
-    Kind<IdKind.Witness, Customer> result =
-        ForState.withState(idMonad, Id.of(customer))
-            .zoom(customerAddressLens)
-            .update(streetLens, "456 Oak")
-            .update(cityLens, "Shelbyville")
-            .endZoom()
-            .update(customerNameLens, "Bob")
-            .yield();
+    // TODO: Change the street and city, then change the customer name.
+    Kind<IdKind.Witness, Customer> result = answerRequired();
 
     Customer finalCustomer = IdKindHelper.ID.unwrap(result);
     assertThat(finalCustomer.name()).isEqualTo("Bob");
@@ -425,11 +409,13 @@ public class Tutorial01_ForStateBasics {
    * Exercise 8: Combined workflow — update + when + fromThen + yield(projection).
    *
    * <pre>
-   *   // Nudge:    Five operations chained left-to-right; yield(projection) returns a summary.
-   *   // Strategy: .update(validatedLens, true).when(OrderContext::validated)
+   *   // Nudge:    Validate the order before deriving its identifier and returning a summary.
+   *   // Strategy: update sets validation, when checks it, fromThen stores the generated identifier and yield takes a projection.
+   *   // Spoiler:  ForState.withState(maybeMonad, MAYBE.just(initial))
+   *   //               .update(validatedLens, true)
+   *   //               .when(OrderContext::validated)
    *   //               .fromThen(ctx -&gt; MAYBE.just("CONF-" + ctx.orderId()), confirmationIdLens)
    *   //               .yield(ctx -&gt; ctx.orderId() + ":" + ctx.confirmationId())
-   *   // Spoiler:  exactly that.
    * </pre>
    */
   @Test
@@ -438,13 +424,8 @@ public class Tutorial01_ForStateBasics {
     MonadZero<MaybeKind.Witness> maybeMonad = Instances.monadZero(maybe());
     OrderContext initial = OrderContext.start("ORD-800");
 
-    // TODO: Build the combined workflow described above
-    Kind<MaybeKind.Witness, String> result =
-        ForState.withState(maybeMonad, MAYBE.just(initial))
-            .update(validatedLens, true)
-            .when(OrderContext::validated)
-            .fromThen(ctx -> MAYBE.just("CONF-" + ctx.orderId()), confirmationIdLens)
-            .yield(ctx -> ctx.orderId() + ":" + ctx.confirmationId());
+    // TODO: Build the order workflow and return its summary.
+    Kind<MaybeKind.Witness, String> result = answerRequired();
 
     assertThatMaybe(MAYBE.narrow(result)).hasValue("ORD-800:CONF-ORD-800");
   }
@@ -466,14 +447,15 @@ public class Tutorial01_ForStateBasics {
    * use lens operations to update it.
    *
    * <p>The workflow should: start with "Alice", construct Dashboard("Alice", 0, false), set
-   * ready=true, multiply count by 10 (still 0), and yield the Dashboard.
+   * ready=true, and yield the Dashboard.
    *
    * <pre>
-   *   // Nudge:    For.from gives a value; .toState(constructor) bridges to ForState.
-   *   // Strategy: For.from(idMonad, Id.of("Alice"))
+   *   // Nudge:    Turn the gathered name into a state that can be updated.
+   *   // Strategy: from starts with the name. toState takes a constructor function and update sets the readiness flag.
+   *   // Spoiler:  For.from(idMonad, Id.of("Alice"))
    *   //               .toState(name -&gt; new Dashboard(name, 0, false))
-   *   //               .update(dashboardReadyLens, true).yield()
-   *   // Spoiler:  exactly that.
+   *   //               .update(dashboardReadyLens, true)
+   *   //               .yield()
    * </pre>
    */
   @Test
@@ -481,12 +463,8 @@ public class Tutorial01_ForStateBasics {
   void exercise9a_basicToStateBridge() {
     Monad<IdKind.Witness> idMonad = Instances.monad(id());
 
-    // TODO: Use For.from() then .toState() to bridge into ForState
-    Kind<IdKind.Witness, Dashboard> result =
-        For.from(idMonad, Id.of("Alice"))
-            .toState(name -> new Dashboard(name, 0, false))
-            .update(dashboardReadyLens, true)
-            .yield();
+    // TODO: Build a dashboard from the name and mark it ready.
+    Kind<IdKind.Witness, Dashboard> result = answerRequired();
 
     Dashboard dashboard = IdKindHelper.ID.unwrap(result);
     assertThat(dashboard.user()).isEqualTo("Alice");
@@ -497,9 +475,14 @@ public class Tutorial01_ForStateBasics {
    * Exercise 9b: toState with multiple accumulated values.
    *
    * <pre>
-   *   // Nudge:    For.from(...).from(fn) accumulates values; toState takes a multi-arg constructor.
-   *   // Strategy: .toState((name, count) -&gt; new Dashboard(name, count, false))
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    The dashboard needs the name and a count derived from it.
+   *   // Strategy: from gathers the length. toState takes a function of both values, then modify scales the count and update sets readiness.
+   *   // Spoiler:  For.from(idMonad, Id.of("Bob"))
+   *   //               .from(name -&gt; Id.of(name.length()))
+   *   //               .toState((name, count) -&gt; new Dashboard(name, count, false))
+   *   //               .modify(dashboardCountLens, c -&gt; c * 10)
+   *   //               .update(dashboardReadyLens, true)
+   *   //               .yield()
    * </pre>
    */
   @Test
@@ -507,14 +490,8 @@ public class Tutorial01_ForStateBasics {
   void exercise9b_multiValueToStateBridge() {
     Monad<IdKind.Witness> idMonad = Instances.monad(id());
 
-    // TODO: Accumulate name and count with For, then bridge to ForState
-    Kind<IdKind.Witness, Dashboard> result =
-        For.from(idMonad, Id.of("Bob"))
-            .from(name -> Id.of(name.length()))
-            .toState((name, count) -> new Dashboard(name, count, false))
-            .modify(dashboardCountLens, c -> c * 10)
-            .update(dashboardReadyLens, true)
-            .yield();
+    // TODO: Build a dashboard from the name and its length, scale the count and mark it ready.
+    Kind<IdKind.Witness, Dashboard> result = answerRequired();
 
     Dashboard dashboard = IdKindHelper.ID.unwrap(result);
     assertThat(dashboard.user()).isEqualTo("Bob");
@@ -526,9 +503,19 @@ public class Tutorial01_ForStateBasics {
    * Exercise 9c: toState preserves MonadZero filtering across the bridge.
    *
    * <pre>
-   *   // Nudge:    when() works on the bridged state because Maybe is a MonadZero.
-   *   // Strategy: For.from(maybeMonad, MAYBE.just(...)).toState(...).when(d -&gt; d.count() &gt; 5)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    A rejected count should leave the workflow empty.
+   *   // Strategy: toState takes the name and count. when checks the count and update sets readiness on the passing path.
+   *   // Spoiler:  passResult = For.from(maybeMonad, MAYBE.just("Grace"))
+   *   //               .from(name -&gt; MAYBE.just(8))
+   *   //               .toState((name, count) -&gt; new Dashboard(name, count, false))
+   *   //               .when(d -&gt; d.count() &gt; 5)
+   *   //               .update(dashboardReadyLens, true)
+   *   //               .yield()
+   *   //           failResult = For.from(maybeMonad, MAYBE.just("Hank"))
+   *   //               .from(name -&gt; MAYBE.just(2))
+   *   //               .toState((name, count) -&gt; new Dashboard(name, count, false))
+   *   //               .when(d -&gt; d.count() &gt; 5)
+   *   //               .yield()
    * </pre>
    */
   @Test
@@ -536,21 +523,10 @@ public class Tutorial01_ForStateBasics {
   void exercise9c_filterableToStateBridge() {
     MonadZero<MaybeKind.Witness> maybeMonad = Instances.monadZero(maybe());
 
-    // TODO: Bridge from For into ForState with Maybe, then apply a guard
-    Kind<MaybeKind.Witness, Dashboard> passResult =
-        For.from(maybeMonad, MAYBE.just("Grace"))
-            .from(name -> MAYBE.just(8))
-            .toState((name, count) -> new Dashboard(name, count, false))
-            .when(d -> d.count() > 5) // guard passes
-            .update(dashboardReadyLens, true)
-            .yield();
+    // TODO: Build both dashboards and apply the count guard.
+    Kind<MaybeKind.Witness, Dashboard> passResult = answerRequired();
 
-    Kind<MaybeKind.Witness, Dashboard> failResult =
-        For.from(maybeMonad, MAYBE.just("Hank"))
-            .from(name -> MAYBE.just(2))
-            .toState((name, count) -> new Dashboard(name, count, false))
-            .when(d -> d.count() > 5) // guard fails
-            .yield();
+    Kind<MaybeKind.Witness, Dashboard> failResult = answerRequired();
 
     Maybe<Dashboard> pass = MAYBE.narrow(passResult);
     assertThatMaybe(pass)
