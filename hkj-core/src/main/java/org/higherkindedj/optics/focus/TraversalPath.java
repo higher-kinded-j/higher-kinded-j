@@ -13,10 +13,6 @@ import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
-import org.higherkindedj.hkt.constant.Const;
-import org.higherkindedj.hkt.constant.ConstApplicative;
-import org.higherkindedj.hkt.constant.ConstKind;
-import org.higherkindedj.hkt.constant.ConstKindHelper;
 import org.higherkindedj.hkt.effect.ListPath;
 import org.higherkindedj.hkt.effect.MaybePath;
 import org.higherkindedj.hkt.effect.NonDetPath;
@@ -630,24 +626,12 @@ public sealed interface TraversalPath<S extends @Nullable Object, A extends @Nul
   /**
    * Views this path as a Fold.
    *
-   * <p>This method converts the underlying Traversal to a Fold using the Const applicative, which
-   * is the standard functional programming approach for this conversion.
+   * <p>This delegates to {@link Traversal#asFold()} on the underlying traversal.
    *
    * @return a Fold view of the underlying traversal
    */
   default Fold<S, A> asFold() {
-    Traversal<S, A> traversal = toTraversal();
-    return new Fold<>() {
-      @Override
-      public <M> M foldMap(Monoid<M> monoid, Function<? super A, ? extends M> f, S source) {
-        ConstApplicative<M> constApp = new ConstApplicative<>(monoid);
-        Kind<ConstKind.Witness<M>, S> result =
-            traversal.modifyF(
-                a -> ConstKindHelper.CONST.widen(new Const<>(f.apply(a))), source, constApp);
-        Const<M, S> finalConst = ConstKindHelper.CONST.narrow(result);
-        return finalConst.value();
-      }
-    };
+    return toTraversal().asFold();
   }
 
   // ===== Debugging =====
