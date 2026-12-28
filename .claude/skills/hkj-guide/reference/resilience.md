@@ -44,10 +44,14 @@ from cleanup are kept in either case.
 `EitherPath` is eager (there is no effect left to re-run), so its combinators are static and take a
 thunk that rebuilds the step:
 
+<!-- verify -->
 ```java
 EitherPath<ApiError, Response> r =
-    EitherPath.withRetry(() -> callService(request), retryPolicy);
+    EitherPath.withRetry(() -> Path.either(callService(request)), retryPolicy);
 ```
+
+As on a `VResultPath`, a `Left` is retried only if you pass a predicate that selects it,
+`withRetry(thunk, retryOn, policy)`. Without one, only an exception the thunk throws is.
 
 ---
 
@@ -120,11 +124,11 @@ Retries a failing operation with configurable backoff. Assumes transient failure
 
 <!-- verify -->
 ```java
-RetryPolicy.fixed(3, Duration.ofMillis(100));                    // Same delay every attempt
-RetryPolicy.exponentialBackoff(5, Duration.ofSeconds(1));         // Doubling: 1s, 2s, 4s, 8s, 16s
-RetryPolicy.exponentialBackoffWithJitter(5, Duration.ofSeconds(1)); // Randomized exponential (prevents thundering herd)
-RetryPolicy.linear(5, Duration.ofMillis(200));                    // Linear: 200ms, 400ms, 600ms...
-RetryPolicy.noRetry();                                            // Fail immediately
+RetryPolicy.fixed(3, Duration.ofMillis(100));                    // 3 attempts, 100ms between them
+RetryPolicy.exponentialBackoff(5, Duration.ofSeconds(1));         // 5 attempts, so 4 waits: 1s, 2s, 4s, 8s
+RetryPolicy.exponentialBackoffWithJitter(5, Duration.ofSeconds(1)); // 1s, then random up to 2s, 4s, 8s (spreads out clients that failed together)
+RetryPolicy.linear(5, Duration.ofMillis(200));                    // 4 waits: 200ms, 400ms, 600ms, 800ms
+RetryPolicy.noRetry();                                            // One attempt
 ```
 
 ### Configuration (immutable: methods return new instances)
@@ -133,10 +137,14 @@ RetryPolicy.noRetry();                                            // Fail immedi
 ```java
 RetryPolicy policy = RetryPolicy.exponentialBackoff(5, Duration.ofMillis(100))
     .withMaxDelay(Duration.ofSeconds(30))   // Cap maximum wait
-    .retryOn(IOException.class)             // Only retry specific exceptions
-    .retryIf(ex -> ex instanceof IOException || ex instanceof TimeoutException)  // Custom predicate
+    .retryIf(ex -> ex instanceof IOException || ex instanceof TimeoutException)  // Which to retry
     .onRetry(event -> log.warn("Retry #{}: {}", event.attemptNumber(), event.lastException().getMessage()));
 ```
+
+`.retryOn(IOException.class)` is the short form for one class. `retryOn` and `retryIf` set the same rule,
+so the later one replaces the earlier. Both see the exception as `withRetry` receives it. On an `IOPath`,
+a `withCircuitBreaker`, `withBulkhead` or `withTimeout` inside the retry wraps a checked exception, so
+match its cause: `.retryIf(ex -> ex.getCause() instanceof IOException)`. A `VTaskPath` does not wrap it.
 
 Let the failure choose the wait: a server's `Retry-After`, or an open circuit's time left. The hint
 replaces the backoff delay, with no jitter, and `maxDelay` caps each hinted wait; an empty hint keeps
@@ -174,23 +182,24 @@ RetryPolicy policy = RetryPolicy.builder()
 
 ### Usage
 
+<!-- verify -->
 ```java
-// Direct execution
-String result = Retry.execute(policy, () -> httpClient.get(url));
+// Direct execution: a Supplier throws only unchecked exceptions, so the policy must retry those
+Response direct = Retry.execute(retryPolicy, () -> httpClient.get(url));
 
 // Wrap VTask (lazy: nothing runs until run()/runSafe()/runAsync())
-VTask<String> resilient = Retry.retryTask(VTask.of(() -> httpClient.get(url)), policy);
+VTask<Response> resilient = Retry.retryTask(VTask.of(() -> httpClient.get(url)), policy);
 
 // With fallback on exhaustion
-VTask<String> withFallback = Retry.retryTaskWithFallback(task, policy, lastError -> "default");
+VTask<Response> withFallback =
+    Retry.retryTaskWithFallback(VTask.of(() -> httpClient.get(url)), policy, lastError -> Response.fallback());
 
 // With recovery task
-VTask<String> withRecovery = Retry.retryTaskWithRecovery(task, policy, err -> VTask.of(() -> backup.get(url)));
-
-// IOPath / VTaskPath integration
-IOPath<Response> resilient = Path.io(() -> httpClient.get(url))
-    .withRetry(RetryPolicy.exponentialBackoff(3, Duration.ofSeconds(1)));
+VTask<Response> withRecovery =
+    Retry.retryTaskWithRecovery(VTask.of(() -> httpClient.get(url)), policy, lastError -> VTask.of(() -> backup.get(url)));
 ```
+
+On an `IOPath` or a `VTaskPath`, chain `.withRetry(policy)` instead.
 
 All retries exhausted throws `RetryExhaustedException` (cause = last failure); an open circuit's
 `CircuitOpenException` is rethrown as is, and `retryTaskWithFallback`/`retryTaskWithRecovery` recover
@@ -259,26 +268,30 @@ Coordinates multi-step distributed operations with compensating transactions. On
 
 ### Creating a Saga
 
+<!-- verify -->
 ```java
 // Direct chaining
 Saga<String> saga = Saga.of(
         VTask.of(() -> paymentService.charge(order)),
-        paymentId -> paymentService.refund(paymentId))
+        paymentId -> { paymentService.refund(paymentId); })
     .andThen(paymentId -> Saga.of(
-        VTask.of(() -> inventoryService.reserve(order)),
-        reservationId -> inventoryService.release(reservationId)))
+        VTask.of(() -> inventoryService.reserve(order, paymentId)),
+        reservationId -> { inventoryService.release(reservationId); }))
     .andThen(reservationId -> Saga.of(
         VTask.of(() -> shippingService.schedule(order)),
-        trackingId -> shippingService.cancel(trackingId)));
+        trackingId -> { shippingService.cancel(trackingId); }));
+```
 
+<!-- verify -->
+```java
 // SagaBuilder (named steps for error reporting)
 Saga<String> saga = SagaBuilder.start()
     .step("charge-payment",
         VTask.of(() -> paymentService.charge(order)),
-        paymentId -> paymentService.refund(paymentId))
+        paymentId -> { paymentService.refund(paymentId); })
     .step("reserve-inventory",
         paymentId -> VTask.of(() -> inventoryService.reserve(order, paymentId)),
-        reservationId -> inventoryService.release(reservationId))
+        reservationId -> { inventoryService.release(reservationId); })
     .stepNoCompensation("send-confirmation",  // Idempotent step, no undo needed
         reservationId -> VTask.of(() -> emailService.sendConfirmation(order, reservationId)))
     .build();
@@ -303,14 +316,14 @@ Maybe<Saga<Unit>> reserveAll = switch (steps) {
 
 ### Running
 
+<!-- verify -->
 ```java
-// run(): throws on failure
-VTask<String> execution = saga.run();
-Try<String> result = execution.runSafe();
+// run(): a VTask that fails with the step's own exception, or with a SagaExecutionException
+// (the step's exception is its cause) if undoing an earlier step failed too
+Try<String> result = saga.run().runSafe();
 
-// runSafe(): returns Either<SagaError, String> with full details
-VTask<Either<SagaError, String>> safe = saga.runSafe();
-Either<SagaError, String> result = safe.run();
+// runSafe(): a VTask of Either<SagaError, String>, with what was undone
+Either<SagaError, String> outcome = saga.runSafe().run();
 // SagaError: .failedStep(), .originalError(), .allCompensationsSucceeded(), .compensationFailures()
 ```
 
@@ -347,7 +360,8 @@ Bulkhead configured = Bulkhead.create(BulkheadConfig.builder()
 <!-- verify -->
 ```java
 VTask<Result> guarded = bulkhead.protect(VTask.of(() -> database.query(sql)));
-// Throws BulkheadFullException when full
+// When full, a call waits up to waitTimeout for a permit, then fails with BulkheadFullException.
+// It fails at once if maxWait is set and that many calls are waiting already
 
 // Inspect state
 bulkhead.availablePermits();
@@ -387,8 +401,9 @@ VResultPath<ApiError, Response> resilient =
 Every retry stops at the first `CircuitOpenException` the breaker inside it throws, fluent, built or
 by hand (`Retry.retryTask`), unless its policy retries the rejection and waits it out with
 `delayFrom(RetryAfterHint::read)`, up to `maxDelay`; a `retryOn` that names other failures stops
-there all the same. `retryOn` matches the class thrown, not its cause: an `IOPath` supplier throws
-`UncheckedIOException`, never a checked `IOException`. On `VResultPath` with `onOpen`, the open
+there all the same. `retryOn` matches the class thrown, not its cause: a `Path.io` supplier throws
+`UncheckedIOException`, never a checked `IOException`. On an `IOPath`, a breaker, bulkhead or timeout
+inside the retry wraps the `IOException` that `Path.ioCallable` throws, so match the cause there. On `VResultPath` with `onOpen`, the open
 circuit is a `Left` that stop does not reach: `withRetry(policy)` never retries it, but a `retryOn`
 predicate that selects it retries it, so leave it out unless the policy reads its wait. Chaining
 the breaker after the retry costs the breaker its count: it sees a whole retry loop as one call, a
@@ -411,12 +426,13 @@ VTask<Response> resilient = Resilience.<Response>builder(
 
 ### Convenience Methods
 
+<!-- verify -->
 ```java
 // Circuit breaker + retry
-VTask<String> p = Resilience.withCircuitBreakerAndRetry(task, breaker, retryPolicy);
+VTask<String> two = Resilience.withCircuitBreakerAndRetry(task, breaker, retryPolicy);
 
 // All three core patterns (bulkhead outermost, breaker innermost)
-VTask<String> p = Resilience.protect(task, breaker, retryPolicy, bulkhead);
+VTask<String> three = Resilience.protect(task, breaker, retryPolicy, bulkhead);
 ```
 
 ### Stream Integration

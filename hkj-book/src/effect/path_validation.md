@@ -72,6 +72,8 @@ A list has no label for each element, so `lines` gives each line its position, c
 
 `sku` and `quantity` are checks like `name`. A line is itself an assembly of two fields, so labels nest: `quantity` inside line `1` inside `lines` reads `lines.1.quantity`. [Accumulating Assembly](../monads/validated_assembly.md) has the rest of the builder, including a record whose constructor can refuse its fields.
 
+If a missing line should report `must not be null` instead of `is required`, [checking a list](../monads/validated_assembly.md#checking-a-list) shows the shorter `Validated.traverse` form.
+
 ### Joining the railway {#joining-the-railway}
 
 The steps after validation each need the one before, so they belong on an `EitherPath`. `toEitherPath()` moves the result across, with every error kept as the `Left`:

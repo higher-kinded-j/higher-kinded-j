@@ -1673,9 +1673,10 @@ interface EndpointOpticsSpec extends OpticsSpec<Endpoint> {
 
 ### "@ViaCopyAndSet: copyConstructor names '...', which is not public and so cannot be named from '...'"
 
-The generated optics class has to write the cast, so it has to be able to name the type. A package-private supertype is invisible from the package the optics class is generated into, even though `new S(source)`, which never names it, would have compiled.
+The generated optics class has to write the cast, so it has to be able to name the type. A package-private supertype is invisible from the package the optics class is generated into, even though `new S(source)`, which never names it, would have compiled. A `private` nested supertype, or one nested in a `private` type, is invisible from every package, the one that declares it included.
 
-**Fix.** Name a public supertype, generate into that package with `@ImportOptics(targetPackage = ...)`, or drop the attribute.
+**Fix.** Name a public supertype, generate into that package with `@ImportOptics(targetPackage = ...)`, or drop the attribute. Where a `private` type hides the supertype, `targetPackage` alone does not reach it. Remove `private` from that type, which is enough when the optics class is generated into the same package. For any other package, make the supertype and each type that encloses it `public`.
+
 ### "@ViaCopyAndSet: copyConstructor names '...', which '...' reaches as '...', and no constructor accepts"
 
 The name is a genuine supertype, but no single-argument constructor of `S` takes the type `S` actually reaches it as. `java.lang.Object` and marker interfaces such as `Serializable` reach this often.

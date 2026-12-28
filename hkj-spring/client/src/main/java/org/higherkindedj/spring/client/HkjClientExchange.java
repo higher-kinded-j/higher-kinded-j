@@ -281,7 +281,9 @@ public final class HkjClientExchange {
         event = null;
         data.setLength(0);
       } else if (line.startsWith("event:")) {
-        event = line.substring("event:".length()).trim();
+        // SSE drops one space after the colon; any other white space belongs to the name.
+        String name = line.substring("event:".length());
+        event = name.startsWith(" ") ? name.substring(1) : name;
       } else if (line.startsWith("data:")) {
         if (!data.isEmpty()) {
           data.append('\n');

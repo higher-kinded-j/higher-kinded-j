@@ -12,8 +12,7 @@ import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
 import java.util.Arrays;
 import java.util.List;
 import org.higherkindedj.hkt.Kind;
-import org.higherkindedj.hkt.MonadError;
-import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.MonadZero;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.MaybePath;
 import org.higherkindedj.hkt.either.Either;
@@ -76,7 +75,7 @@ public class Tutorial03_ForTraverseComprehension {
     throw new UnsupportedOperationException("Replace this with your answer");
   }
 
-  private final MonadError<MaybeKind.Witness, Unit> maybeMonad = Instances.monadError(maybe());
+  private final MonadZero<MaybeKind.Witness> maybeMonad = Instances.monadZero(maybe());
   private final ListTraverse listTraverse = ListTraverse.INSTANCE;
 
   // --- Domain models for exercises ---
@@ -282,9 +281,9 @@ public class Tutorial03_ForTraverseComprehension {
   /**
    * Exercise 6: Filter after traverse using a predicate on the result.
    *
-   * <p>Using {@code For.from()} instead of {@code For.from()} enables the {@code .when()} guard.
-   * After traverse, you can apply a predicate to decide whether the result should be kept (Just) or
-   * discarded (Nothing).
+   * <p>The {@code .when()} guard is available because {@code maybeMonad} is a {@code MonadZero},
+   * which has an empty value to fall back on. After traverse, you can apply a predicate to decide
+   * whether the result should be kept (Just) or discarded (Nothing).
    *
    * <p>Task: Parse prices, then use when to keep the result only if the sum exceeds 50.
    */
@@ -302,7 +301,7 @@ public class Tutorial03_ForTraverseComprehension {
       //       2. .traverse(listTraverse, list -> LIST.widen(list), (String s) -> safeParseInt(s))
       //       3. .when(t -> { sum from LIST.narrow(t._2()) is > 50 })
       //       4. .yield((original, traversed) -> LIST.narrow(traversed))
-      // Hint: Use For.from() to enable when(); the predicate receives a Tuple2
+      // Hint: The predicate receives a Tuple2
       Kind<MaybeKind.Witness, List<Integer>> result = answerRequired();
 
       Maybe<List<Integer>> maybe = MAYBE.narrow(result);

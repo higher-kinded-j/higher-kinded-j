@@ -10,7 +10,10 @@ import com.google.testing.compile.JavaFileObjects;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.Writer;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -19,6 +22,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
@@ -34,6 +38,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -124,17 +129,24 @@ class MappingProcessorRoundsTest {
   @TempDir Path tmp;
 
   /**
-   * Writes the given sources in its first round, standing in for any processor whose output a
-   * mapping names.
+   * Writes the given sources in its first round, or in a later one, standing in for any processor
+   * whose output a mapping names.
    */
   private static final class TypeWriter extends AbstractProcessor {
 
     private final Map<String, String> sources;
+    private final int writes;
     private final Set<String> roots = new LinkedHashSet<>();
-    private boolean written;
+    private int round;
 
     TypeWriter(Map<String, String> sources) {
+      this(sources, 1);
+    }
+
+    /** Writes the sources in round {@code writes}, and an unrelated type in each before it. */
+    TypeWriter(Map<String, String> sources, int writes) {
       this.sources = sources;
+      this.writes = writes;
     }
 
     /**
@@ -159,8 +171,11 @@ class MappingProcessorRoundsTest {
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
       ElementFilter.typesIn(roundEnv.getRootElements())
           .forEach(root -> roots.add(root.getQualifiedName().toString()));
-      if (!written) {
-        written = true;
+      round++;
+      if (round < writes) {
+        write("Step" + round, "final class Step" + round + " {}");
+      }
+      if (round == writes) {
         // In name order, so the next round's roots come in the same order on every run.
         new TreeMap<>(sources).forEach(this::write);
       }
@@ -973,9 +988,15 @@ class MappingProcessorRoundsTest {
     }
   }
 
-  @Test
+  @ParameterizedTest(name = "{0} from {1}")
+  @CsvSource({
+    "Money, MoneyDto",
+    "java.util.List<Money>, java.util.List<MoneyDto>",
+    "Money[], MoneyDto[]"
+  })
   @DisplayName("a spec over a dependency's records waits with the waiting spec it nests through")
-  void aSpecOverClassFileRecordsWaitsWithTheSpecItNests() throws IOException {
+  void aSpecOverClassFileRecordsWaitsWithTheSpecItNests(String total, String totalDto)
+      throws IOException {
     Compilation library =
         javac()
             .compile(
@@ -991,11 +1012,12 @@ class MappingProcessorRoundsTest {
 
                       public record MoneyDto(String amount) {}
 
-                      public record Order(String id, Money total) {}
+                      public record Order(String id, %s total) {}
 
-                      public record OrderDto(String id, MoneyDto total) {}
+                      public record OrderDto(String id, %s total) {}
                     }
-                    """));
+                    """
+                        .formatted(total, totalDto)));
     assertThat(library).succeeded();
     Path libraryClasses = GeneratorTestHelper.classDirectory(library, tmp.resolve("library"));
     Compilation compilation =
@@ -2458,6 +2480,14 @@ class MappingProcessorRoundsTest {
           + " processor write it.";
     }
 
+    /** The refusal of {@code spec}, nesting through {@code refused}, as a build reports it. */
+    private static String nestingRefusal(String annotation, String spec, String refused) {
+      return "ERROR: %s: the Impl of '%s.%s' cannot be generated in this compilation. It nests"
+              .formatted(annotation, PKG, spec)
+          + " through '%s.%s', which is refused in this compilation.".formatted(PKG, refused)
+          + " Correct what the error on that spec says, and this Impl is generated too.";
+    }
+
     @ParameterizedTest(name = "{0}")
     @EnumSource(Naming.class)
     @DisplayName(
@@ -2586,7 +2616,7 @@ class MappingProcessorRoundsTest {
     @Test
     @DisplayName(
         "a refused spec is not nested, so no Impl names the one it never gets, and the spec"
-            + " nesting its pair is refused for want of it")
+            + " nesting its pair is refused, naming it")
     void aRefusedSpecIsNotNested() throws IOException {
       // javac's placeholder for the hidden domain passes for any type, so the refused spec would
       // otherwise register as mapping the pair the order nests.
@@ -2610,11 +2640,9 @@ class MappingProcessorRoundsTest {
       Assertions.assertThat(fromClassNames.generated())
           .doesNotContainKey(PKG_PATH + "/OrderMappingImpl.java");
       Assertions.assertThat(fromClassNames.diagnostics())
-          .hasSize(2)
-          .contains(refusal("@GenerateMapping", "TagMapping", "Tag"))
-          .anySatisfy(
-              error ->
-                  Assertions.assertThat(error).contains("'OrderDto.tag' has no usable source"));
+          .containsExactlyInAnyOrder(
+              refusal("@GenerateMapping", "TagMapping", "Tag"),
+              nestingRefusal("@GenerateMapping", "OrderMapping", "TagMapping"));
     }
 
     @Test
@@ -2642,11 +2670,864 @@ class MappingProcessorRoundsTest {
           .containsKeys(PKG_PATH + "/TagMappingImpl.java", PKG_PATH + "/OrderMappingImpl.java");
       Assertions.assertThat(fromClassNames.succeeded()).isFalse();
       Assertions.assertThat(fromClassNames.diagnostics())
+          .containsExactlyInAnyOrder(
+              refusal("@GenerateMapping", "TagMapping", "Tag"),
+              nestingRefusal("@GenerateMapping", "OrderMapping", "TagMapping"));
+    }
+
+    /**
+     * A wire bean read from its class file, beside a type another processor writes that the bean
+     * analysis reads: one the bean inherits from, or one its builder is or inherits from.
+     */
+    enum BeanReading {
+      SUPERCLASS("Base", BASE, List.of(ORDER_NOTE, BEAN_EXTENDING_BASE)),
+      SUPERCLASS_WITH_EVERY_PROPERTY(
+          "Base",
+          BASE,
+          List.of(
+              source("Order", "public record Order(String id) {}"),
+              source("OrderDto", "public class OrderDto extends Base {}"))),
+      SUPERCLASS_BEHIND_A_CLASS_FILE(
+          "Base",
+          BASE,
+          List.of(ORDER_NOTE, MID, source("OrderDto", noteBean("OrderDto extends Mid")))),
+      INTERFACE_WITH_ACCESSORS(
+          "HasId",
+          """
+          public interface HasId {
+            default String getId() { return "x"; }
+            default void setId(String id) {}
+          }
+          """,
+          List.of(ORDER_NOTE, source("OrderDto", noteBean("OrderDto implements HasId")))),
+      EMPTY_INTERFACE(
+          "Marker",
+          "public interface Marker {}",
+          List.of(
+              source("Order", "public record Order(String note) {}"),
+              source("OrderDto", noteBean("OrderDto implements Marker")))),
+      BUILDER(
+          "OrderDtoBuilder",
+          """
+          public class OrderDtoBuilder {
+            private String id;
+            public OrderDtoBuilder id(String id) { this.id = id; return this; }
+            public OrderDto build() { return new OrderDto(id); }
+          }
+          """,
+          List.of(source("Order", "public record Order(String id) {}"), BUILT_BEAN)),
+      BUILDER_SUPERCLASS(
+          "BuilderBase",
+          """
+          public class BuilderBase {
+            protected String id;
+            public OrderDtoBuilder id(String id) { this.id = id; return (OrderDtoBuilder) this; }
+          }
+          """,
+          List.of(
+              source("Order", "public record Order(String id) {}"),
+              BUILT_BEAN,
+              source(
+                  "OrderDtoBuilder",
+                  """
+                  public class OrderDtoBuilder extends BuilderBase {
+                    public OrderDto build() { return new OrderDto(id); }
+                  }
+                  """)));
+
+      private final String written;
+      private final String body;
+      private final List<JavaFileObject> sources;
+
+      BeanReading(String written, String body, List<JavaFileObject> sources) {
+        this.written = written;
+        this.body = body;
+        this.sources = Stream.concat(sources.stream(), Stream.of(ORDER_MAPPING)).toList();
+      }
+    }
+
+    /** A bean's {@code id}, as a superclass another processor writes declares it. */
+    private static final String BASE =
+        """
+        public class Base {
+          private String id;
+          public String getId() { return id; }
+          public void setId(String id) { this.id = id; }
+        }
+        """;
+
+    /** The source of a bean with a {@code note} of its own, declared as {@code declaration}. */
+    private static String noteBean(String declaration) {
+      return """
+          public class %s {
+            private String note;
+            public String getNote() { return note; }
+            public void setNote(String note) { this.note = note; }
+          }
+          """
+          .formatted(declaration);
+    }
+
+    private static final JavaFileObject ORDER_NOTE =
+        source("Order", "public record Order(String id, String note) {}");
+
+    private static final JavaFileObject BEAN_EXTENDING_BASE =
+        source("OrderDto", noteBean("OrderDto extends Base"));
+
+    private static final JavaFileObject MID = source("Mid", "public class Mid extends Base {}");
+
+    private static final JavaFileObject BUILT_BEAN =
+        source(
+            "OrderDto",
+            """
+            public class OrderDto {
+              private final String id;
+              OrderDto(String id) { this.id = id; }
+              public String getId() { return id; }
+              public static OrderDtoBuilder builder() { return new OrderDtoBuilder(); }
+            }
+            """);
+
+    private static final JavaFileObject ORDER_MAPPING = spec("OrderMapping", "Order", "OrderDto");
+
+    /** Builds {@code sources} from clean, then again after a change to {@code recompiled}. */
+    private Reprocessing.Run afterAChange(
+        List<JavaFileObject> sources,
+        List<JavaFileObject> recompiled,
+        Supplier<List<Processor>> writer)
+        throws IOException {
+      return Reprocessing.fromClassNames(
+          tmp.resolve("class-names"), sources, recompiled, List.of("-parameters"), writer);
+    }
+
+    private static Supplier<List<Processor>> writing(String type, String body) {
+      return () -> List.of(new TypeWriter(Map.of(type, body)));
+    }
+
+    /** Asserts that a build refused the order's spec over {@code type}, and nothing else. */
+    private static void assertOrderRefused(Reprocessing.Run run, String type) {
+      Assertions.assertThat(run.succeeded()).isFalse();
+      Assertions.assertThat(run.generated()).doesNotContainKey(PKG_PATH + "/OrderMappingImpl.java");
+      Assertions.assertThat(run.diagnostics())
+          .containsExactly(refusal("@GenerateMapping", "OrderMapping", type));
+    }
+
+    /** The last round's report that {@code from}'s class file names a type no round wrote. */
+    private static String neverWritten(String spec, String from, String type) {
+      return "ERROR: @GenerateMapping: generated nothing for '%s.%s'.".formatted(PKG, spec)
+          + " '%s.%s', read from a class file, names '%s.%s',".formatted(PKG, from, PKG, type)
+          + " which no round this processor was called in wrote. Restore what writes it, or build"
+          + " from clean, where javac reports each source that names it if nothing writes it.";
+    }
+
+    /** A bean wire for {@link #ORDER}, nesting its tag. */
+    private static final JavaFileObject ORDER_DTO_BEAN =
+        source(
+            "OrderDto",
+            """
+            public class OrderDto {
+              private String id;
+              private TagDto tag;
+              public String getId() { return id; }
+              public void setId(String id) { this.id = id; }
+              public TagDto getTag() { return tag; }
+              public void setTag(TagDto tag) { this.tag = tag; }
+            }
+            """);
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(BeanReading.class)
+    @DisplayName(
+        "a spec is refused, not generated without the accessors, where its wire bean's class file"
+            + " takes them from a type javac hides")
+    void aSpecReadingABeansAccessorsFromAHiddenTypeIsRefused(BeanReading reading)
+        throws IOException {
+      assertOrderRefused(
+          afterAChange(reading.sources, List.of(), writing(reading.written, reading.body)),
+          reading.written);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(
+        value = BeanReading.class,
+        names = {"SUPERCLASS", "BUILDER"})
+    @DisplayName("a spec waits past the first round for a type its wire bean's class file reads")
+    void aSpecWaitsForATypeWrittenInALaterRound(BeanReading reading) throws IOException {
+      assertOrderRefused(
+          afterAChange(
+              reading.sources,
+              List.of(),
+              () -> List.of(new TypeWriter(Map.of(reading.written, reading.body), 2))),
+          reading.written);
+    }
+
+    @Test
+    @DisplayName(
+        "a recompiled spec is refused over a hidden type its wire bean inherits from through a"
+            + " class file")
+    void aRecompiledSpecReadingAHiddenSuperclassIsRefused() throws IOException {
+      assertOrderRefused(
+          afterAChange(
+              BeanReading.SUPERCLASS.sources, List.of(ORDER_MAPPING), writing("Base", BASE)),
+          "Base");
+    }
+
+    @Test
+    @DisplayName(
+        "a spec waits for a type a recompiled class names, where its wire bean reaches that class"
+            + " through a class file")
+    void aSpecWaitsForWhatARecompiledSuperclassNames() throws IOException {
+      // Only the recompiled class names the type, so javac resolves it once a round writes it.
+      List<JavaFileObject> sources = BeanReading.SUPERCLASS_BEHIND_A_CLASS_FILE.sources;
+      Reprocessing.Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"), sources, List.of("-parameters"), writing("Base", BASE));
+
+      Assertions.assertThat(fromSource.generated().get(PKG_PATH + "/OrderMappingImpl.java"))
+          .contains("setId(");
+      Assertions.assertThat(afterAChange(sources, List.of(MID), writing("Base", BASE)))
+          .isEqualTo(fromSource);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(
+        value = BeanReading.class,
+        names = {"SUPERCLASS", "BUILDER"})
+    @DisplayName(
+        "a spec whose wire bean's class file reads a type nothing writes again says so, where the"
+            + " build would otherwise succeed without the Impl")
+    void aTypeNotWrittenAgainIsReported(BeanReading reading) throws IOException {
+      Iterator<Map<String, String>> builds =
+          List.of(Map.of(reading.written, reading.body), Map.<String, String>of()).iterator();
+
+      Reprocessing.Run run =
+          afterAChange(reading.sources, List.of(), () -> List.of(new TypeWriter(builds.next())));
+
+      Assertions.assertThat(run.succeeded()).isFalse();
+      Assertions.assertThat(run.generated()).doesNotContainKey(PKG_PATH + "/OrderMappingImpl.java");
+      Assertions.assertThat(run.diagnostics())
+          .containsExactly(neverWritten("OrderMapping", "OrderDto", reading.written));
+    }
+
+    @Test
+    @DisplayName(
+        "a spec whose own class file names a type nothing writes again says so, and one nesting it"
+            + " generates nothing either")
+    void aHandedOverSpecsTypeNotWrittenAgainIsReported() throws IOException {
+      Iterator<Map<String, String>> builds =
+          List.of(Map.of("Tag", TAG), Map.<String, String>of()).iterator();
+
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(TAG_DTO, TAG_MAPPING, ORDER, ORDER_DTO_BEAN, ORDER_MAPPING),
+              List.of(),
+              () -> List.of(new TypeWriter(builds.next())));
+
+      Assertions.assertThat(run.succeeded()).isFalse();
+      Assertions.assertThat(run.generated()).isEmpty();
+      Assertions.assertThat(run.diagnostics())
+          .containsExactly(neverWritten("TagMapping", "TagMapping", "Tag"));
+    }
+
+    @Test
+    @DisplayName("a type a handed-over spec's method names, not written again, is reported too")
+    void aHandedOverSpecsMethodTypeNotWrittenAgainIsReported() throws IOException {
+      Iterator<Map<String, String>> builds =
+          List.of(Map.of("Tag", TAG), Map.<String, String>of()).iterator();
+
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  source("Order", "public record Order(String id) {}"),
+                  source("OrderDto", "public record OrderDto(String id) {}"),
+                  source(
+                      "OrderMapping",
+                      """
+                      @GenerateMapping
+                      public interface OrderMapping extends MappingSpec<Order, OrderDto> {
+                        default Tag helper() {
+                          return null;
+                        }
+                      }
+                      """)),
+              List.of(),
+              () -> List.of(new TypeWriter(builds.next())));
+
+      Assertions.assertThat(run.succeeded()).isFalse();
+      Assertions.assertThat(run.generated()).isEmpty();
+      Assertions.assertThat(run.diagnostics())
+          .containsExactly(neverWritten("OrderMapping", "OrderMapping", "Tag"));
+    }
+
+    @Test
+    @DisplayName(
+        "a record component's type nothing writes again stays javac's error, as it holds no spec"
+            + " back")
+    void aComponentsTypeNotWrittenAgainIsJavacsError() throws IOException {
+      Iterator<Map<String, String>> builds =
+          List.of(Map.of("Tag", TAG), Map.<String, String>of()).iterator();
+
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  ORDER,
+                  source("OrderDto", "public record OrderDto(String id, Tag tag) {}"),
+                  ORDER_MAPPING),
+              List.of(),
+              () -> List.of(new TypeWriter(builds.next())));
+
+      Assertions.assertThat(run.succeeded()).isFalse();
+      Assertions.assertThat(run.generated()).containsKey(PKG_PATH + "/OrderMappingImpl.java");
+      Assertions.assertThat(run.diagnostics())
+          .isNotEmpty()
+          .allSatisfy(error -> Assertions.assertThat(error).contains("class file for"));
+    }
+
+    @Test
+    @DisplayName("a dependency's bean whose superclass is missing holds no spec back")
+    void aDependencysBeanHoldsNoSpecBack() throws IOException {
+      Path library =
+          Reprocessing.unprocessed(
+              tmp.resolve("library"), List.of(source("Base", BASE), BEAN_EXTENDING_BASE));
+      Files.delete(library.resolve(PKG_PATH + "/Base.class"));
+
+      Reprocessing.Run run =
+          Reprocessing.fromSource(
+              tmp.resolve("source"),
+              List.of(library),
+              List.of(source("Order", "public record Order(String note) {}"), ORDER_MAPPING),
+              List.of(),
+              List::of);
+
+      Assertions.assertThat(run.generated()).containsKey(PKG_PATH + "/OrderMappingImpl.java");
+      Assertions.assertThat(run.diagnostics())
+          .noneSatisfy(error -> Assertions.assertThat(error).contains("@GenerateMapping"));
+    }
+
+    /**
+     * An order's pair whose class files name the tag another processor writes only where the
+     * mapping does not read what javac hides of it.
+     */
+    enum Unread {
+      RECORDS_INTERFACE(
+          "public record Order(String id) implements Tag {}",
+          "public record OrderDto(String id) {}",
+          "public interface Tag {}"),
+      BEAN_PROPERTY(
+          "public record Order(Tag tag) {}",
+          """
+          public class OrderDto {
+            private Tag tag;
+            public Tag getTag() { return tag; }
+            public void setTag(Tag tag) { this.tag = tag; }
+          }
+          """,
+          TAG),
+      SUPERCLASS_ARGUMENT(
+          "public record Order(Tag tag) {}", "public class OrderDto extends Tagged<Tag> {}", TAG),
+      COPIED_CLASS(
+          "public record Order(Label label) {}",
+          "public record OrderDto(Label label) {}",
+          TAG_CLASS),
+      UNRELATED_STATIC_METHOD(
+          "public record Order(String id) {}",
+          """
+          public record OrderDto(String id) {
+            public static Tag sample() { return new Tag("x"); }
+          }
+          """,
+          TAG),
+      BEANS_UNRELATED_STATIC_METHODS(
+          "public record Order(String note) {}",
+          """
+          public class OrderDto {
+            private String note;
+            public String getNote() { return note; }
+            public void setNote(String note) { this.note = note; }
+            public static Tag sample() { return new Tag("x"); }
+            public static Tag builder(String id) { return new Tag(id); }
+            static Tag newBuilder() { return new Tag("x"); }
+          }
+          """,
+          TAG);
+
+      private final List<JavaFileObject> sources;
+      private final String tag;
+
+      Unread(String order, String dto, String tag) {
+        this.sources =
+            List.of(
+                source("Order", order),
+                source("OrderDto", dto),
+                source(
+                    "Label",
+                    tag.equals(TAG_CLASS) ? "public class Label extends Tag {}" : "class Label {}"),
+                source(
+                    "Tagged",
+                    """
+                    public class Tagged<T> {
+                      private T tag;
+                      public T getTag() { return tag; }
+                      public void setTag(T tag) { this.tag = tag; }
+                    }
+                    """),
+                ORDER_MAPPING);
+        this.tag = tag;
+      }
+    }
+
+    private static final String TAG_CLASS = "public class Tag {}";
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Unread.class)
+    @DisplayName(
+        "a spec is generated as from source where its class files name a type javac hides only"
+            + " where the mapping does not read it")
+    void aHiddenTypeTheMappingDoesNotReadHoldsNothingBack(Unread unread) throws IOException {
+      Reprocessing.Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"),
+              unread.sources,
+              List.of("-parameters"),
+              writing("Tag", unread.tag));
+
+      Assertions.assertThat(fromSource.generated())
+          .containsKey(PKG_PATH + "/OrderMappingImpl.java");
+      Assertions.assertThat(afterAChange(unread.sources, List.of(), writing("Tag", unread.tag)))
+          .isEqualTo(fromSource);
+    }
+
+    @ParameterizedTest(name = "in {0}")
+    @ValueSource(
+        strings = {
+          "public record BoxDto(OrderDto order) {}",
+          """
+          public class BoxDto {
+            private OrderDto order;
+            public OrderDto getOrder() { return order; }
+            public void setOrder(OrderDto order) { this.order = order; }
+          }
+          """
+        })
+    @DisplayName("a spec nesting a bean whose spec is refused names that spec")
+    void aSpecNestingARefusedBeanNamesItsSpec(String box) throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  ORDER_NOTE,
+                  BEAN_EXTENDING_BASE,
+                  ORDER_MAPPING,
+                  source("Box", "public record Box(Order order) {}"),
+                  source("BoxDto", box),
+                  spec("BoxMapping", "Box", "BoxDto")),
+              List.of(),
+              writing("Base", BASE));
+
+      Assertions.assertThat(run.succeeded()).isFalse();
+      Assertions.assertThat(run.diagnostics())
+          .containsExactlyInAnyOrder(
+              refusal("@GenerateMapping", "OrderMapping", "Base"),
+              nestingRefusal("@GenerateMapping", "BoxMapping", "OrderMapping"));
+    }
+
+    @Test
+    @DisplayName(
+        "a spec nesting a refused spec through a property of its wire bean waits for the refusal,"
+            + " and names that spec")
+    void aSpecNestingARefusedSpecInItsBeanNamesIt() throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(TAG_DTO, TAG_MAPPING, ORDER, ORDER_DTO_BEAN, ORDER_MAPPING),
+              List.of(),
+              writing("Tag", TAG));
+
+      Assertions.assertThat(run.succeeded()).isFalse();
+      Assertions.assertThat(run.diagnostics())
+          .containsExactlyInAnyOrder(
+              refusal("@GenerateMapping", "TagMapping", "Tag"),
+              nestingRefusal("@GenerateMapping", "OrderMapping", "TagMapping"));
+    }
+
+    @ParameterizedTest(name = "in {0}")
+    @ValueSource(
+        strings = {
+          "public record OrderDto(TagDto[] tags) {}",
+          """
+          public class OrderDto {
+            private TagDto[] tags;
+            public TagDto[] getTags() { return tags; }
+            public void setTags(TagDto[] tags) { this.tags = tags; }
+          }
+          """
+        })
+    @DisplayName("a spec nesting a refused spec through an array names that spec")
+    void aSpecNestingARefusedSpecThroughAnArrayNamesIt(String orderDto) throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  TAG_DTO,
+                  TAG_MAPPING,
+                  source("Order", "public record Order(Tag[] tags) {}"),
+                  source("OrderDto", orderDto),
+                  ORDER_MAPPING),
+              List.of(),
+              writing("Tag", TAG));
+
+      Assertions.assertThat(run.succeeded()).isFalse();
+      Assertions.assertThat(run.diagnostics())
+          .containsExactlyInAnyOrder(
+              refusal("@GenerateMapping", "TagMapping", "Tag"),
+              nestingRefusal("@GenerateMapping", "OrderMapping", "TagMapping"));
+    }
+
+    @Test
+    @DisplayName("a merge filled through a refused spec names that spec")
+    void aMergeFilledThroughARefusedSpecNamesIt() throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  CONTACT_DTO,
+                  NAMED,
+                  REACHED,
+                  CARD,
+                  spec("ContactMapping", "Contact", "ContactDto"),
+                  source("CardAssembly", CARD_ASSEMBLY)),
+              List.of(),
+              writing("Contact", "public record Contact(String name) {}"));
+
+      Assertions.assertThat(run.succeeded()).isFalse();
+      Assertions.assertThat(run.diagnostics())
+          .containsExactlyInAnyOrder(
+              refusal("@GenerateMapping", "ContactMapping", "Contact"),
+              nestingRefusal("@GenerateMerge", "CardAssembly", "ContactMapping"));
+    }
+
+    /**
+     * A sealed pair whose circle another processor writes, by what dispatch would say of it: javac
+     * gives the circle as an error type, which it calls the same as each other subtype.
+     */
+    enum Dispatch {
+      NEVER_PRODUCED("Circle", List.of("Circle", "Square"), List.of("CircleDto", "SquareDto")),
+      TARGETED_TWICE("Circle", List.of("Circle", "Square"), List.of("SquareDto", "CircleDto")),
+      MORE_THAN_ONE_SPEC(
+          "Circle",
+          List.of("Circle", "Square", "Line"),
+          List.of("CircleDto", "SquareDto", "LineDto")),
+      NO_SPEC("CircleDto", List.of("Circle", "Square"), List.of("CircleDto", "SquareDto"));
+
+      private final String written;
+      private final List<String> domain;
+      private final List<String> wire;
+
+      Dispatch(String written, List<String> domain, List<String> wire) {
+        this.written = written;
+        this.domain = domain;
+        this.wire = wire;
+      }
+
+      List<JavaFileObject> sources() {
+        return Stream.of(
+                Stream.of(sealed("Shape", domain), sealed("ShapeDto", wire)),
+                domain.stream()
+                    .filter(type -> !type.equals(written))
+                    .map(type -> source(type, subtype(type, "Shape"))),
+                wire.stream()
+                    .filter(type -> !type.equals(written))
+                    .map(type -> source(type, subtype(type, "ShapeDto"))),
+                domain.stream().map(type -> spec(type + "Mapping", type, type + "Dto")),
+                Stream.of(spec("ShapeMapping", "Shape", "ShapeDto")))
+            .flatMap(sources -> sources)
+            .toList();
+      }
+
+      private static JavaFileObject sealed(String name, List<String> permitted) {
+        return source(
+            name,
+            "public sealed interface %s permits %s {}"
+                .formatted(name, String.join(", ", permitted)));
+      }
+
+      private static String subtype(String name, String sealed) {
+        return "public record %s(int size) implements %s {}".formatted(name, sealed);
+      }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Dispatch.class)
+    @DisplayName("a sealed spec dispatching to a refused spec names that spec")
+    void aSealedSpecDispatchingToARefusedSpecNamesIt(Dispatch dispatch) throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              dispatch.sources(),
+              List.of(),
+              writing(
+                  dispatch.written,
+                  Dispatch.subtype(
+                      dispatch.written, dispatch.written.equals("Circle") ? "Shape" : "ShapeDto")));
+
+      Assertions.assertThat(run.succeeded()).isFalse();
+      Assertions.assertThat(run.diagnostics())
+          .containsExactlyInAnyOrder(
+              refusal("@GenerateMapping", "CircleMapping", dispatch.written),
+              nestingRefusal("@GenerateMapping", "ShapeMapping", "CircleMapping"));
+    }
+
+    @Test
+    @DisplayName(
+        "a spec copying both types of a refused spec's pair is generated as from source, and told"
+            + " nothing")
+    void aSpecCopyingBothTypesOfARefusedPairIsGenerated() throws IOException {
+      List<JavaFileObject> sources =
+          List.of(
+              TAG_DTO,
+              TAG_MAPPING,
+              source("Order", "public record Order(Tag tag, TagDto raw) {}"),
+              source("OrderDto", "public record OrderDto(Tag tag, TagDto raw) {}"),
+              ORDER_MAPPING);
+      Reprocessing.Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"), sources, List.of("-parameters"), writing("Tag", TAG));
+
+      Reprocessing.Run run = afterAChange(sources, List.of(), writing("Tag", TAG));
+
+      String impl = PKG_PATH + "/OrderMappingImpl.java";
+      Assertions.assertThat(run.generated()).containsEntry(impl, fromSource.generated().get(impl));
+      Assertions.assertThat(run.diagnostics())
+          .containsExactly(refusal("@GenerateMapping", "TagMapping", "Tag"));
+    }
+
+    @ParameterizedTest(name = "{0} to {1}, beside a hidden {2}")
+    @CsvSource({"Other, TagDto, Tag", "Tag, OtherDto, TagDto", "int, TagDto, Tag"})
+    @DisplayName("a pair a refused spec does not map fails as it would without that spec")
+    void aPairNoRefusedSpecMapsIsNotBlamedOnOne(String domain, String wire, String hidden)
+        throws IOException {
+      // The clean build maps an order without the pair, which the change then brings.
+      JavaFileObject order = source("Order", "public record Order(%s part) {}".formatted(domain));
+      JavaFileObject dto = source("OrderDto", "public record OrderDto(%s part) {}".formatted(wire));
+      List<JavaFileObject> sources =
+          Stream.of("Tag", "TagDto", "Other", "OtherDto")
+              .filter(type -> !type.equals(hidden))
+              .map(type -> source(type, "public record %s(String id) {}".formatted(type)))
+              .collect(Collectors.toCollection(ArrayList::new));
+      sources.addAll(List.of(TAG_MAPPING, spec("OrderMapping", "Other", "OtherDto")));
+
+      Reprocessing.Run run =
+          afterAChange(
+              sources,
+              List.of(order, dto, ORDER_MAPPING),
+              writing(hidden, "public record %s(String id) {}".formatted(hidden)));
+
+      Assertions.assertThat(run.diagnostics())
+          .hasSize(2)
+          .contains(refusal("@GenerateMapping", "TagMapping", hidden))
+          .anySatisfy(
+              error ->
+                  Assertions.assertThat(error)
+                      .contains("'OrderDto.part' has no usable source")
+                      .doesNotContain("TagMapping"));
+    }
+
+    @Test
+    @DisplayName("a spec nesting another hidden type is not told of a refused spec for its wire")
+    void aSpecNestingAnotherHiddenTypeIsNotBlamedOnOne() throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  TAG_DTO,
+                  TAG_MAPPING,
+                  source("Order", "public record Order(Other part) {}"),
+                  source("OrderDto", "public record OrderDto(TagDto part) {}")),
+              List.of(ORDER_MAPPING),
+              () ->
+                  List.of(
+                      new TypeWriter(
+                          Map.of("Tag", TAG, "Other", "public record Other(String id) {}"))));
+
+      Assertions.assertThat(run.diagnostics())
           .hasSize(2)
           .contains(refusal("@GenerateMapping", "TagMapping", "Tag"))
           .anySatisfy(
               error ->
-                  Assertions.assertThat(error).contains("'OrderDto.tag' has no usable source"));
+                  Assertions.assertThat(error)
+                      .contains("'OrderDto.part' has no usable source")
+                      .doesNotContain("TagMapping"));
+    }
+
+    @Test
+    @DisplayName(
+        "a sealed spec over another hidden subtype is not told of a refused spec beside it")
+    void aSealedSpecOverAnotherHiddenSubtypeIsNotBlamedOnOne() throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  Dispatch.sealed("Shape", List.of("Circle")),
+                  Dispatch.sealed("ShapeDto", List.of("CircleDto")),
+                  source("CircleDto", "public record CircleDto(String id) implements ShapeDto {}"),
+                  spec("TagMapping", "Tag", "CircleDto")),
+              List.of(spec("ShapeMapping", "Shape", "ShapeDto")),
+              () ->
+                  List.of(
+                      new TypeWriter(
+                          Map.of(
+                              "Tag",
+                              TAG,
+                              "Circle",
+                              "public record Circle(String id) implements Shape {}"))));
+
+      Assertions.assertThat(run.diagnostics())
+          .hasSize(2)
+          .contains(refusal("@GenerateMapping", "TagMapping", "Tag"))
+          .anySatisfy(
+              error ->
+                  Assertions.assertThat(error)
+                      .contains("has no mapping spec")
+                      .doesNotContain("TagMapping"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"String", "String[]"})
+    @DisplayName("a refused spec over other type arguments is not named")
+    void aRefusedSpecOverOtherTypeArgumentsIsNotNamed(String argument) throws IOException {
+      assertNotBlamed(
+          "MappingSpec<Page<Tag>, PageDto<Tag>>",
+          "PageMapping",
+          source("Order", "public record Order(Page<%s> part) {}".formatted(argument)),
+          source("OrderDto", "public record OrderDto(PageDto<%s> part) {}".formatted(argument)));
+    }
+
+    @Test
+    @DisplayName("a refused generic spec is not named for a pair outside its bounds")
+    void aRefusedGenericSpecWhoseBoundsThePairMissesIsNotNamed() throws IOException {
+      assertNotBlamed(
+          "MappingSpec<Page<T>, PageDto<T>>",
+          "PageMapping<T extends Number>",
+          source("Order", "public record Order(Page<String> part) {}"),
+          source("OrderDto", "public record OrderDto(PageDto<String> part) {}"));
+    }
+
+    /**
+     * Asserts that an order the change brings fails for want of a spec for its part, and that the
+     * page spec, refused for naming a hidden type, is not given as the reason.
+     */
+    private void assertNotBlamed(
+        String pair, String spec, JavaFileObject order, JavaFileObject orderDto)
+        throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  PAGE,
+                  PAGE_DTO,
+                  source(
+                      "PageMapping",
+                      """
+                      @GenerateMapping
+                      public interface %s extends %s {
+                        default Tag helper() {
+                          return null;
+                        }
+                      }
+                      """
+                          .formatted(spec, pair))),
+              List.of(order, orderDto, ORDER_MAPPING),
+              writing("Tag", TAG));
+
+      Assertions.assertThat(run.diagnostics())
+          .hasSize(2)
+          .contains(refusal("@GenerateMapping", "PageMapping", "Tag"))
+          .anySatisfy(
+              error ->
+                  Assertions.assertThat(error)
+                      .contains("'OrderDto.part' has no usable source")
+                      .doesNotContain("PageMapping"));
+    }
+
+    @Test
+    @DisplayName("a sealed spec wanting a subtype's spec is not told of a refused spec beside it")
+    void aSealedSpecWantingASpecIsNotToldOfARefusedOne() throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  TAG_DTO,
+                  TAG_MAPPING,
+                  Dispatch.sealed("Shape", List.of("Circle")),
+                  Dispatch.sealed("ShapeDto", List.of("CircleDto")),
+                  source("Circle", "public record Circle(Tag tag) implements Shape {}"),
+                  source(
+                      "CircleDto", "public record CircleDto(TagDto tag) implements ShapeDto {}")),
+              List.of(spec("ShapeMapping", "Shape", "ShapeDto")),
+              writing("Tag", TAG));
+
+      Assertions.assertThat(run.diagnostics())
+          .hasSize(2)
+          .contains(refusal("@GenerateMapping", "TagMapping", "Tag"))
+          .anySatisfy(
+              error ->
+                  Assertions.assertThat(error)
+                      .contains("has no mapping spec")
+                      .doesNotContain("TagMapping"));
+    }
+
+    @Test
+    @DisplayName("a refused generic spec is named where its pair stands for the one nested")
+    void aRefusedGenericSpecIsNamed() throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  PAGE,
+                  PAGE_DTO,
+                  source(
+                      "PageMapping",
+                      """
+                      @GenerateMapping
+                      public interface PageMapping<T> extends MappingSpec<Page<T>, PageDto<T>> {
+                        default Tag helper() {
+                          return null;
+                        }
+                      }
+                      """),
+                  source("Order", "public record Order(Page<String> page) {}"),
+                  source("OrderDto", "public record OrderDto(PageDto<String> page) {}"),
+                  ORDER_MAPPING),
+              List.of(),
+              writing("Tag", TAG));
+
+      Assertions.assertThat(run.diagnostics())
+          .containsExactlyInAnyOrder(
+              refusal("@GenerateMapping", "PageMapping", "Tag"),
+              nestingRefusal("@GenerateMapping", "OrderMapping", "PageMapping"));
+    }
+
+    @Test
+    @DisplayName("another refusal for want of a refused spec's pair names that spec in its reason")
+    void anotherRefusalForWantOfARefusedSpecNamesIt() throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  TAG_DTO,
+                  TAG_MAPPING,
+                  source("Order", "public record Order(java.util.Optional<Tag> tag) {}"),
+                  source(
+                      "OrderDto",
+                      """
+                      public class OrderDto {
+                        private TagDto tag;
+                        public TagDto getTag() { return tag; }
+                        public void setTag(TagDto tag) { this.tag = tag; }
+                      }
+                      """),
+                  ORDER_MAPPING),
+              List.of(),
+              writing("Tag", TAG));
+
+      Assertions.assertThat(run.diagnostics())
+          .hasSize(2)
+          .contains(refusal("@GenerateMapping", "TagMapping", "Tag"))
+          .anySatisfy(
+              error ->
+                  Assertions.assertThat(error)
+                      .contains(
+                          "'TagMapping' maps this pair, but is refused in this compilation: correct"
+                              + " what the error on that spec says."));
     }
   }
 }

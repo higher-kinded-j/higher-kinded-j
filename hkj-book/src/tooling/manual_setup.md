@@ -206,7 +206,7 @@ The `@HkjHttpClient` processor reads such a type so:
 | Naming such a type in a signature: a success, error or parameter type, a type argument or a bound | generates what a clean build does, from the type's name. Where the signature names it raw, the generated files lack the `rawtypes` suppression a clean build writes. Where it is an error type that marks an `@OnUndecodable` method, the client does not ask that method until a clean build, as it cannot be read |
 | Naming it in a signature only through a method inherited from a base Gradle did not recompile | generates what a clean build does, as for a signature of its own, once a round has written the type |
 | Extending it, at any depth | refuses the client, `cannot generate the client for '…' in this compilation`, as the methods it inherits cannot be read. Where only a base Gradle did not recompile extends it, javac stops first, with `class file for … not found` |
-| Carrying it as an annotation, naming it in an annotation's value, as an `@OnStatus` error class, or inheriting, from a base Gradle did not recompile, a run-time annotation on the interface, a method or a parameter that reaches it through a default, a bound or a supertype | refuses the client the same way, as there is nothing to check a copy against |
+| Carrying it as an annotation on the interface, a method or a parameter, naming it in such an annotation's value, as an `@OnStatus` error class, or inheriting, from a base Gradle did not recompile, a run-time annotation there that reaches it through a default, a bound or a supertype | refuses the client the same way, as there is nothing to check a copy against. An annotation on a type in a signature, as in `EitherPath<UserError, @Later UserDto>`, is left off the generated files instead, and changes no request |
 | Giving a parameter of that type a binding annotation with no name, as a bare `@PathVariable` | refuses the client the same way, as a `Map`, which binds every pair, cannot be told from a single value. A binding with a name is generated |
 | That is such a type itself | refuses it the same way, as its methods cannot be read |
 | Nested in such a type | is not met at all, and nothing says so |
@@ -246,7 +246,7 @@ dependencies {
 
 A mapping may name a type another annotation processor writes in the same compilation: a wire class generated from a schema, say. Such a type exists only from the round after the one that writes it, so the mapping processors wait. A `@GenerateMapping` or `@GenerateMerge` spec whose domain or wire type, or anything read from them (a record component, a bean property, a builder), or a mix-in method it inherits, names a type not written yet is generated once that type exists, and so is any spec that nests it. So is a mapping spec setting `@MapField` or `@MapKey` to such a type's constant. It maps as it would were the type written by hand, with nothing to configure in a clean build; this section ends with what an [incremental build](#incremental-compilation) needs.
 
-If the type never appears, as when its processor is missing from the processor path, the spec generates nothing, nor does a spec nesting it. javac names what is missing, and code that uses the spec's `Impl` reports that `Impl` missing too; supply the type and both errors go.
+If the type never appears, as when its processor is missing from the processor path, the spec generates nothing, nor does a spec nesting it. javac names what is missing, and code that uses the spec's `Impl` reports that `Impl` missing too; supply the type and both errors go. In an incremental build only a class file may name the type, where javac can stay silent, so the spec reports it: `generated nothing for '…'`.
 
 A spec may also name an `Impl` the mapping processors write, its own or another spec's:
 
@@ -266,9 +266,11 @@ A type another processor writes is not read that way. Once a class file of that 
 | The spec itself | Refuse the spec: `the Impl of '…' cannot be generated in this compilation`, as its supertypes and methods cannot be read. A source set of its own needs `hkj-processor` beside the processor writing it |
 | A spec's domain or wire type, a merge's source or target, an interface the spec itself extends, or the signature of a method its `Impl` inherits from the spec | Refuse the spec: `the Impl of '…' cannot be generated in this compilation`, naming the type |
 | A record, bean or mix-in the spec reads, which Gradle recompiled | Refuse the spec the same way |
-| A record, bean or mix-in the spec reads from its class file | Read it as javac leaves it. A component only copied across maps as in a clean build. One needing a nested spec is refused as having `no usable source`, since that spec is itself refused. A bean whose superclass or builder is the hidden type can map fewer properties, or one way only, with no message |
+| A wire bean read from its class file, as what `builder()` or `newBuilder()` returns, or as a class or interface the bean or its builder inherits from, at any depth | Refuse the spec the same way, as the accessors that type declares cannot be read. That holds for an interface that declares none, as javac does not show that either |
+| Anywhere else in a record, bean or mix-in the spec reads from its class file | Read it as javac leaves it. A component or property only copied across maps as in a clean build |
+| The domain or wire type of a spec refused for it, where another spec nests that pair | Refuse the nesting spec too, naming the first: `It nests through '…', which is refused in this compilation` |
 
-The processors tell such a type from one not written yet only once they have run, which they do from the first round holding a spec. Where another processor writes every spec, in a later round than the type, a spec reading the type waits for it as for one never written. Its `Impl` then goes missing with no message.
+The processors tell such a type from one not written yet only once they have run, which they do from the first round holding a spec. Where another processor writes every spec, in a later round than the type, a spec reading the type waits for it as for one never written. Its `Impl` can go missing with no message.
 
 A clean build compiles every type from source, and generates them all. To avoid a clean build after each change, do one of these:
 

@@ -297,8 +297,8 @@ public class Tutorial03_ForTraverseComprehension_Solution {
     void exercise6_traverseWithWhenPass() {
       List<String> prices = Arrays.asList("10", "20", "30");
 
-      // SOLUTION: Use fromFilterable to enable when(). After traverse,
-      // apply when() with a predicate on the tuple to guard the result.
+      // SOLUTION: maybeMonad is a MonadZero, which has an empty value to fall back on, so when() is
+      // available. After traverse, apply when() with a predicate on the tuple to guard the result.
       Kind<MaybeKind.Witness, List<Integer>> result =
           For.from(maybeMonad, MAYBE.just(prices))
               .traverse(listTraverse, list -> LIST.widen(list), (String s) -> safeParseInt(s))
