@@ -10,7 +10,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
@@ -44,17 +46,25 @@ import org.jspecify.annotations.Nullable;
 final class CallerTimeout {
 
   /**
-   * One timer for every timeout. It hands each expiry to a thread of its own, since sending an
-   * interrupt can block: it closes a channel the task is blocked in, which may wait for that I/O.
+   * One timer for every timeout. It hands each expiry to another thread, since sending an interrupt
+   * can block: it closes a channel the task is blocked in, which may wait for that I/O.
    */
   static final ScheduledThreadPoolExecutor TIMER = timer();
 
-  /** Starts the thread that sends one expiry's interrupt. */
-  private static final ThreadFactory EXPIRY =
-      Thread.ofVirtual()
-          .name("hkj-vtask-timeout-expiry")
-          .inheritInheritableThreadLocals(false)
-          .factory();
+  /**
+   * Sends each expiry's interrupt, on a thread no other expiry is using, so a slow one holds up no
+   * other. They are platform threads: a virtual thread waits for a carrier, and a timeout is most
+   * needed when every carrier is busy, which the tasks being timed out may themselves be keeping
+   * so.
+   */
+  static final ThreadPoolExecutor EXPIRY =
+      new ThreadPoolExecutor(
+          0,
+          Integer.MAX_VALUE,
+          30,
+          TimeUnit.SECONDS,
+          new SynchronousQueue<>(),
+          daemons("hkj-vtask-timeout-expiry"));
 
   /** The timeouts the current thread is inside, innermost first, or null. */
   private static final ThreadLocal<@Nullable Deadline> ENCLOSING = new ThreadLocal<>();
@@ -64,25 +74,29 @@ final class CallerTimeout {
 
   private CallerTimeout() {}
 
-  private static ScheduledThreadPoolExecutor timer() {
-    // Whichever caller times out first starts the thread: it takes none of that caller's
-    // inheritable values, class loader or priority
+  /**
+   * Makes daemon platform threads of the given name. Whichever caller times out first starts one:
+   * it takes none of that caller's inheritable values, class loader or priority.
+   */
+  private static ThreadFactory daemons(String name) {
     ThreadFactory platform =
         Thread.ofPlatform()
             .daemon()
-            .name("hkj-vtask-timeout")
+            .name(name)
             .priority(Thread.NORM_PRIORITY)
             .inheritInheritableThreadLocals(false)
             .factory();
     ClassLoader library = CallerTimeout.class.getClassLoader();
+    return runnable -> {
+      Thread thread = Objects.requireNonNull(platform.newThread(runnable));
+      thread.setContextClassLoader(library);
+      return thread;
+    };
+  }
+
+  private static ScheduledThreadPoolExecutor timer() {
     ScheduledThreadPoolExecutor timer =
-        new ScheduledThreadPoolExecutor(
-            1,
-            runnable -> {
-              Thread thread = Objects.requireNonNull(platform.newThread(runnable));
-              thread.setContextClassLoader(library);
-              return thread;
-            });
+        new ScheduledThreadPoolExecutor(1, daemons("hkj-vtask-timeout"));
     // A task that ends in time takes its alarm out of the queue, rather than leave it to fire
     timer.setRemoveOnCancelPolicy(true);
     return timer;
@@ -216,12 +230,10 @@ final class CallerTimeout {
       return deadline;
     }
 
-    /**
-     * The timer fires: a thread of its own sends the interrupt, so a slow one holds up no other.
-     */
+    /** The timer fires: another thread sends the interrupt, so a slow one holds up no other. */
     @Override
     public void run() {
-      Objects.requireNonNull(EXPIRY.newThread(this::expire)).start();
+      EXPIRY.execute(this::expire);
     }
 
     /** The time has run out: interrupts the task, unless it has ended. */

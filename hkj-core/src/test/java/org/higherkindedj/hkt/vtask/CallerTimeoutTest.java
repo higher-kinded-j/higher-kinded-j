@@ -9,6 +9,10 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import java.io.IOException;
 import java.nio.channels.spi.AbstractInterruptibleChannel;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
@@ -460,6 +464,64 @@ class CallerTimeoutTest {
       channel.release.countDown();
       assertThat(blocked.join(BLOCKED)).as("the blocked worker stopped").isTrue();
     }
+  }
+
+  @Test
+  @DisplayName("runs out while every carrier is kept busy by the tasks being timed out")
+  void runsOutWhileEveryCarrierIsBusy() throws Exception {
+    // More callers than carriers, each spinning until its timeout's interrupt reaches it: an
+    // interrupt sent from a virtual thread would wait for a carrier none of them gives up
+    int callers = 2 * Runtime.getRuntime().availableProcessors();
+    Duration giveUp = Duration.ofSeconds(3);
+    VTask<String> spinning =
+        () -> {
+          long end = System.nanoTime() + giveUp.toNanos();
+          while (!Thread.currentThread().isInterrupted() && System.nanoTime() - end < 0) {
+            Thread.onSpinWait();
+          }
+          return "gave up";
+        };
+    Queue<Duration> ranFor = new ConcurrentLinkedQueue<>();
+    List<Thread> threads = new ArrayList<>();
+
+    for (int i = 0; i < callers; i++) {
+      threads.add(
+          Thread.ofVirtual()
+              .start(
+                  () -> {
+                    long start = System.nanoTime();
+                    catchThrowable(spinning.timeout(Duration.ofMillis(50))::execute);
+                    ranFor.add(Duration.ofNanos(System.nanoTime() - start));
+                    Thread.interrupted();
+                  }));
+    }
+    for (Thread thread : threads) {
+      assertThat(thread.join(giveUp.multipliedBy(2))).isTrue();
+    }
+
+    assertThat(ranFor).hasSize(callers).allSatisfy(ran -> assertThat(ran).isLessThan(giveUp));
+  }
+
+  @Test
+  @DisplayName("sends each interrupt from a daemon platform thread, kept for the next one")
+  void sendsInterruptsFromDaemonPlatformThreads() {
+    for (int i = 0; i < 3; i++) {
+      catchThrowable(
+          VTask.of(CallerTimeoutTest::ignoreBlocked).timeout(Duration.ofMillis(1))::execute);
+    }
+
+    assertThat(Thread.getAllStackTraces().keySet())
+        .filteredOn(thread -> thread.getName().equals("hkj-vtask-timeout-expiry"))
+        .isNotEmpty()
+        .allSatisfy(
+            expiry -> {
+              assertThat(expiry.isVirtual()).isFalse();
+              assertThat(expiry.isDaemon()).isTrue();
+              assertThat(expiry.getPriority()).isEqualTo(Thread.NORM_PRIORITY);
+              assertThat(expiry.getContextClassLoader())
+                  .isSameAs(CallerTimeout.class.getClassLoader());
+            });
+    assertThat(CallerTimeout.EXPIRY.getCorePoolSize()).isZero();
   }
 
   @Test
