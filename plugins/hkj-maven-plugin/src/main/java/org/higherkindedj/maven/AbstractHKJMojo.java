@@ -18,7 +18,7 @@ import org.apache.maven.project.MavenProject;
  */
 abstract class AbstractHKJMojo extends AbstractMojo {
 
-  private static final String PLUGIN_KEY = "io.github.higher-kinded-j:hkj-maven-plugin";
+  static final String PLUGIN_KEY = "io.github.higher-kinded-j:hkj-maven-plugin";
 
   @Parameter private String version;
 

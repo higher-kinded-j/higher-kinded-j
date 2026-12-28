@@ -5,6 +5,7 @@ package org.higherkindedj.maven;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.maven.model.Dependency;
+import org.apache.maven.model.Plugin;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -22,6 +23,15 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
   public HKJDiagnosticsMojo() {}
 
   private static final String GROUP_ID = "io.github.higher-kinded-j";
+
+  /** What the report says of a build the plugin is declared in and does not configure. */
+  static final String NOT_CONFIGURING =
+      "The HKJ plugin is not configuring this build: it is declared without"
+          + " <extensions>true</extensions>, so it adds no dependency, compiler argument or"
+          + " processor. Add <extensions>true</extensions> to its <plugin> declaration.";
+
+  /** The heading of the compiler arguments in such a build, in place of "configured". */
+  static final String WOULD_CONFIGURE = "Compiler args it would configure, as an extension:";
 
   @Parameter(defaultValue = "${project}", readonly = true, required = true)
   private MavenProject project;
@@ -52,8 +62,13 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
       compilerArgs.add("-Xplugin:HKJChecker");
     }
 
+    boolean configuring = configuresTheBuild(project);
     StringBuilder sb = new StringBuilder();
     sb.append("HKJ Configuration:\n");
+    if (!configuring) {
+      getLog().warn(NOT_CONFIGURING);
+      sb.append("  ").append(NOT_CONFIGURING).append("\n");
+    }
     sb.append("  Version:            ").append(config.version()).append("\n");
     sb.append("  Preview features:   ")
         .append(config.preview() ? "enabled" : "disabled")
@@ -89,12 +104,23 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
       }
     }
 
-    sb.append("  Compiler args configured:\n");
+    sb.append(configuring ? "  Compiler args configured:\n" : "  " + WOULD_CONFIGURE + "\n");
     for (String arg : compilerArgs) {
       sb.append("    ").append(arg).append("\n");
     }
 
     getLog().info(sb.toString().stripTrailing());
+  }
+
+  /**
+   * Whether the plugin's lifecycle participant runs for the project, which is what adds the
+   * dependencies and the compiler arguments. Maven loads it only for a plugin declared with {@code
+   * <extensions>true</extensions>}; a goal run by its coordinates alone has no declaration at all.
+   */
+  static boolean configuresTheBuild(MavenProject project) {
+    return project.getBuildPlugins().stream()
+        .filter(plugin -> PLUGIN_KEY.equals(plugin.getKey()))
+        .anyMatch(Plugin::isExtensions);
   }
 
   /**
