@@ -5024,9 +5024,9 @@ class SpecCopyStrategyChecksTest {
           .hadErrorContaining(
               "@ViaBuilder: 'Builder', which 'toBuilder()' hands back, cannot be named from"
                   + " 'com.myapp'. The generated lens rebuilds through that type, and a class it"
-                  + " cannot see is a compile error in a file its author never wrote. Make"
-                  + " 'Builder', and each type it is nested in, public, or rebuild 'Ticket' with"
-                  + " @Wither, @ViaConstructor or @ViaCopyAndSet.");
+                  + " cannot see is a compile error in a file its author never wrote. Remove"
+                  + " 'private' from 'Builder', or rebuild 'Ticket' with @Wither, @ViaConstructor"
+                  + " or @ViaCopyAndSet.");
       assertThat(compilation).hadErrorCount(1);
     }
 
@@ -5063,7 +5063,8 @@ class SpecCopyStrategyChecksTest {
               "@ViaBuilder: 'Builder', which 'toBuilder()' hands back, cannot be named from"
                   + " 'com.myapp'.");
       assertThat(compilation)
-          .hadErrorContaining("Make 'Builder', and each type it is nested in, public, or");
+          .hadErrorContaining(
+              "Remove 'private' from 'Kit', which encloses 'Builder', or rebuild 'Crate' with");
       assertThat(compilation).hadErrorCount(1);
     }
 

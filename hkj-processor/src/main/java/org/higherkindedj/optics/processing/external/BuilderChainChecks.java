@@ -24,6 +24,7 @@ import org.higherkindedj.optics.processing.external.SetterChecks.SetterCall;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.NamingConvention;
+import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
@@ -512,11 +513,12 @@ final class BuilderChainChecks {
     if (ProcessorUtils.reachableFrom(elementUtils, step, targetPackage)) {
       return false;
     }
-    // Where the step's own package cannot name it either, a private type hides it, and widening
-    // the step alone need not be enough.
-    boolean heldPrivate =
-        !ProcessorUtils.reachableFrom(
-            elementUtils, step, elementUtils.getPackageOf(step).getQualifiedName().toString());
+    // The sentence naming each type that hides the step, which the remedy goes on from.
+    String reaching =
+        Reachability.fix(
+            elementUtils,
+            step,
+            new Reachability.Target(targetPackage, "", home -> Optional.empty()));
     Diagnostics.error(
         messager,
         method,
@@ -530,9 +532,8 @@ final class BuilderChainChecks {
             + "'.",
         "The generated lens rebuilds through that type, and a class it cannot see is a compile"
             + " error in a file its author never wrote.",
-        "Make '"
-            + step.getSimpleName()
-            + (heldPrivate ? "', and each type it is nested in, public, or " : "' public, or ")
+        reaching.substring(0, reaching.length() - 1)
+            + ", or "
             + RefusalWording.rebuildAnotherWay(sourceType, "@ViaBuilder")
             + ".");
     return true;

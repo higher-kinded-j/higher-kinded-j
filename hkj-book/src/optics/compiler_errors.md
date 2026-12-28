@@ -1675,7 +1675,7 @@ interface EndpointOpticsSpec extends OpticsSpec<Endpoint> {
 
 The generated optics class has to write the cast, so it has to be able to name the type. A package-private supertype is invisible from the package the optics class is generated into, even though `new S(source)`, which never names it, would have compiled. A `private` nested supertype, or one nested in a `private` type, is invisible from every package, the one that declares it included.
 
-**Fix.** Name a public supertype, generate into that package with `@ImportOptics(targetPackage = ...)`, or drop the attribute. No `targetPackage` reaches a supertype a `private` type hides, so name another or drop the attribute.
+**Fix.** Name a public supertype, generate into that package with `@ImportOptics(targetPackage = ...)`, or drop the attribute. Where a `private` type hides the supertype, no `targetPackage` reaches it: remove `private` from that type instead.
 
 ### "@ViaCopyAndSet: copyConstructor names '...', which '...' reaches as '...', and no constructor accepts"
 
