@@ -1111,6 +1111,22 @@ class WriterPathTest {
       assertThat(sum.combined.get()).isLessThan(1_000);
     }
 
+    @Test
+    @DisplayName("is combined once for each zip where each zip is followed by an entry of its own")
+    void zippedThenAppendedToIsCombinedOncePerZip() {
+      CountingSum sum = new CountingSum();
+      WriterPath<Long, Integer> path = WriterPath.writer(0, 1L, sum);
+
+      // Every shared log is under an Append; a search that missed them would combine 2^24 entries
+      for (int i = 0; i < 24; i++) {
+        WriterPath<Long, Integer> both = path;
+        path = path.zipWith(both, (left, right) -> left).then(() -> WriterPath.writer(0, 1L, sum));
+      }
+
+      assertThat(path.written()).isEqualTo((1L << 25) - 1);
+      assertThat(sum.combined.get()).isLessThan(1_000);
+    }
+
     // The first of each pair flattens to a few entries, and is flattened whole; the second is
     // found to go over its nodes again and again, and has each shared log combined once
 
