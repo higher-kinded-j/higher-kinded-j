@@ -1093,11 +1093,19 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * so a deprecated one it leaves off stays on the parameter, as the only copy. A nested type's
    * name carries it after the dot, as {@code Outer.@A Inner}, where javac reads it as the type's
    * alone, so there too the parameter's copy stays.
+   *
+   * <p>An inner class is the exception among nested types. Its enclosing type is part of the type,
+   * so javac puts the annotation on the outermost type that encloses it, and the name is written
+   * {@code @A Outer.Inner}, annotation first, where javac reads it as the parameter's too.
    */
   private boolean writtenWithTheType(AnnotationMirror mirror, TypeMirror type, String packageName) {
     TypeMirror first = type;
     while (first.getKind() == TypeKind.ARRAY) {
       first = ((ArrayType) first).getComponentType();
+    }
+    while (first.getKind() == TypeKind.DECLARED
+        && ((DeclaredType) first).getEnclosingType().getKind() == TypeKind.DECLARED) {
+      first = ((DeclaredType) first).getEnclosingType();
     }
     if (first.getKind() == TypeKind.DECLARED
         && ((DeclaredType) first).asElement().getEnclosingElement().getKind().isDeclaredType()) {
