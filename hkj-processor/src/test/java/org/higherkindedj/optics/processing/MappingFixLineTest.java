@@ -2968,7 +2968,7 @@ class MappingFixLineTest {
   class SparseOneDirectional {
 
     @Test
-    @DisplayName("names the spec and what it lacks, as the dense lookup does, for elements too")
+    @DisplayName("names the spec and what it lacks, for a property and for a container's elements")
     void refused() {
       Compilation compilation =
           compile(
@@ -3000,12 +3000,16 @@ class MappingFixLineTest {
               interface HouseholdUpdate extends UpdateSpec<Household, HouseholdPatch> {}
               """);
       assertThat(compilation).failed();
-      String hint =
-          "'AddressMapping' maps this pair but is build-only (no parse), so it cannot be nested in"
-              + " a sparse update, which parses what it reads.";
-      Assertions.assertThat(compilation.errors())
-          .filteredOn(error -> error.getMessage(null).contains(hint))
-          .hasSize(2);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "'AddressMapping' maps this pair but is build-only (no parse), so it cannot be nested"
+                  + " in a sparse update, which parses what it reads.");
+      // No spec is nested for a container's elements, whatever it lacks: a leaf calls its Impl.
+      assertThat(compilation)
+          .hadErrorContaining(
+              "No spec is nested for a container's elements here, but an element leaf may delegate"
+                  + " to one's Impl. 'AddressMapping' maps this pair but is build-only (no parse),"
+                  + " so it cannot back that leaf, which parses what it reads.");
     }
   }
 
