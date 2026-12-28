@@ -377,13 +377,13 @@ class CallerTimeoutTest {
   @Test
   @DisplayName("takes the timer of a task that ended in time out of the queue")
   void takesAnUnusedTimerOutOfTheQueue() {
-    int queued = CallerTimeout.TIMER.getQueue().size();
+    int queued = CallerTimeout.TIMER.waiting();
 
     for (int i = 0; i < 100; i++) {
       VTask.succeed(i).timeout(Duration.ofHours(1)).run();
     }
 
-    assertThat(CallerTimeout.TIMER.getQueue()).hasSize(queued);
+    assertThat(CallerTimeout.TIMER.waiting()).isEqualTo(queued);
   }
 
   @Test
@@ -472,7 +472,8 @@ class CallerTimeoutTest {
   @DisplayName("runs out while every carrier is kept busy by the tasks being timed out")
   void runsOutWhileEveryCarrierIsBusy() throws Exception {
     // More callers than carriers, each spinning until its timeout's interrupt reaches it: an
-    // interrupt sent from a virtual thread would wait for a carrier none of them gives up
+    // interrupt sent from a virtual thread would wait for a carrier none of them gives up, as would
+    // a timer whose lock one of them is next in line for
     int callers = 2 * Runtime.getRuntime().availableProcessors();
     Duration giveUp = Duration.ofSeconds(3);
     VTask<String> spinning =

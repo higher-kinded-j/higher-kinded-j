@@ -8,8 +8,6 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -49,7 +47,7 @@ final class CallerTimeout {
    * One timer for every timeout. It hands each expiry to another thread, since sending an interrupt
    * can block: it closes a channel the task is blocked in, which may wait for that I/O.
    */
-  static final ScheduledThreadPoolExecutor TIMER = timer();
+  static final AlarmTimer TIMER = new AlarmTimer(daemons("hkj-vtask-timeout"));
 
   /**
    * Sends each expiry's interrupt, on a thread no other expiry is using, so a slow one holds up no
@@ -69,9 +67,6 @@ final class CallerTimeout {
 
   /** The timeouts the current thread is inside, innermost first, or null. */
   private static final ThreadLocal<@Nullable Deadline> ENCLOSING = new ThreadLocal<>();
-
-  /** The longest wait counted, about 73 years, so that any two deadlines compare. */
-  private static final long LONGEST_WAIT = Long.MAX_VALUE >> 2;
 
   private CallerTimeout() {}
 
@@ -94,14 +89,6 @@ final class CallerTimeout {
       thread.setContextClassLoader(library);
       return thread;
     };
-  }
-
-  private static ScheduledThreadPoolExecutor timer() {
-    ScheduledThreadPoolExecutor timer =
-        new ScheduledThreadPoolExecutor(1, daemons("hkj-vtask-timeout"));
-    // A task that ends in time takes its alarm out of the queue, rather than leave it to fire
-    timer.setRemoveOnCancelPolicy(true);
-    return timer;
   }
 
   /**
@@ -200,7 +187,7 @@ final class CallerTimeout {
     volatile int state = RUNNING;
 
     /** The armed timer, or null when this run arms none. Touched only on the caller's thread. */
-    @Nullable ScheduledFuture<?> alarm;
+    AlarmTimer.@Nullable Alarm alarm;
 
     /**
      * Whether an interrupt from elsewhere was pending when the time ran out; set under the lock.
@@ -219,14 +206,14 @@ final class CallerTimeout {
     }
 
     static Deadline start(Duration duration) {
-      long wait = Math.min(TimeUnit.NANOSECONDS.convert(duration), LONGEST_WAIT);
+      long wait = Math.min(TimeUnit.NANOSECONDS.convert(duration), AlarmTimer.LONGEST_WAIT);
       Deadline deadline = new Deadline(duration, wait);
       if (!deadline.interruptedOnEntry) {
         if (wait <= 0) {
           // The time has run out already: the task runs interrupted
           deadline.expire();
         } else if (!runsOutBy(deadline.enclosing, deadline.due)) {
-          deadline.alarm = TIMER.schedule(deadline, wait, TimeUnit.NANOSECONDS);
+          deadline.alarm = TIMER.arm(deadline.due, deadline);
         }
       }
       return deadline;
@@ -322,7 +309,7 @@ final class CallerTimeout {
         enclosingRanOut = ranOut(enclosing) > ranOutOnEntry;
       }
       if (alarm != null) {
-        alarm.cancel(false);
+        alarm.cancel();
       }
       if (!inTime) {
         if (interruptPendingAtExpiry) {
