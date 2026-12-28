@@ -28,14 +28,15 @@ import org.higherkindedj.spring.client.OnStatuses;
  * method, which counts what the copy writes. {@link Restating} decides the same for a type javac
  * could not resolve.
  *
- * <p>A type javac hides comes first: an annotation that is one, or names one, refuses the client
- * whatever else is true of it, as {@link HiddenTypes} says. Otherwise the decision is read from
- * four things: whether the package the client is generated in can write the annotation, as {@link
- * AnnotationSpecs#writabilityIn} reads it; whether the processor reads the annotation's type in
- * place of copying it, or has no use for a copy where it would go; whether Spring could read it;
- * and whether the declaration carrying it, its writer, was read from source or from a class file,
- * as {@link ClassFiles#readFrom} says. A later round can resolve only what source names, and javac
- * reports in source a name it could not resolve.
+ * <p>A type javac hides comes first: an annotation that is one, or names one, is left off on a type
+ * the client restates and refuses the client anywhere else, whatever else is true of it, as {@link
+ * HiddenTypes} says. Otherwise the decision is read from four things: whether the package the
+ * client is generated in can write the annotation, as {@link AnnotationSpecs#writabilityIn} reads
+ * it; whether the processor reads the annotation's type in place of copying it, or has no use for a
+ * copy where it would go; whether Spring could read it; and whether the declaration carrying it,
+ * its writer, was read from source or from a class file, as {@link ClassFiles#readFrom} says. A
+ * later round can resolve only what source names, and javac reports in source a name it could not
+ * resolve.
  *
  * @param targetPackage the package the client is generated in
  * @param elements the round's element utilities
