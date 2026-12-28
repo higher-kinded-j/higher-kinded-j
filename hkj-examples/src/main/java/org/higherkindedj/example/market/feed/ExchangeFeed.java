@@ -8,6 +8,12 @@ import org.higherkindedj.hkt.vstream.VStream;
 /** A source of price ticks from a single exchange. */
 public interface ExchangeFeed {
 
-  /** Returns a lazy VStream of price ticks from this exchange. */
+  /**
+   * Returns a lazy VStream of price ticks from this exchange.
+   *
+   * <p>The pipeline puts the ticks of every exchange in windows by their timestamps, so a tick
+   * timed far ahead makes the other exchanges' ticks late too. A feed whose clock may be wrong
+   * should leave such a tick out, with a {@link VStream#filter}.
+   */
   VStream<PriceTick> ticks();
 }

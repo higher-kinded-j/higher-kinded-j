@@ -112,7 +112,9 @@ checked statement by statement. The checker cannot tell from a signature alone
 whether a method runs, reads or builds a task. Its type-based heuristic skips
 calls whose declared return type is a type parameter of the enclosing class or
 interface, such as `VTask.run()`, `VTask.execute()`, `Effectful.unsafeRun()`,
-`CompletableFuture.join()`, `Supplier.get()` or `Function.apply()`. Because this
+`CompletableFuture.join()`, `Supplier.get()` or `Function.apply()`. `Map.put`
+returns one too, so a task built in the call that stores it is not reported.
+Because this
 rule inspects only declared return types, a `Supplier.get()` or
 `Function.apply()` call can still construct a task and go unreported. By
 contrast, `VTaskPath.run()` directly declares `VTask` as its return type, so

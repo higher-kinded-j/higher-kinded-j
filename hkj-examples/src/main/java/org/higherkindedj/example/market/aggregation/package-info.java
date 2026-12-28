@@ -1,4 +1,6 @@
-/** Windowed aggregation using {@link org.higherkindedj.hkt.vstream.VStream#chunk} and fold. */
+/**
+ * Windowed aggregation using {@link org.higherkindedj.hkt.vstream.VStream#windowByTime} and fold.
+ */
 @NullMarked
 package org.higherkindedj.example.market.aggregation;
 

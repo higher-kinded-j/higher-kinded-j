@@ -2840,6 +2840,27 @@ class ClassFileReprocessingTest {
       return declared("Holder", annotation + "\npublic record Holder(" + type + " held) {}\n");
     }
 
+    /** A {@code @ViaConstructor} lens over a {@code LaterLine<String>} that {@code order} takes. */
+    private static Arguments rebuiltOverLaterLine(String shape, String attributes, String order) {
+      return arguments(
+          "an @ImportOptics @ViaConstructor lens over it, given type arguments, " + shape,
+          List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+          List.of(
+              declared("Order", order),
+              declared(
+                  "OrderOpticsSpec",
+                  """
+                  @ImportOptics
+                  public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                    @ViaConstructor%s
+                    Lens<Order, LaterLine<String>> line();
+                  }
+                  """
+                      .formatted(attributes))),
+          "com/example/OrderOptics.java",
+          "Lens<Order, LaterLine<String>> line()");
+    }
+
     private static String algebra(String name) {
       return """
           @EffectAlgebra
@@ -2918,6 +2939,183 @@ class ClassFileReprocessingTest {
               List.of(holder("@GenerateLenses", "LaterLine")),
               "com/example/LaterLineFocus.java",
               "FocusPath<LaterLine, String> id()"),
+          arguments(
+              "an @ImportOptics @Wither lens over it, given type arguments",
+              List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+              List.of(
+                  declared(
+                      "Order",
+                      """
+                      public class Order {
+                        private LaterLine<String> line;
+                        public Order withLine(LaterLine<String> line) { return this; }
+                        public LaterLine<String> line() { return line; }
+                      }
+                      """),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @Wither("withLine")
+                        Lens<Order, LaterLine<String>> line();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Lens<Order, LaterLine<String>> line()"),
+          arguments(
+              "an @ImportOptics @ViaConstructor lens over it, given type arguments",
+              List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+              List.of(
+                  declared(
+                      "Order",
+                      """
+                      public class Order {
+                        private LaterLine<String> line;
+                        public Order(LaterLine<String> line) { this.line = line; }
+                        public LaterLine<String> line() { return line; }
+                      }
+                      """),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @ViaConstructor(parameterOrder = "line")
+                        Lens<Order, LaterLine<String>> line();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Lens<Order, LaterLine<String>> line()"),
+          arguments(
+              "an @ImportOptics @ViaCopyAndSet lens over it, given type arguments",
+              List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+              List.of(
+                  declared(
+                      "Order",
+                      """
+                      public class Order {
+                        private LaterLine<String> line;
+                        public Order() {}
+                        public Order(Order other) { this.line = other.line; }
+                        public void setLine(LaterLine<String> line) { this.line = line; }
+                        public LaterLine<String> line() { return line; }
+                      }
+                      """),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @ViaCopyAndSet(setter = "setLine")
+                        Lens<Order, LaterLine<String>> line();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Lens<Order, LaterLine<String>> line()"),
+          arguments(
+              "an @ImportOptics @ViaBuilder lens over it, given type arguments",
+              List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+              List.of(
+                  declared(
+                      "Order",
+                      """
+                      public class Order {
+                        private LaterLine<String> line;
+                        public Builder toBuilder() { return new Builder(); }
+                        public static class Builder {
+                          public Builder line(LaterLine<String> line) { return this; }
+                          public Order build() { return new Order(); }
+                        }
+                        public LaterLine<String> line() { return line; }
+                      }
+                      """),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @ViaBuilder
+                        Lens<Order, LaterLine<String>> line();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Lens<Order, LaterLine<String>> line()"),
+          arguments(
+              "an @ImportOptics @MatchWhen prism over it, given type arguments",
+              List.of(
+                  first(
+                      "LaterLine",
+                      """
+                      public record LaterLine<T>(T id) implements Order {
+                        public boolean late() { return true; }
+                        public LaterLine<String> asLate() { return new LaterLine<>("late"); }
+                      }
+                      """)),
+              List.of(
+                  declared(
+                      "Order",
+                      "public interface Order { boolean late(); LaterLine<String> asLate(); }\n"),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @MatchWhen(predicate = "late", getter = "asLate")
+                        org.higherkindedj.optics.Prism<Order, LaterLine<String>> late();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Prism<Order, LaterLine<String>> late()"),
+          rebuiltOverLaterLine(
+              "with no parameterOrder",
+              "",
+              """
+              public record Order(LaterLine<String> line, int quantity) {}
+              """),
+          rebuiltOverLaterLine(
+              "ahead of a variable-arity array passed whole",
+              "(parameterOrder = {\"line\", \"quantities\"})",
+              """
+              public class Order {
+                public Order(LaterLine<String> line, int... quantities) {}
+                public LaterLine<String> line() { return null; }
+                public int[] quantities() { return null; }
+              }
+              """),
+          rebuiltOverLaterLine(
+              "as an element of a variable-arity array",
+              "(parameterOrder = {\"quantity\", \"line\"})",
+              """
+              public class Order {
+                @SafeVarargs
+                public Order(int quantity, LaterLine<String>... line) {}
+                public LaterLine<String> line() { return null; }
+                public int quantity() { return 0; }
+              }
+              """),
+          rebuiltOverLaterLine(
+              "through one of two constructors that take it",
+              "(parameterOrder = {\"line\", \"code\"})",
+              """
+              public class Order {
+                public Order(LaterLine<String> line, Object code) {}
+                public Order(LaterLine<String> line, String code) {}
+                public LaterLine<String> line() { return null; }
+                public String code() { return null; }
+              }
+              """),
+          rebuiltOverLaterLine(
+              "through one of two variable-arity constructors that take it",
+              "(parameterOrder = {\"line\", \"code\"})",
+              """
+              public class Order {
+                public Order(LaterLine<String> line, Object... codes) {}
+                public Order(LaterLine<String> line, String... codes) {}
+                public LaterLine<String> line() { return null; }
+                public String code() { return null; }
+              }
+              """),
           arguments(
               "@GenerateFocus on a record a navigator steps into",
               List.of(
@@ -4328,6 +4526,36 @@ class ClassFileReprocessingTest {
                   "@ImportOptics: the spec 'com.example.ShapeOpticsSpec' cannot be read in this"
                       + " compilation. javac shows annotation processors none of the supertypes its"
                       + " @InstanceOf target 'com.example.Circle' has through 'com.example.Round'.",
+                  "the spec",
+                  "Round"),
+              "com/example/ShapeOptics.java"),
+          arguments(
+              "an @ImportOptics spec whose @MatchWhen focus is the source type through it",
+              List.of(first("Round", "public interface Round extends Shape {}\n")),
+              List.of(
+                  declared(
+                      "Shape", "public interface Shape { boolean round(); Circle asCircle(); }\n"),
+                  declared(
+                      "Circle",
+                      """
+                      public record Circle(double r) implements Round {
+                        public boolean round() { return true; }
+                        public Circle asCircle() { return this; }
+                      }
+                      """),
+                  declared(
+                      "ShapeOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface ShapeOpticsSpec extends OpticsSpec<Shape> {
+                        @MatchWhen(predicate = "round", getter = "asCircle")
+                        org.higherkindedj.optics.Prism<Shape, Circle> circle();
+                      }
+                      """)),
+              refusal(
+                  "@ImportOptics: the spec 'com.example.ShapeOpticsSpec' cannot be read in this"
+                      + " compilation. javac shows annotation processors none of the supertypes"
+                      + " 'com.example.Circle' has through 'com.example.Round'.",
                   "the spec",
                   "Round"),
               "com/example/ShapeOptics.java"),

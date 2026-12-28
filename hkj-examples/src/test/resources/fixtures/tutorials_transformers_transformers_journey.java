@@ -16,6 +16,9 @@ import org.higherkindedj.hkt.MonadError;
 import org.higherkindedj.hkt.MonadReader;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
+import org.higherkindedj.hkt.effect.context.ConfigContext;
+import org.higherkindedj.hkt.effect.context.ErrorContext;
+import org.higherkindedj.hkt.effect.context.MutableContext;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.either_t.EitherT;
 import org.higherkindedj.hkt.either_t.EitherTKind;
@@ -39,6 +42,10 @@ record AppConfig(String dbUrl, int maxRetries) {}
 record TutorialUser(String id, String name) {}
 
 record TutorialProfile(String bio) {}
+
+record User(Long id, String name) {}
+
+record Config(String env) {}
 
 class Fixture {
 
@@ -79,4 +86,14 @@ class Fixture {
   static Kind<OptionalKind.Witness, java.util.Optional<TutorialProfile>> fetchProfile(String id) {
     return sample();
   }
+
+  static final ErrorContext<?, AppError, User> errorCtx = sample();
+
+  static final ConfigContext<?, Config, User> configCtx = sample();
+
+  static final MutableContext<?, Integer, User> mutableCtx = sample();
+
+  static final Config config = new Config("prod");
+
+  static final Integer initial = 0;
 }

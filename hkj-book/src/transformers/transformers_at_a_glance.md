@@ -169,8 +169,8 @@ var logged     = WriterT.tell(Instances.monad(id()), List.of("started"));
 
 | Path Type | Reach for the Transformer When |
 |-----------|--------------------------------|
-| `EitherPath<E, A>`    | The outer monad must be `CompletableFuture`, `IO`, `VTask`, or a custom monad rather than the Path's default |
-| `MaybePath<A>` / `OptionalPath<A>` | Same as above, plus you need to combine absence with another effect |
+| `EitherPath<E, A>`    | The typed error must sit inside a `CompletableFuture` or a custom monad. `VResultPath` covers `VTask`, and `ErrorContext` covers `IO` |
+| `MaybePath<A>` / `OptionalPath<A>` | The absence must sit inside a `CompletableFuture`, `VTask` or a custom monad. `OptionalContext` and `JavaOptionalContext` cover `IO` |
 | `ReaderPath<R, A>`    | You need environment threading inside an explicit async or error monad |
 | `WithStatePath<S, A>` | You need stateful threading combined with another effect |
 | All of the above      | You are writing polymorphic library code that names an MTL capability |

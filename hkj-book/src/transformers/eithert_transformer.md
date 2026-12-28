@@ -16,9 +16,9 @@ An `Either` inside a `CompletableFuture` is one value inside two containers, and
 ~~~
 
 ~~~admonish note title="Path First, Stack Later"
-For most use cases, [`EitherPath<E, A>`](../effect/path_either.md) is the better starting point. It wraps `EitherT` in a fluent API, hides the witness types, and removes the `Kind` widening calls.
+For most use cases, [`EitherPath<E, A>`](../effect/path_either.md) is the better starting point. It holds a plain `Either` and has no outer monad, so there are no witness types and no `Kind` widening calls. [`ErrorContext`](../effect/effect_contexts_error.md) is the class that wraps `EitherT`, over `IO`, and [`VResultPath`](../effect/path_vresult.md) holds typed errors on a `VTask`.
 
-Reach for raw `EitherT` only when you need to combine typed errors with a specific outer monad (`CompletableFuture`, `IO`, `VTask`, custom) or when you are writing polymorphic library code that names `MonadError<F, E>`. The [Migration Cookbook](migration_cookbook.md) shows the side-by-side translation.
+Reach for raw `EitherT` only when you need to combine typed errors with another outer monad (`CompletableFuture`, custom) or when you are writing polymorphic library code that names `MonadError<F, E>`. The [Migration Cookbook](migration_cookbook.md) shows the side-by-side translation.
 ~~~
 
 ---
@@ -66,7 +66,7 @@ EitherPath<DomainError, Receipt> processOrder(OrderData data) {
 }
 ```
 
-Use this whenever the outer monad is one Path already wraps.
+Use this when each step has its answer already. For steps that block, [`VResultPath`](../effect/path_vresult.md) is the same chain, waiting to be run.
 
 ### With raw `EitherT`
 
@@ -333,7 +333,7 @@ They operate at different levels of the transformer stack.
 ~~~admonish warning title="Common Mistakes"
 - **Mixing up `fromEither` and `fromKind`:** use `fromEither` when you have a plain `Either<L, R>` (e.g. from a synchronous validation). Use `fromKind` when you have `Kind<F, Either<L, R>>` (e.g. from an async operation that already returns `Future<Either>`).
 - **Forgetting `.value()`:** the final result of an `EitherT` chain is still an `EitherT`. Call `.value()` to extract the underlying `Kind<F, Either<L, R>>` when you need to interact with the outer monad directly.
-- **Reaching for the transformer when `EitherPath` would do:** if your outer monad is one Path already wraps, `EitherPath` is shorter, has less ceremony, and reads more naturally. The transformer is the right choice when the outer monad is fixed by an external constraint.
+- **Reaching for the transformer when `EitherPath` would do:** if each step has its answer already, there is no outer monad to combine, and `EitherPath` is shorter. The transformer is the right choice when the outer monad is fixed by an external constraint.
 ~~~
 
 ---

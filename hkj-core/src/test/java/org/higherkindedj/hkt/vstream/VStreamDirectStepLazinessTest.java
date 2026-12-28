@@ -5,6 +5,8 @@ package org.higherkindedj.hkt.vstream;
 import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.AbstractList;
 import java.util.List;
 import java.util.Optional;
@@ -90,6 +92,23 @@ class VStreamDirectStepLazinessTest {
   void dropReadsOneElementPerPull() throws Throwable {
     AtomicInteger read = new AtomicInteger();
     var pull = VStream.fromList(countedList(read)).drop(2).pull();
+    assertThat(read).hasValue(0);
+    var step = pull.execute();
+    assertThat(step).isInstanceOf(VStream.Step.Skip.class);
+    assertThat(read).hasValue(1);
+  }
+
+  @Test
+  @DisplayName("windowByTime defers its pull and reads one element for each skip")
+  void windowByTimeReadsOneElementPerPull() throws Throwable {
+    AtomicInteger read = new AtomicInteger();
+    var pull =
+        VStream.fromList(countedList(read))
+            .windowByTime(
+                Duration.ofDays(1),
+                Instant::ofEpochSecond,
+                Watermark.boundedLateness(Duration.ZERO))
+            .pull();
     assertThat(read).hasValue(0);
     var step = pull.execute();
     assertThat(step).isInstanceOf(VStream.Step.Skip.class);
