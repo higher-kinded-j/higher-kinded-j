@@ -10,8 +10,10 @@ import static org.higherkindedj.hkt.assertions.ValidatedAssert.assertThatValidat
 import java.util.Arrays;
 import java.util.List;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+@DisplayName("Validated.under and Validated.traverse locate a child's errors")
 class ValidatedUnderTest {
   private static Validated<NonEmptyList<FieldError>, String> badRule() {
     return Validated.invalid(
@@ -75,14 +77,17 @@ class ValidatedUnderTest {
   @Test
   void rejectsANegativePosition() {
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> Validated.under(-2, badRule()))
-        .withMessageContaining("-2");
+        .isThrownBy(() -> Validated.under(-1, badRule()))
+        .withMessageContaining("-1");
   }
 
   @Test
   void namesEachNullArgument() {
     assertThatNullPointerException()
         .isThrownBy(() -> Validated.under(null, badRule()))
+        .withMessageContaining("segment");
+    assertThatNullPointerException()
+        .isThrownBy(() -> Validated.under(null, Validated.<FieldError, String>validNel("ok")))
         .withMessageContaining("segment");
     assertThatNullPointerException()
         .isThrownBy(() -> Validated.under("rule", null))
