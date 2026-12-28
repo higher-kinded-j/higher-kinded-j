@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
@@ -126,6 +127,22 @@ public class VTaskPathReturnValueHandler
     this.metricsService = metricsService;
   }
 
+  /**
+   * Records an outcome, where there is a metrics service. A failure to record is logged and goes no
+   * further: the response is owed whatever the metrics do.
+   */
+  private void recording(Consumer<HkjMetricsService> outcome) {
+    if (metricsService == null) {
+      return;
+    }
+    try {
+      outcome.accept(metricsService);
+    } catch (Throwable e) {
+      // An Error too: the request is still to be answered and settled
+      log.error("Failed to record a VTaskPath's outcome", e);
+    }
+  }
+
   @Override
   public boolean supportsReturnType(MethodParameter returnType) {
     return VTaskPath.class.isAssignableFrom(returnType.getParameterType());
@@ -187,21 +204,24 @@ public class VTaskPathReturnValueHandler
     Runnable timingOut =
         RequestKeys.answering(
             () -> {
-              // The completion answers, and settles the request. Whoever holds the claim is the
-              // one request handler that records metrics, so a timeout is filed exactly once and
-              // as a timeout — not as the CancellationException that cancel() completes the future
-              // with.
+              // Waits out a completion that is already answering: it settles the request. Whoever
+              // holds the claim is the one request handler that records metrics, so a timeout is
+              // filed exactly once and as a timeout — not as the CancellationException that
+              // cancel() completes the future with.
               if (!claim.byTimeout()) {
                 return;
               }
               try {
-                writeTimeoutResponse(response);
-                if (metricsService != null) {
-                  metricsService.recordVTaskError("timeout");
-                  metricsService.recordVTaskDuration((System.nanoTime() - startNanos) / 1_000_000);
+                try {
+                  writeTimeoutResponse(response);
+                } catch (Exception e) {
+                  log.error("Failed to write timeout response", e);
                 }
-              } catch (Exception e) {
-                log.error("Failed to answer a timed-out request", e);
+                recording(
+                    metrics -> {
+                      metrics.recordVTaskError("timeout");
+                      metrics.recordVTaskDuration((System.nanoTime() - startNanos) / 1_000_000);
+                    });
               } finally {
                 // cancel() settles the future so the (now no-op) completion callback fires, and
                 // interrupts the task. A task that catches the interrupt and carries on keeps
@@ -224,17 +244,18 @@ public class VTaskPathReturnValueHandler
             // recorded by onTimeout above; this callback then no-ops.
             claim.byCompletion(
                 () -> {
+                  long durationMillis = (System.nanoTime() - startNanos) / 1_000_000;
+                  recording(
+                      metrics -> {
+                        if (throwable != null) {
+                          Throwable cause = JsonResponses.unwrapAsyncException(throwable);
+                          metrics.recordVTaskError(cause.getClass().getSimpleName());
+                        } else {
+                          metrics.recordVTaskSuccess();
+                        }
+                        metrics.recordVTaskDuration(durationMillis);
+                      });
                   try {
-                    long durationMillis = (System.nanoTime() - startNanos) / 1_000_000;
-                    if (metricsService != null) {
-                      if (throwable != null) {
-                        Throwable cause = JsonResponses.unwrapAsyncException(throwable);
-                        metricsService.recordVTaskError(cause.getClass().getSimpleName());
-                      } else {
-                        metricsService.recordVTaskSuccess();
-                      }
-                      metricsService.recordVTaskDuration(durationMillis);
-                    }
                     if (throwable != null) {
                       Throwable cause = JsonResponses.unwrapAsyncException(throwable);
                       int status = FailureLog.failed(log, "VTaskPath failed", cause, failureStatus);
@@ -246,7 +267,7 @@ public class VTaskPathReturnValueHandler
                   } catch (Throwable e) {
                     // An Error too: the future would swallow it, and nothing else settles the
                     // request
-                    log.error("Failed to answer async request", e);
+                    log.error("Failed to write async response", e);
                     deferredResult.setErrorResult(e);
                   }
                 });

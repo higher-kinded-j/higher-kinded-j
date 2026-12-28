@@ -244,11 +244,12 @@ class VTaskPathReturnValueHandlerTest {
     }
 
     @Test
-    @DisplayName("A failure to record the outcome settles the request, for a timeout to find")
-    void metricsFailureSettlesTheRequest() throws Exception {
+    @DisplayName("A failure to record the outcome still answers the request with its result")
+    void metricsFailureStillAnswers() throws Exception {
       HkjMetricsService metrics = mock(HkjMetricsService.class);
-      IllegalStateException refused = new IllegalStateException("the registry refused the meter");
-      doThrow(refused).when(metrics).recordVTaskSuccess();
+      doThrow(new IllegalStateException("the registry refused the meter"))
+          .when(metrics)
+          .recordVTaskSuccess();
       VTaskPathReturnValueHandler measured =
           new VTaskPathReturnValueHandler(
               JsonMapper.builder().build(),
@@ -261,10 +262,9 @@ class VTaskPathReturnValueHandlerTest {
 
       WebAsyncManager asyncManager = WebAsyncUtils.getAsyncManager(webRequest);
       await().atMost(Duration.ofSeconds(2)).until(asyncManager::hasConcurrentResult);
-      assertThat(asyncManager.getConcurrentResult()).isSameAs(refused);
-      // Returns at once: the completion that held the response has settled the request
-      asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
-      assertThat(mockResponse.getContentAsString()).doesNotContain("timed out");
+      assertThat(asyncManager.getConcurrentResult()).isNull();
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.OK.value());
+      assertThat(mockResponse.getContentAsString()).contains("done");
     }
 
     @Test

@@ -143,7 +143,7 @@ public class CompletableFuturePathReturnValueHandler
 
     deferredResult.onTimeout(
         () -> {
-          // The completion answers, and settles the request
+          // Waits out a completion that is already answering: it settles the request
           if (!claim.byTimeout()) {
             return;
           }
@@ -151,16 +151,18 @@ public class CompletableFuturePathReturnValueHandler
             writeTimeoutResponse(response);
           } catch (Exception e) {
             log.error("Failed to write timeout response", e);
+          } finally {
+            // cancel() settles the future so the (now no-op) completion callback fires. It
+            // interrupts the underlying work only when the path wraps a future that can be
+            // interrupted, as Path.future(task.runAsync()) does, withTimeout included. A map or
+            // via makes a new future, which breaks the chain, and a plain CompletableFuture's work
+            // may still run to completion in the background (see CompletableFuture.cancel
+            // semantics).
+            future.cancel(true);
+            // Settle the DeferredResult so Spring does not dispatch an
+            // AsyncRequestTimeoutException onto the committed response.
+            deferredResult.setResult(null);
           }
-          // cancel() settles the future so the (now no-op) completion callback fires. It
-          // interrupts the underlying work only when the path wraps a future that can be
-          // interrupted, as Path.future(task.runAsync()) does, withTimeout included. A map or via
-          // makes a new future, which breaks the chain, and a plain CompletableFuture's work may
-          // still run to completion in the background (see CompletableFuture.cancel semantics).
-          future.cancel(true);
-          // Settle the DeferredResult so Spring does not dispatch an AsyncRequestTimeoutException
-          // onto the committed response.
-          deferredResult.setResult(null);
         });
 
     int successStatus =

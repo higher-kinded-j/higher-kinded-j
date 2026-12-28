@@ -57,6 +57,8 @@ final class TimeoutDuringWrite {
     }
     timingOut.join(5000);
 
+    assertThat(timingOut.isAlive()).as("the timeout still waiting after the write").isFalse();
+
     assertThat(failure).hasNullValue();
     assertThat(WebAsyncUtils.getAsyncManager(webRequest).getConcurrentResult()).isNull();
     assertThat(response.getStatus()).isEqualTo(HttpStatus.OK.value());

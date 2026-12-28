@@ -13,8 +13,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 @DisplayName("ResponseClaim")
+@Timeout(5)
 class ResponseClaimTest {
 
   @Test
@@ -27,6 +29,8 @@ class ResponseClaimTest {
     claim.byCompletion(answered::incrementAndGet);
 
     assertThat(answered).hasValue(0);
+    // A second timeout finds the request answered, and has nothing to wait for
+    assertThat(claim.byTimeout()).isFalse();
   }
 
   @Test
@@ -95,6 +99,8 @@ class ResponseClaimTest {
 
       timeout.interrupt();
       timeout.join(5000);
+
+      assertThat(timeout.isAlive()).isFalse();
 
       assertThat(answeredByTimeout).isFalse();
       assertThat(interruptKept).isTrue();

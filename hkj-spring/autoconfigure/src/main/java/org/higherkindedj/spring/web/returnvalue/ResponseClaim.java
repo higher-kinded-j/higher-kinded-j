@@ -19,6 +19,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class ResponseClaim {
 
   private final AtomicBoolean claimed = new AtomicBoolean();
+
+  /** Opens once nobody need wait: the completion has settled the request, or the timeout has it. */
   private final CountDownLatch completionSettled = new CountDownLatch(1);
 
   /**
@@ -40,14 +42,16 @@ final class ResponseClaim {
 
   /**
    * Returns whether the timeout is the one to answer. Where the completion is, waits until it has
-   * settled the request, as long as its write takes: a result being serialised, or a body a slow
-   * client is still reading. An interrupt ends the wait and is kept for the caller, which then
-   * leaves the request to Spring's timeout handling.
+   * settled the request, even when its write runs past the timeout: a result being serialised, or a
+   * body a slow client is still reading. The wait holds the container's thread for that long. An
+   * interrupt ends it and is kept for the caller, which then leaves the request to Spring's timeout
+   * handling.
    *
    * @return {@code true} if the caller answers the request, {@code false} if the completion has
    */
   boolean byTimeout() {
     if (claimed.compareAndSet(false, true)) {
+      completionSettled.countDown();
       return true;
     }
     try {
