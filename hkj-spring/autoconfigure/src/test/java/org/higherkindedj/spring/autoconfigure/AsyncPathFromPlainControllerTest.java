@@ -17,7 +17,6 @@ import org.higherkindedj.hkt.vstream.VStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,7 +43,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 /**
  * A path the starter answers on a thread of its own is answered once, whether or not the controller
  * method has {@code @ResponseBody}: Spring's second dispatch of the settled request renders no
- * view, and asks no {@code ResponseBodyAdvice} for a body to write after the handler's.
+ * view, and asks no {@code ResponseBodyAdvice} for a body to write after the handler's. {@link
+ * AsyncPathOnServerTest} holds the whole response, on a server.
  */
 @WebMvcTest
 // MockMvc prints as perform returns, while another thread may still be writing the response
@@ -166,22 +166,11 @@ class AsyncPathFromPlainControllerTest {
 
     assertThat(response.getStatus()).isEqualTo(200);
     assertThat(response.getContentAsString()).contains(body);
+    // Spring includes a view in a response that is committed, and forwards to one otherwise
+    assertThat(response.getIncludedUrls()).as("views rendered after the body").isEmpty();
     assertThat(response.getForwardedUrl()).as("a view rendered after the body").isNull();
     assertThat(advice.bodies)
         .as("bodies Spring was asked to write after the handler's")
         .hasValue(0);
-  }
-
-  @Test
-  @DisplayName("and a stream ends with its last element and then its complete event")
-  void streamEndsWhole() throws Exception {
-    MvcResult started = mockMvc.perform(get("/plain/stream-number")).andReturn();
-    started.getAsyncResult(5000);
-
-    String events =
-        mockMvc.perform(asyncDispatch(started)).andReturn().getResponse().getContentAsString();
-
-    assertThat(events).containsSubsequence("data: 1", "data: 2", "event: complete");
-    assertThat(events.strip()).endsWith("data: {\"done\":true}");
   }
 }
