@@ -21,6 +21,8 @@ class HKJDiagnosticsMojoTest {
 
   @TempDir File dir;
 
+  private final List<String> warnings = new ArrayList<>();
+
   @Test
   @DisplayName("lists -parameters and the checker with the default settings")
   void defaultSettings() throws Exception {
@@ -39,42 +41,59 @@ class HKJDiagnosticsMojoTest {
   }
 
   @Test
-  @DisplayName("says the plugin configures nothing where it is declared without extensions")
-  void declaredWithoutExtensions() throws Exception {
+  @DisplayName("says the plugin has configured nothing where it is declared and not an extension")
+  void declaredAndNotConfigured() throws Exception {
     String report = report(null, false);
 
-    assertThat(report).contains(HKJDiagnosticsMojo.NOT_CONFIGURING);
-    assertThat(report).doesNotContain("Compiler args configured:");
     assertThat(warnings).containsExactly(HKJDiagnosticsMojo.NOT_CONFIGURING);
+    assertThat(report).contains("Configures build:   no, it needs <extensions>true</extensions>");
+    assertThat(report).doesNotContain(HKJDiagnosticsMojo.CONFIGURED);
     // Still what the settings ask for, under a heading that does not claim it was done
-    String heading = HKJDiagnosticsMojo.WOULD_CONFIGURE + "\n";
-    assertThat(report.substring(report.indexOf(heading) + heading.length()).lines())
-        .map(String::strip)
+    assertThat(compilerArgs(report, HKJDiagnosticsMojo.WOULD_CONFIGURE))
         .containsExactly("-parameters", "-Xplugin:HKJChecker");
   }
 
   @Test
-  @DisplayName("gives no such warning where the plugin is an extension")
-  void declaredAsAnExtension() throws Exception {
-    assertThat(report(null)).doesNotContain("not configuring");
-    assertThat(warnings).isEmpty();
+  @DisplayName("says the same where the build does not declare the plugin at all")
+  void notDeclared() throws Exception {
+    String report = printedFor(Sessions.project(dir));
+
+    assertThat(warnings).containsExactly(HKJDiagnosticsMojo.NOT_CONFIGURING);
+    assertThat(compilerArgs(report, HKJDiagnosticsMojo.WOULD_CONFIGURE))
+        .containsExactly("-parameters", "-Xplugin:HKJChecker");
   }
 
-  private final List<String> warnings = new ArrayList<>();
+  @Test
+  @DisplayName("gives no such warning for a build the plugin has configured")
+  void configured() throws Exception {
+    String report = report(null);
 
-  /** What the goal prints for a project whose HKJ plugin, an extension, has the configuration. */
+    assertThat(warnings).isEmpty();
+    assertThat(report).contains("Configures build:   yes");
+    assertThat(report).doesNotContain(HKJDiagnosticsMojo.WOULD_CONFIGURE);
+  }
+
+  /** What the goal prints for a project the plugin has configured with the configuration. */
   private String report(Xpp3Dom configuration) throws Exception {
     return report(configuration, true);
   }
 
-  private String report(Xpp3Dom configuration, boolean extensions) throws Exception {
+  /** What the goal prints for a project that declares the plugin, configured by it or not. */
+  private String report(Xpp3Dom configuration, boolean configured) throws Exception {
     Plugin plugin = new Plugin();
     plugin.setGroupId("io.github.higher-kinded-j");
     plugin.setArtifactId("hkj-maven-plugin");
     plugin.setConfiguration(configuration);
-    plugin.setExtensions(extensions);
     MavenProject project = Sessions.project(dir);
     project.getBuild().addPlugin(plugin);
+    if (configured) {
+      // As the lifecycle participant leaves a project it has configured
+      project.setContextValue(HKJLifecycleParticipant.CONFIGURED, Boolean.TRUE);
+    }
+    return printedFor(project);
+  }
+
+  private String printedFor(MavenProject project) throws Exception {
 
     StringBuilder printed = new StringBuilder();
     HKJDiagnosticsMojo goal = new HKJDiagnosticsMojo();
@@ -101,7 +120,12 @@ class HKJDiagnosticsMojoTest {
 
   /** The lines under "Compiler args configured:", the last section of the report. */
   private static List<String> compilerArgs(String report) {
-    String heading = "Compiler args configured:\n";
+    return compilerArgs(report, HKJDiagnosticsMojo.CONFIGURED);
+  }
+
+  /** The lines under the given heading, the last section of the report. */
+  private static List<String> compilerArgs(String report, String section) {
+    String heading = section + "\n";
     assertThat(report).contains(heading);
     return report
         .substring(report.indexOf(heading) + heading.length())

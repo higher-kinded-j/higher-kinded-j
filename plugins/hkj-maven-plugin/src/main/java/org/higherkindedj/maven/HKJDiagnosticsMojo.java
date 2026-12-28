@@ -5,7 +5,6 @@ package org.higherkindedj.maven;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.maven.model.Dependency;
-import org.apache.maven.model.Plugin;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -24,14 +23,17 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
 
   private static final String GROUP_ID = "io.github.higher-kinded-j";
 
-  /** What the report says of a build the plugin is declared in and does not configure. */
+  /** The warning for a build the plugin has not configured, whether or not it is declared. */
   static final String NOT_CONFIGURING =
-      "The HKJ plugin is not configuring this build: it is declared without"
-          + " <extensions>true</extensions>, so it adds no dependency, compiler argument or"
-          + " processor. Add <extensions>true</extensions> to its <plugin> declaration.";
+      "The HKJ plugin has not configured this build, so it has added no dependency, compiler"
+          + " argument or processor. Declare it in this project's <build><plugins> with"
+          + " <extensions>true</extensions>.";
 
-  /** The heading of the compiler arguments in such a build, in place of "configured". */
-  static final String WOULD_CONFIGURE = "Compiler args it would configure, as an extension:";
+  /** The heading of the compiler arguments the plugin has given the build. */
+  static final String CONFIGURED = "Compiler args configured:";
+
+  /** The heading of the same arguments in a build it has not configured. */
+  static final String WOULD_CONFIGURE = "Compiler args it would add as an extension:";
 
   @Parameter(defaultValue = "${project}", readonly = true, required = true)
   private MavenProject project;
@@ -62,13 +64,15 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
       compilerArgs.add("-Xplugin:HKJChecker");
     }
 
-    boolean configuring = configuresTheBuild(project);
+    boolean configured = hasConfigured(project);
+    if (!configured) {
+      getLog().warn(NOT_CONFIGURING);
+    }
     StringBuilder sb = new StringBuilder();
     sb.append("HKJ Configuration:\n");
-    if (!configuring) {
-      getLog().warn(NOT_CONFIGURING);
-      sb.append("  ").append(NOT_CONFIGURING).append("\n");
-    }
+    sb.append("  Configures build:   ")
+        .append(configured ? "yes" : "no, it needs <extensions>true</extensions>")
+        .append("\n");
     sb.append("  Version:            ").append(config.version()).append("\n");
     sb.append("  Preview features:   ")
         .append(config.preview() ? "enabled" : "disabled")
@@ -104,7 +108,7 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
       }
     }
 
-    sb.append(configuring ? "  Compiler args configured:\n" : "  " + WOULD_CONFIGURE + "\n");
+    sb.append("  ").append(configured ? CONFIGURED : WOULD_CONFIGURE).append("\n");
     for (String arg : compilerArgs) {
       sb.append("    ").append(arg).append("\n");
     }
@@ -113,14 +117,13 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
   }
 
   /**
-   * Whether the plugin's lifecycle participant runs for the project, which is what adds the
-   * dependencies and the compiler arguments. Maven loads it only for a plugin declared with {@code
-   * <extensions>true</extensions>}; a goal run by its coordinates alone has no declaration at all.
+   * Whether the plugin's lifecycle participant configured the project: added its dependencies and
+   * its compiler arguments. Maven runs the participant only where the plugin is loaded as an
+   * extension, and it then configures every project of the build that declares the plugin, so the
+   * goal reads what the participant recorded and does not judge by the declaration.
    */
-  static boolean configuresTheBuild(MavenProject project) {
-    return project.getBuildPlugins().stream()
-        .filter(plugin -> PLUGIN_KEY.equals(plugin.getKey()))
-        .anyMatch(Plugin::isExtensions);
+  static boolean hasConfigured(MavenProject project) {
+    return Boolean.TRUE.equals(project.getContextValue(HKJLifecycleParticipant.CONFIGURED));
   }
 
   /**
