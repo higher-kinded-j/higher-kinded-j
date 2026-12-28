@@ -335,7 +335,7 @@ public class MappingProcessor extends AbstractProcessor {
         WaitingSpecs.reportUnwritten(
             processingEnv.getMessager(),
             TAG,
-            elements,
+            processingEnv,
             unprocessed.stream().map(spec -> spec.in(elements)).toList(),
             specs,
             merges);
@@ -345,10 +345,9 @@ public class MappingProcessor extends AbstractProcessor {
     if (unprocessed.isEmpty()) {
       return true;
     }
-    WaitingSpecs.Waits waits = WaitingSpecs.among(elements, specs, List.of());
+    WaitingSpecs.Waits waits = WaitingSpecs.among(processingEnv, specs, List.of());
     List<RegisteredSpec> registry =
-        scanRegistry(
-            processingEnv, specs, unprocessed.iterator().next().in(elements), waits.unregistered());
+        scanRegistry(processingEnv, specs, unprocessed.iterator().next().in(elements), waits);
     for (TypeKey spec : List.copyOf(unprocessed)) {
       if (!waits.waiting().contains(spec)) {
         unprocessed.remove(spec);
@@ -384,21 +383,27 @@ public class MappingProcessor extends AbstractProcessor {
    *
    * @param specs every {@code @GenerateMapping} interface this compilation has met
    * @param compiled any spec of this compilation, whose module is the one being compiled
-   * @param unregistered the specs that do not register: those blocked for a later round, and those
-   *     reading a type javac hides; one waiting only for another spec's Impl registers (see {@link
-   *     WaitingSpecs.Waits})
+   * @param waits the round's waits: a spec blocked for a later round does not register, one reading
+   *     a type javac hides registers as refused, and one waiting only for another spec's Impl
+   *     registers as any other does (see {@link WaitingSpecs.Waits})
    */
   static List<RegisteredSpec> scanRegistry(
       ProcessingEnvironment env,
       List<TypeElement> specs,
       Element compiled,
-      Set<TypeKey> unregistered) {
+      WaitingSpecs.Waits waits) {
     List<RegisteredSpec> registry = new ArrayList<>();
     BeanPropertyAnalyser beanAnalyser = new BeanPropertyAnalyser(env);
     Elements elements = env.getElementUtils();
     for (TypeElement spec : specs) {
-      if (!unregistered.contains(TypeKey.of(elements, spec))) {
-        register(env, beanAnalyser, spec, Origin.THIS_COMPILATION, registry);
+      TypeKey key = TypeKey.of(elements, spec);
+      if (!waits.blocked().contains(key)) {
+        register(
+            env,
+            beanAnalyser,
+            spec,
+            waits.hidden().containsKey(key) ? Origin.REFUSED : Origin.THIS_COMPILATION,
+            registry);
       }
     }
     if (!(MappingIndexes.indexUse(env, compiled) instanceof MappingIndexes.IndexUse.Usable)) {
@@ -496,7 +501,7 @@ public class MappingProcessor extends AbstractProcessor {
   private static List<RegisteredSpec> inferable(
       List<RegisteredSpec> registry, Map<TypeElement, List<Nest>> nests) {
     return registry.stream()
-        .filter(RegisteredSpec::local)
+        .filter(r -> r.origin() == Origin.THIS_COMPILATION)
         .filter(r -> r.surface() == Surface.FULL)
         .filter(r -> r.spec().getTypeParameters().isEmpty())
         .filter(r -> !nests.containsKey(r.spec()))
@@ -761,9 +766,12 @@ public class MappingProcessor extends AbstractProcessor {
    * classpath specs for one pair the most specific is chosen, with a note naming any it displaced,
    * and two neither of which is more specific stay ambiguous. A classpath spec whose Impl is
    * missing, or one extending a type missing from the classpath, is never a candidate, only a hint.
+   * Nor is a spec of this compilation refused for a type javac hides (see {@link
+   * WaitingSpecs#refusedHidden}), which a use site failing for want of it names.
    */
   enum Origin {
     THIS_COMPILATION,
+    REFUSED,
     CLASSPATH,
     CLASSPATH_MISSING_IMPL,
     CLASSPATH_MISSING_SUPERTYPE;
@@ -772,7 +780,7 @@ public class MappingProcessor extends AbstractProcessor {
     private boolean callable() {
       return switch (this) {
         case THIS_COMPILATION, CLASSPATH -> true;
-        case CLASSPATH_MISSING_IMPL, CLASSPATH_MISSING_SUPERTYPE -> false;
+        case REFUSED, CLASSPATH_MISSING_IMPL, CLASSPATH_MISSING_SUPERTYPE -> false;
       };
     }
   }
@@ -964,8 +972,14 @@ public class MappingProcessor extends AbstractProcessor {
       return !spec.getTypeParameters().isEmpty();
     }
 
+    /** Whether the spec is one of this compilation, refused or not. */
     boolean local() {
-      return origin == Origin.THIS_COMPILATION;
+      return origin == Origin.THIS_COMPILATION || refused();
+    }
+
+    /** Whether the spec is refused for a type javac hides, so that it gets no Impl. */
+    boolean refused() {
+      return origin == Origin.REFUSED;
     }
 
     /**
@@ -1045,14 +1059,21 @@ public class MappingProcessor extends AbstractProcessor {
      * maps} and {@code purpose} frame the sentence ("'X' maps this pair but is parse-only (no
      * build), so it cannot be nested in a mapping that builds and parses"), and the surface says
      * what it lacks for a site using {@code need}. A classpath spec whose Impl is missing, one
-     * extending a type missing from the classpath, and one declaring both tiers each explain
-     * themselves whatever the site. A callable spec with two halves, which serves every site but
-     * one needing a whole prism, says why it has them and what that site needs one for, in the
-     * site's own words ({@link Need#wholePurpose}) rather than {@code purpose}'s. Asked only of a
-     * spec that does not serve the site, so a full surface reaches the sentence only when the spec
-     * is not callable.
+     * extending a type missing from the classpath, one refused in this compilation, and one
+     * declaring both tiers each explain themselves whatever the site. A callable spec with two
+     * halves, which serves every site but one needing a whole prism, says why it has them and what
+     * that site needs one for, in the site's own words ({@link Need#wholePurpose}) rather than
+     * {@code purpose}'s. Asked only of a spec that does not serve the site, so a full surface
+     * reaches the sentence only when the spec is not callable.
      */
     String unusable(String maps, String purpose, Need need) {
+      if (refused()) {
+        return " '"
+            + describe()
+            + "' "
+            + maps
+            + ", but is refused in this compilation: correct what the error on that spec says.";
+      }
       if (surface == Surface.BOTH_TIERS) {
         return " '"
             + describe()
@@ -8878,7 +8899,7 @@ public class MappingProcessor extends AbstractProcessor {
       String purpose) {
     List<Unified> passedBy =
         registry.stream()
-            .filter(candidate -> !candidate.spec().getTypeParameters().isEmpty())
+            .filter(candidate -> candidate.generic() && !candidate.refused())
             .flatMap(
                 candidate ->
                     threadedBindings(types, spec, candidate, domainType, wireType)
@@ -9005,8 +9026,9 @@ public class MappingProcessor extends AbstractProcessor {
   private static boolean unify(
       Types types, TypeMirror declared, TypeMirror actual, Map<Element, TypeMirror> bindings) {
     // The declared side comes from a registered spec, whose mirrors resolved (an unresolved pair
-    // never registers); only the use site can carry an ERROR, where a record read from a class file
-    // names a type missing from the classpath, and it steps aside.
+    // registers only as refused, which no site nests); otherwise only the use site can carry an
+    // ERROR, where a record read from a class file names a type missing from the classpath, and it
+    // steps aside.
     if (actual.getKind() == TypeKind.ERROR) {
       return false;
     }
@@ -10336,6 +10358,9 @@ public class MappingProcessor extends AbstractProcessor {
           held == null || containerElement(wireType, "java.util.Optional") != null
               ? offer
               : leafOffer(spec, name, wireType, bridgeElement(held));
+      if (nestsRefused(processingEnv, spec, TAG, spec, registry, asked.wire(), asked.domain())) {
+        return null;
+      }
       Diagnostics.error(
           processingEnv.getMessager(),
           spec,
@@ -13934,6 +13959,55 @@ public class MappingProcessor extends AbstractProcessor {
   }
 
   /**
+   * Reports, where a refused spec of this compilation maps the pair a use site could not resolve,
+   * that the site fails for want of that spec, and answers whether it did. Anything else the site
+   * could say, such as to declare a spec for the pair, would not be true. Asked only once the site
+   * has failed, so that a spec copying both types of a refused pair is told nothing. Shared with a
+   * merge's fills, whose spec is the merge interface.
+   */
+  static boolean nestsRefused(
+      ProcessingEnvironment env,
+      Element at,
+      String tag,
+      TypeElement spec,
+      List<RegisteredSpec> registry,
+      TypeMirror wireType,
+      TypeMirror domainType) {
+    return reportedRefused(
+        env,
+        at,
+        tag,
+        spec,
+        registry.stream()
+            .filter(RegisteredSpec::refused)
+            .filter(r -> covers(env.getTypeUtils(), spec, r, domainType, wireType))
+            .findFirst());
+  }
+
+  /** Reports that {@code spec} is not generated for want of {@code refused}, where there is one. */
+  private static boolean reportedRefused(
+      ProcessingEnvironment env,
+      Element at,
+      String tag,
+      TypeElement spec,
+      Optional<RegisteredSpec> refused) {
+    refused.ifPresent(
+        through ->
+            Diagnostics.error(
+                env.getMessager(),
+                at,
+                tag,
+                "the Impl of '"
+                    + spec.getQualifiedName()
+                    + "' cannot be generated in this compilation.",
+                "It nests through '"
+                    + through.spec().getQualifiedName()
+                    + "', which is refused in this compilation.",
+                "Correct what the error on that spec says, and this Impl is generated too."));
+    return refused.isPresent();
+  }
+
+  /**
    * The expression {@code build} fills a wire component with, from its correspondence. The value is
    * the same on either wire shape; only the write around it differs. A copy, and the container an
    * element-lifted leg builds, is typed as its site where the site declares its type arguments more
@@ -16006,6 +16080,36 @@ public class MappingProcessor extends AbstractProcessor {
                                     subtype))));
   }
 
+  /**
+   * {@link #nestsRefused} for sealed dispatch, asked where it has failed: whether a refused spec
+   * maps a permitted subtype of the domain to one of the wire. The types are matched by name, as
+   * javac gives a hidden permitted subtype as an error type, which it calls the same as any other.
+   */
+  private boolean dispatchesToRefused(
+      TypeElement spec, List<RegisteredSpec> registry, TypeElement domain, TypeElement wire) {
+    return reportedRefused(
+        processingEnv,
+        spec,
+        TAG,
+        spec,
+        registry.stream()
+            .filter(RegisteredSpec::refused)
+            .filter(
+                r ->
+                    domain.getPermittedSubclasses().stream()
+                        .anyMatch(
+                            d ->
+                                wire.getPermittedSubclasses().stream()
+                                    .anyMatch(
+                                        w -> sameName(r.domain(), d) && sameName(r.wire(), w))))
+            .findFirst());
+  }
+
+  /** Whether two types are written alike, whatever javac shows of them. */
+  private static boolean sameName(TypeMirror one, TypeMirror other) {
+    return ProcessorUtils.qualifiedTypeName(one).equals(ProcessorUtils.qualifiedTypeName(other));
+  }
+
   private Optional<List<Nest>> processSealedSpec(
       TypeElement spec, List<RegisteredSpec> registry, TypeElement domain, TypeElement wire) {
     if (Diagnostics.refusesBelow(
@@ -16040,9 +16144,12 @@ public class MappingProcessor extends AbstractProcessor {
       if (candidates.isEmpty()) {
         // A spec that maps the pair but cannot serve dispatch is the one to change: a second spec
         // for the pair would only make it ambiguous.
+        if (dispatchesToRefused(spec, registry, domain, wire)) {
+          return Optional.empty();
+        }
         Optional<RegisteredSpec> unusable =
             registry.stream()
-                .filter(r -> !r.serves(Need.BOTH))
+                .filter(r -> !r.serves(Need.BOTH) && !r.refused())
                 .filter(r -> processingEnv.getTypeUtils().isSameType(r.domain(), domainSubtype))
                 .filter(
                     r ->
@@ -16096,6 +16203,9 @@ public class MappingProcessor extends AbstractProcessor {
         return Optional.empty();
       }
       if (candidates.size() > 1) {
+        if (dispatchesToRefused(spec, registry, domain, wire)) {
+          return Optional.empty();
+        }
         // Sealed dispatch has no leaf to delegate through, so when every candidate is a
         // dependency's the one remedy is a spec of this compilation's own, which shadows them.
         Diagnostics.error(
@@ -16130,6 +16240,9 @@ public class MappingProcessor extends AbstractProcessor {
           pairs.stream()
               .filter(pair -> processingEnv.getTypeUtils().isSameType(pair.wire(), wireSubtype))
               .count();
+      if (targets != 1 && dispatchesToRefused(spec, registry, domain, wire)) {
+        return Optional.empty();
+      }
       if (targets == 0) {
         Diagnostics.error(
             processingEnv.getMessager(),
@@ -17054,7 +17167,7 @@ public class MappingProcessor extends AbstractProcessor {
   }
 
   /** A concrete (non-abstract, non-record, non-enum) class: a candidate bean-shaped wire. */
-  private static TypeElement asBean(TypeMirror mirror) {
+  static TypeElement asBean(TypeMirror mirror) {
     if (mirror instanceof DeclaredType declared) {
       TypeElement type = (TypeElement) declared.asElement();
       if (type.getKind() == ElementKind.CLASS && !type.getModifiers().contains(Modifier.ABSTRACT)) {

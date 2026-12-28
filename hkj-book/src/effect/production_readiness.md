@@ -140,7 +140,8 @@ The `gc.alloc.rate.norm` line gives the bytes for all fifty steps. [Benchmarks &
 | The same method on an `IOPath`, `VTaskPath` or `VResultPath` | No, at 100,000 calls | Nothing |
 | A method that calls itself and uses no Path | Yes, once it is deep enough | Use a [`TrampolinePath`](../monads/trampoline_monad.md) |
 | Thousands of `guarantee` calls on one `IOPath` or `VTaskPath` | Yes, when it is run | Put one `guarantee` round the whole |
-| Thousands of `map` or `via` steps on a `StreamPath`, or of `via` steps on a `VStreamPath` | Yes, when it is run | Join the steps in one function, and pass that to one `map` or `via` |
+| A long chain of `via` alone, or of `map` alone, on a `VStreamPath` | No, at 100,000 steps | Nothing |
+| Thousands of `map` or `via` steps on a `StreamPath`, or of `via` and `map` in turn on a `VStreamPath` | Yes, when it is run | Join the steps in one function, and pass that to one `map` or `via` |
 
 The length that matters is the number of steps in the chain, not the number of elements in a stream.
 
