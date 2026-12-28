@@ -138,10 +138,9 @@ public class Tutorial03_PrismBasics {
    * Exercise 1: Getting a value with a Prism.
    *
    * <pre>
-   *   // Nudge:    A Prism's getOptional tries to extract; returns Optional.empty when the
-   *   //           variant doesn't match.
-   *   // Strategy: circlePrism.getOptional(circle)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    A Prism's extraction is partial and returns empty when the variant mismatches.
+   *   // Strategy: Call circlePrism.getOptional(...) with circle.
+   *   // Spoiler:  circlePrism.getOptional(circle)
    * </pre>
    */
   @Test
@@ -152,8 +151,7 @@ public class Tutorial03_PrismBasics {
 
     Prism<Shape, Circle> circlePrism = ShapePrisms.circle();
 
-    // TODO: Replace null with code that uses circlePrism.getOptional()
-    // to extract the circle
+    // TODO: Extract the circle from 'circle' using circlePrism
     Optional<Circle> extracted = answerRequired();
 
     assertThat(extracted.isPresent()).isTrue();
@@ -168,9 +166,9 @@ public class Tutorial03_PrismBasics {
    * Exercise 2: Building with a Prism.
    *
    * <pre>
-   *   // Nudge:    build is the inverse of getOptional - construct an outer from an inner.
-   *   // Strategy: circlePrism.build(circle)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Constructing the outer sum type from a matching variant is total.
+   *   // Strategy: Call circlePrism.build(...) with circle.
+   *   // Spoiler:  circlePrism.build(circle)
    * </pre>
    */
   @Test
@@ -180,9 +178,7 @@ public class Tutorial03_PrismBasics {
 
     Circle circle = new Circle(7.5);
 
-    // TODO: Replace null with code that uses circlePrism.build()
-    // to create a Shape from a Circle
-    // Hint: circlePrism.build(circle)
+    // TODO: Construct a Shape from circle using circlePrism
     Shape shape = answerRequired();
 
     assertThat(shape).isInstanceOf(Circle.class);
@@ -193,9 +189,9 @@ public class Tutorial03_PrismBasics {
    * Exercise 3: Modifying with a Prism.
    *
    * <pre>
-   *   // Nudge:    modify applies the function only when the variant matches.
-   *   // Strategy: circlePrism.modify(c -&gt; new Circle(c.radius() * 2), circle)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Transforming through a prism applies the function only when the variant matches.
+   *   // Strategy: Call circlePrism.modify(...) with a radius-doubling lambda and circle.
+   *   // Spoiler:  circlePrism.modify(c -&gt; new Circle(c.radius() * 2), circle)
    * </pre>
    */
   @Test
@@ -206,9 +202,7 @@ public class Tutorial03_PrismBasics {
 
     Prism<Shape, Circle> circlePrism = ShapePrisms.circle();
 
-    // TODO: Replace null with code that uses circlePrism.modify()
-    // to double the circle's radius
-    // Hint: circlePrism.modify(c -> new Circle(c.radius() * 2), circle)
+    // TODO: Double the circle's radius using circlePrism
     Shape doubledCircle = answerRequired();
 
     assertThat(((Circle) doubledCircle).radius()).isEqualTo(10.0);
@@ -222,12 +216,14 @@ public class Tutorial03_PrismBasics {
    * Exercise 4: Pattern matching with multiple prisms.
    *
    * <pre>
-   *   // Nudge:    Each prism handles one variant; combine them in a chain of getOptional.map.
-   *   // Strategy: circlePrism.getOptional(shape).map(c -&gt; Math.PI * c.radius() * c.radius())
-   *   //               .or(() -&gt; rectanglePrism.getOptional(shape).map(r -&gt; r.width()*r.height()))
-   *   //               .or(() -&gt; trianglePrism.getOptional(shape).map(t -&gt; t.base()*t.height()/2))
+   *   // Nudge:    Try each variant prism in turn, map a match to its area, and fall back to a default.
+   *   // Strategy: Chain getOptional(shape).map(...) across circlePrism, rectanglePrism, and
+   *   //           trianglePrism with .or(...) and .orElse(0.0).
+   *   // Spoiler:  circlePrism.getOptional(shape)
+   *   //               .map(c -&gt; Math.PI * c.radius() * c.radius())
+   *   //               .or(() -&gt; rectanglePrism.getOptional(shape).map(r -&gt; r.width() * r.height()))
+   *   //               .or(() -&gt; trianglePrism.getOptional(shape).map(t -&gt; 0.5 * t.base() * t.height()))
    *   //               .orElse(0.0)
-   *   // Spoiler:  see hint above.
    * </pre>
    */
   @Test
@@ -239,10 +235,7 @@ public class Tutorial03_PrismBasics {
 
     Shape shape = new Rectangle(5.0, 10.0);
 
-    // TODO: Replace 0.0 with code that calculates area using prisms
-    // Try each prism and calculate the appropriate area
-    // Hint: Use if-else with circlePrism.getOptional(shape).isPresent()
-    // Or use circlePrism.getOptional(shape).map(...).orElse(value)
+    // TODO: Calculate the area of shape using the three prisms
     double area = answerRequired();
 
     assertThat(area).isEqualTo(50.0); // 5 * 10
@@ -252,9 +245,9 @@ public class Tutorial03_PrismBasics {
    * Exercise 5: Composing Prism + extract via map.
    *
    * <pre>
-   *   // Nudge:    getOptional gives an Optional; map extracts the inner value.
-   *   // Strategy: stringPrism.getOptional(stringValue).map(JsonString::value)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Extract the matching variant first, then transform the result to read its field.
+   *   // Strategy: Call stringPrism.getOptional(stringValue) and chain .map(...) to extract value.
+   *   // Spoiler:  stringPrism.getOptional(stringValue).map(js -&gt; js.value())
    * </pre>
    */
   @Test
@@ -264,10 +257,7 @@ public class Tutorial03_PrismBasics {
 
     Prism<JsonValue, JsonString> stringPrism = JsonValuePrisms.jsonString();
 
-    // TODO: Replace null with code that:
-    // 1. Uses the prism to get the JsonString
-    // 2. Maps over it to extract the value field
-    // Hint: stringPrism.getOptional(stringValue).map(js -> js.value())
+    // TODO: Extract the String value from stringValue using stringPrism
     Optional<String> value = answerRequired();
 
     assertThat(value.get()).isEqualTo("Hello");
@@ -277,9 +267,9 @@ public class Tutorial03_PrismBasics {
    * Exercise 6: Conditional updates via prism.modify.
    *
    * <pre>
-   *   // Nudge:    Same shape as updated1 right above the placeholder.
-   *   // Strategy: stringPrism.modify(js -&gt; new JsonString(js.value().toUpperCase()), string2)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Apply the same conditional transformation used for the first string to the second.
+   *   // Strategy: Call stringPrism.modify(...) on string2 with an uppercasing lambda.
+   *   // Spoiler:  stringPrism.modify(js -&gt; new JsonString(js.value().toUpperCase()), string2)
    * </pre>
    */
   @Test
@@ -291,8 +281,7 @@ public class Tutorial03_PrismBasics {
 
     Prism<JsonValue, JsonString> stringPrism = JsonValuePrisms.jsonString();
 
-    // TODO: Replace null with code that uppercases the strings
-    // Use stringPrism.modify() to transform matching values
+    // TODO: Uppercase string2 using stringPrism
     JsonValue updated1 =
         stringPrism.modify(js -> new JsonString(js.value().toUpperCase()), string1);
     JsonValue updated2 = answerRequired();
@@ -307,9 +296,11 @@ public class Tutorial03_PrismBasics {
    * Exercise 7: matches() for type checking.
    *
    * <pre>
-   *   // Nudge:    matches() is the type-safe replacement for an instanceof check.
-   *   // Strategy: circlePrism.matches(shape1)
-   *   // Spoiler:  same call for all three shapes.
+   *   // Nudge:    A prism can answer whether a value belongs to its variant without extracting it.
+   *   // Strategy: Call circlePrism.matches(...) on each shape.
+   *   // Spoiler:  circlePrism.matches(shape1)
+   *   //           circlePrism.matches(shape2)
+   *   //           circlePrism.matches(shape3)
    * </pre>
    */
   @Test
@@ -321,8 +312,7 @@ public class Tutorial03_PrismBasics {
     Shape shape2 = new Rectangle(10.0, 20.0);
     Shape shape3 = new Circle(3.0);
 
-    // TODO: Replace false with code that checks if shapes are circles
-    // Hint: circlePrism.matches(shape)
+    // TODO: Check whether each shape is a Circle using circlePrism
     boolean isCircle1 = answerRequired();
     boolean isCircle2 = answerRequired();
     boolean isCircle3 = answerRequired();
@@ -336,9 +326,9 @@ public class Tutorial03_PrismBasics {
    * Exercise 8: doesNotMatch for exclusion filtering.
    *
    * <pre>
-   *   // Nudge:    doesNotMatch is the negation of matches.
-   *   // Strategy: shapes.stream().filter(circlePrism::doesNotMatch).toList()
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Filter the stream with the prism's negation predicate to keep non-matching shapes.
+   *   // Strategy: Stream shapes and filter with circlePrism::doesNotMatch before collecting.
+   *   // Spoiler:  shapes.stream().filter(circlePrism::doesNotMatch).toList()
    * </pre>
    */
   @Test
@@ -354,8 +344,7 @@ public class Tutorial03_PrismBasics {
             new Triangle(6.0, 8.0),
             new Rectangle(2.0, 4.0));
 
-    // TODO: Replace null with code that filters to get non-circle shapes
-    // Hint: shapes.stream().filter(circlePrism::doesNotMatch).collect(...)
+    // TODO: Filter shapes to keep only non-circle variants
     List<Shape> nonCircles = answerRequired();
 
     assertThat(nonCircles).hasSize(3);
@@ -367,24 +356,22 @@ public class Tutorial03_PrismBasics {
    * Exercise 9: The {@code nearly} prism for predicate-based matching.
    *
    * <pre>
-   *   // Nudge:    Prisms.nearly takes a default value and a predicate.
-   *   // Strategy: Prisms.nearly(1, n -&gt; n &gt; 0)
+   *   // Nudge:    A predicate-based prism needs a fallback value for building and a match condition.
+   *   // Strategy: Build positivePrism with Prisms.nearly(...) using 1 as default, then filter
+   *   //           numbers with positivePrism::matches.
+   *   // Spoiler:  Prisms.nearly(1, n -&gt; n &gt; 0)
    *   //           numbers.stream().filter(positivePrism::matches).toList()
-   *   // Spoiler:  see hint above.
    * </pre>
    */
   @Test
   @DisplayName("Exercise 9: predicate-based prism via Prisms.nearly")
   void exercise9_usingNearlyPrism() {
-    // TODO: Replace null with a nearly prism that matches positive integers
-    // Hint: Prisms.nearly(defaultValue, predicate)
-    // The default value is used when building - use 1 as the default
+    // TODO: Create a prism that matches positive integers, with 1 as the build default
     Prism<Integer, Unit> positivePrism = answerRequired();
 
     List<Integer> numbers = List.of(-5, 0, 3, -2, 7, 10, -1);
 
-    // TODO: Replace null with code that filters to get only positive numbers
-    // Hint: numbers.stream().filter(positivePrism::matches).collect(...)
+    // TODO: Filter numbers to keep only positive integers
     List<Integer> positives = answerRequired();
 
     assertThat(positives).containsExactly(3, 7, 10);

@@ -69,6 +69,23 @@ Because `at()` *prepends*, assembling a sub-record under an outer label prefixes
 
 Nesting is also the way past the builder's limit. `apply` takes a function of at most 16 fields, matching the shipped `Function3` to `Function16`, so a record with more fields nests a sub-record per group. That usually improves the domain model anyway, and [`@GenerateAssembly`](#generating-the-companion-generateassembly) has no limit of its own.
 
+### Checking a list {#checking-a-list}
+
+`Validated.traverse` checks every element and puts its position in front of each error, counting from zero. Use `Validated.under` to add the list's name outside an assembly.
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/monads/assembly/ValidatedAssemblyBook.java:checking_list}}
+```
+
+The middle address passes. The other two keep their original positions:
+
+```text
+recipients.0: not an email address
+recipients.2: not an email address
+```
+
+A null element gives `must not be null` at its position. If you check one element yourself, `Validated.under(2, child)` turns `key` into `2.key`. Inside an assembly, `field` already adds the list's name.
+
 ---
 
 ## The generic flavour: `accumulate()`
