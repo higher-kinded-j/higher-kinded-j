@@ -164,6 +164,13 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
    */
   private static final int CHECKED_EVERY = 64;
 
+  /**
+   * How many times over {@link #flattened} meets the nodes it remembers before it gives way.
+   * Finding and combining each shared sub-tree once costs about as much as walking the tree ten
+   * times, so a log held only a few times is cheaper to flatten.
+   */
+  private static final int REPEATS_ALLOWED = 8;
+
   /** One sub-tree being combined: its entries so far, and the nodes still to be read. */
   private static final class Combining<W> {
     final LogNode<W> owner;
@@ -343,14 +350,14 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
   }
 
   /**
-   * The tree's entries left to right, or null where the walk has met one of its nodes twice.
+   * The tree's entries left to right, or null where the walk keeps meeting the same nodes.
    *
    * <p>Only a tree with a {@link LogNode.Join} can hold one sub-tree twice, so a tree with none is
    * walked with no check. In a tree with one, once it has yielded {@link #UNCHECKED_ENTRIES}
-   * entries, every {@link #CHECKED_EVERY}th compound node is remembered, and the walk ends when one
-   * it comes to remember is remembered already. Either way the walk passes about {@code
-   * CHECKED_EVERY} nodes for each compound node the tree holds, beyond the unchecked start, however
-   * the tree is shared.
+   * entries, every {@link #CHECKED_EVERY}th compound node is remembered, and the walk ends once it
+   * has come to remembered nodes again {@link #REPEATS_ALLOWED} times for each one it remembers. So
+   * the nodes it passes are at most a fixed multiple of the compound nodes the tree holds, beyond
+   * the unchecked start, however the tree is shared.
    */
   private @Nullable List<W> flattened(LogNode<W> root) {
     // Iterative in-order traversal: collect all leaf/part values left-to-right.
@@ -359,6 +366,7 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
     Set<LogNode<W>> remembered = null;
     boolean joins = false;
     int compound = 0;
+    int repeats = 0;
     stack.push(root);
     while (!stack.isEmpty()) {
       LogNode<W> node = stack.pop();
@@ -382,7 +390,7 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
         if (remembered == null) {
           remembered = Collections.newSetFromMap(new IdentityHashMap<>());
         }
-        if (!remembered.add(node)) {
+        if (!remembered.add(node) && ++repeats > REPEATS_ALLOWED * remembered.size()) {
           return null;
         }
       }
