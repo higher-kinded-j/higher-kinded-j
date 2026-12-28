@@ -40,11 +40,12 @@ class HkjClientSseTest {
     assertThatVStreamPath(path).producesElementsInOrder(List.of(new Tick(1), new Tick(2)));
   }
 
-  @Test
-  @DisplayName("ends on event:complete, with no space after the colon")
-  void endsOnCompleteWithoutSpace() {
+  @ParameterizedTest(name = "[{0}]")
+  @ValueSource(strings = {"event: complete", "event:complete"})
+  @DisplayName("ends on complete, with or without a space after the colon")
+  void endsOnComplete(String eventLine) {
     Supplier<InputStream> source =
-        sse("data: {\"n\":1}\n\nevent:complete\ndata: {\"n\":2}\n\ndata: {\"n\":3}\n\n");
+        sse("data: {\"n\":1}\n\n" + eventLine + "\ndata: {\"n\":2}\n\ndata: {\"n\":3}\n\n");
 
     VStreamPath<Tick> path = HkjClientExchange.vstream(source, Tick.class, mapper);
 
