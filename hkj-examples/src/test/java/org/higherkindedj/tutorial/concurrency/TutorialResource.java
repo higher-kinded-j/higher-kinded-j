@@ -259,7 +259,7 @@ public class TutorialResource {
               },
               v -> events.add("release-outer"));
 
-      // TODO: Acquire an inner resource using the outer value and record both lifecycles.
+      // TODO: Open an inner resource that uses the outer value, and record its acquire and release.
       Resource<String> chained = answerRequired();
 
       String result = chained.useSync(v -> v).run();
@@ -405,7 +405,7 @@ public class TutorialResource {
     void exercise9_pureResource() {
       AtomicBoolean released = new AtomicBoolean(false);
 
-      // TODO: Wrap the constant as a resource.
+      // TODO: Wrap the number 10 as a resource that needs no cleanup.
       Resource<Integer> pureResource = answerRequired();
 
       Resource<String> managedResource = Resource.make(() -> "managed", v -> released.set(true));

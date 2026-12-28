@@ -390,7 +390,7 @@ public class TutorialScope {
      * <p>Task: Use joinMaybe to get an optional result
      *
      * <pre>
-     *   // Nudge:    Only the presence of a result matters; the reason for failure can be dropped.
+     *   // Nudge:    The caller wants the result if there is one, and does not need the reason if there is not.
      *   // Strategy: joinMaybe returns an optional outcome when joining the scope.
      *   // Spoiler:  Scope.&lt;Integer&gt;allSucceed()
      *   //               .fork(task)
