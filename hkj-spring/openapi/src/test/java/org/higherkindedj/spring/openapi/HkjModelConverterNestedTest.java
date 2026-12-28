@@ -4,21 +4,27 @@ package org.higherkindedj.spring.openapi;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.annotation.JsonValue;
 import io.swagger.v3.core.converter.AnnotatedType;
 import io.swagger.v3.core.converter.ModelConverter;
 import io.swagger.v3.core.converter.ModelConverterContext;
 import io.swagger.v3.core.converter.ModelConverterContextImpl;
+import io.swagger.v3.core.jackson.ModelResolver;
+import io.swagger.v3.core.util.Json;
 import io.swagger.v3.oas.models.SpecVersion;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.TreeMap;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.spring.autoconfigure.HkjProperties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.ResolvableType;
 
 /**
@@ -68,6 +74,8 @@ class HkjModelConverterNestedTest {
               assertThat(question.isSchemaProperty()).isTrue();
               assertThat(question.isResolveAsRef()).isTrue();
               assertThat(question.getParent()).isNotNull();
+              // Empty, as for a list's items: a property customiser may read them unguarded
+              assertThat(question.getCtxAnnotations()).isEmpty();
             });
   }
 
@@ -80,5 +88,25 @@ class HkjModelConverterNestedTest {
     assertThat(asked).hasSize(2);
     assertThat(asked).extracting(AnnotatedType::getPropertyName).doesNotHaveDuplicates();
     assertThat(asked.get(0)).isNotEqualTo(asked.get(1));
+  }
+
+  /** An expression, which Jackson writes as its value: it leads to itself with no model between. */
+  record Expression(@JsonValue Either<Integer, NonEmptyList<Expression>> value) {}
+
+  /** A directory listing, a map of itself. */
+  @SuppressWarnings("serial") // never serialised by the JDK
+  static class Listing extends TreeMap<String, Either<String, Listing>> {}
+
+  @ParameterizedTest
+  @ValueSource(classes = {Expression.class, Listing.class})
+  @DisplayName("a finite number of times, for a type that leads to itself with no model between")
+  void endsACycleWithNoModelInIt(Class<?> type) {
+    ModelConverterContext context =
+        new ModelConverterContextImpl(
+            List.of(
+                new HkjModelConverter(new HkjProperties(), SpecVersion.V30),
+                new ModelResolver(Json.mapper())));
+
+    assertThat(context.resolve(new AnnotatedType(type).resolveAsRef(true))).isNotNull();
   }
 }

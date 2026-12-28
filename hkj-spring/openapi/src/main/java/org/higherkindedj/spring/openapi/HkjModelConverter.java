@@ -7,6 +7,7 @@ import io.swagger.v3.core.converter.ModelConverter;
 import io.swagger.v3.core.converter.ModelConverterContext;
 import io.swagger.v3.oas.models.SpecVersion;
 import io.swagger.v3.oas.models.media.Schema;
+import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -84,6 +85,9 @@ public final class HkjModelConverter implements ModelConverter {
    * to the document.
    */
   private static final String NESTED_NAME = "hkj-nested-";
+
+  /** What a property customiser reads for a nested type argument, as for the items of a list. */
+  private static final Annotation[] NO_ANNOTATIONS = {};
 
   private final Schemas schemas;
   private final boolean wireShapes;
@@ -211,6 +215,10 @@ public final class HkjModelConverter implements ModelConverter {
    * being built, and the chain then answers with the reference, as it does for a model's own
    * properties.
    *
+   * <p>A question asked while answering one of these keeps its name. A type written as its
+   * {@code @JsonValue}, or a collection of itself, leads back to itself with no model between, and
+   * only the repeated question lets the context end that.
+   *
    * <p>Asked as a property, the type argument is treated as one by the rest of the chain: springdoc
    * runs an application's {@code PropertyCustomizer}s on it, which see the made-up name, and reads
    * the parent of a {@code Pageable} or a {@code Sort}, so the question carries the parent of the
@@ -227,10 +235,19 @@ public final class HkjModelConverter implements ModelConverter {
         context.resolve(
             new AnnotatedType(Types.concrete(argument))
                 .jsonViewAnnotation(annotated.getJsonViewAnnotation())
+                .ctxAnnotations(NO_ANNOTATIONS)
                 .schemaProperty(true)
-                .propertyName(NESTED_NAME + nestedQuestions.incrementAndGet())
+                .propertyName(nestedName(annotated))
                 .parent(parent)
                 .resolveAsRef(true));
     return resolved == null ? schemas.any() : schemas.untaggedAsAnyOf(resolved);
+  }
+
+  /** Returns the name of the nested question being answered, or a new one for any other. */
+  private String nestedName(AnnotatedType annotated) {
+    String asked = annotated.getPropertyName();
+    return asked != null && asked.startsWith(NESTED_NAME)
+        ? asked
+        : NESTED_NAME + nestedQuestions.incrementAndGet();
   }
 }
