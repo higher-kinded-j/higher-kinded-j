@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Objects;
 import java.util.function.Function;
+import org.higherkindedj.hkt.id.Id;
+import org.higherkindedj.hkt.id.IdKindHelper;
+import org.higherkindedj.hkt.id.IdMonad;
 import org.higherkindedj.optics.Traversal;
 import org.higherkindedj.optics.util.Traversals;
 
@@ -40,10 +43,30 @@ public final class TraversalLaws {
         .isEqualTo(fused);
   }
 
+  /**
+   * Direct-modify consistency: {@code modify(f, s)} agrees with {@code modifyF} run under the
+   * {@link Id} applicative.
+   */
+  public static <S, A> void assertModifyConsistentWithModifyF(
+      Traversal<S, A> traversal, S s, Function<A, A> f) {
+    S direct = Traversals.modify(traversal, f, s);
+    S viaModifyF =
+        IdKindHelper.ID
+            .narrow(traversal.modifyF(a -> Id.of(f.apply(a)), s, IdMonad.instance()))
+            .value();
+    assertThat(direct)
+        .as(
+            "Traversal modify consistency: direct modify(f, %s) must match modifyF under Id;"
+                + " got %s vs %s",
+            s, direct, viaModifyF)
+        .isEqualTo(viaModifyF);
+  }
+
   /** All traversal laws for one fixture. */
   public static <S, A> void assertTraversalLaws(
       Traversal<S, A> traversal, S s, Function<A, A> f, Function<A, A> g) {
     assertIdentity(traversal, s);
     assertFusion(traversal, s, f, g);
+    assertModifyConsistentWithModifyF(traversal, s, f);
   }
 }

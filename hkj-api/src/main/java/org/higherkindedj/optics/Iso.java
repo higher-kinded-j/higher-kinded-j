@@ -175,6 +175,11 @@ public interface Iso<S extends @Nullable Object, A extends @Nullable Object>
           Function<B, Kind<F, B>> f, S source, Applicative<F> app) {
         return app.map(self::reverseGet, other.modifyF(f, self.get(source), app));
       }
+
+      @Override
+      public S modify(Function<B, B> f, S source) {
+        return self.reverseGet(other.modify(f, self.get(source)));
+      }
     };
   }
 

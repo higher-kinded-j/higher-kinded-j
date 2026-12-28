@@ -321,6 +321,12 @@ public interface Affine<S extends @Nullable Object, A extends @Nullable Object>
             ? app.map(newA -> self.set(newA, source), traversal.modifyF(f, focus.get(), app))
             : app.of(source);
       }
+
+      @Override
+      public S modify(Function<B, B> f, S source) {
+        Optional<@NonNull A> focus = self.getOptional(source);
+        return focus.isPresent() ? self.set(traversal.modify(f, focus.get()), source) : source;
+      }
     };
   }
 
