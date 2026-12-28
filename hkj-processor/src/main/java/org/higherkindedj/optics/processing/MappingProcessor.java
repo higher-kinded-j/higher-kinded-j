@@ -6945,6 +6945,22 @@ public class MappingProcessor extends AbstractProcessor {
     LeafOffer offer =
         leafOffer(
             spec, domainComp.getSimpleName().toString(), property.type(), domainComp.asType());
+    String specHint =
+        unusableSpecHint(
+            spec,
+            registry,
+            offer.wire(),
+            offer.domain(),
+            Need.PARSE,
+            offer.lifts()
+                ? "back that leaf, which parses what it reads"
+                : "be nested in a sparse update, which parses what it reads");
+    if (offer.lifts() && !specHint.isEmpty()) {
+      specHint =
+          " No spec is nested for a container's elements here, but an element leaf may delegate"
+              + " to one's Impl."
+              + specHint;
+    }
     Diagnostics.error(
         processingEnv.getMessager(),
         spec,
@@ -6968,13 +6984,7 @@ public class MappingProcessor extends AbstractProcessor {
             + leafNearMissHint(
                 spec, domainComp.getSimpleName().toString(), property.type(), domainComp.asType())
             + (domainComp.asType().getKind().isPrimitive() ? PRIMITIVE_REASON : "")
-            + unusableSpecHint(
-                spec,
-                registry,
-                offer.wire(),
-                offer.domain(),
-                Need.PARSE,
-                "be nested in a sparse update, which parses what it reads"),
+            + specHint,
         domainComp.asType().getKind().isPrimitive()
             ? primitiveUpdateFix(spec, domain, wire, property, domainComp, property.type())
             : updateLeafSuggestion(
