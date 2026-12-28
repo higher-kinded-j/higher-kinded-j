@@ -29,10 +29,10 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
           + " argument or processor. Declare it in this project's <build><plugins> with"
           + " <extensions>true</extensions>.";
 
-  /** The heading of the compiler arguments the plugin has given the build. */
+  /** The heading of the compiler arguments the plugin has given the project. */
   static final String ARGS_CONFIGURED = "Compiler args configured:";
 
-  /** The heading of the same arguments in a build it has not configured. */
+  /** The heading of the same arguments in a project it has not configured. */
   static final String ARGS_WOULD_ADD = "Compiler args it would add as an extension:";
 
   @Parameter(defaultValue = "${project}", readonly = true, required = true)

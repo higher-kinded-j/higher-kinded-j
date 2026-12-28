@@ -54,7 +54,7 @@ HKJ Configuration:
     -Xplugin:HKJChecker
 ```
 
-The Maven goal starts with a "Build configured" line, then prints the same settings under "Dependencies found" and "Compiler args configured". It has no `-implicit:class` line, because only the Gradle plugin adds that flag. Where the plugin has not configured the project, as when it is declared without `<extensions>true</extensions>`, that line reads "no". The goal then warns, and lists the arguments under "Compiler args it would add as an extension".
+The Maven goal starts with a "Build configured" line, then prints the same settings under "Dependencies found" and "Compiler args configured". It has no `-implicit:class` line, because only the Gradle plugin adds that flag. Where the plugin has not configured the project, as when it is declared without `<extensions>true</extensions>`, that line starts with "no". The goal then warns, and lists the arguments under "Compiler args it would add as an extension".
 
 ### Sections Explained
 

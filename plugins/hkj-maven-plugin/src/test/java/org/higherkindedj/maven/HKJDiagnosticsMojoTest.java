@@ -55,7 +55,7 @@ class HKJDiagnosticsMojoTest {
   }
 
   @Test
-  @DisplayName("says the same where the build does not declare the plugin at all")
+  @DisplayName("says the same where the project does not declare the plugin at all")
   void notDeclared() throws Exception {
     String report = printedFor(Sessions.project(dir));
 
@@ -65,7 +65,7 @@ class HKJDiagnosticsMojoTest {
   }
 
   @Test
-  @DisplayName("gives no such warning for a build the plugin has configured")
+  @DisplayName("gives no such warning for a project the plugin has configured")
   void configured() throws Exception {
     String report = report(null);
 
