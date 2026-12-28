@@ -4,8 +4,10 @@ package org.higherkindedj.spring.autoconfigure;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
+import org.higherkindedj.spring.web.returnvalue.BodyWritingHandler;
 import org.higherkindedj.spring.web.returnvalue.CompletableFuturePathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.DefaultErrorStatusCodeStrategy;
 import org.higherkindedj.spring.web.returnvalue.EitherOrBothPathReturnValueHandler;
@@ -20,9 +22,12 @@ import org.higherkindedj.spring.web.returnvalue.VStreamPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.VTaskPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.ValidationPathReturnValueHandler;
 import org.higherkindedj.spring.web.validation.BeanValidationExceptionResolver;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -85,6 +90,9 @@ import tools.jackson.databind.json.JsonMapper;
 @ConditionalOnClass({DispatcherServlet.class, Kind.class})
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class HkjWebMvcAutoConfiguration {
+
+  private static final Logger log = LoggerFactory.getLogger(HkjWebMvcAutoConfiguration.class);
+  private static final String REQUEST_MAPPING_HANDLER_ADAPTER = "requestMappingHandlerAdapter";
 
   /** Creates a new HkjWebMvcAutoConfiguration. */
   public HkjWebMvcAutoConfiguration() {}
@@ -165,19 +173,41 @@ public class HkjWebMvcAutoConfiguration {
    * @param properties the HKJ configuration properties
    * @param strategies the strategy that maps an error value to an HTTP status code
    * @param jsonMappers the Jackson 3.x JsonMapper for JSON serialisation
+   * @param handlersFirst the starter's return-value handler post-processor
+   * @param beanFactory the factory checked for an already-created adapter
    * @return the check
    */
   @Bean
   SmartInitializingSingleton hkjWebSettingsCheck(
       HkjProperties properties,
       ObjectProvider<ErrorStatusCodeStrategy> strategies,
-      ObjectProvider<JsonMapper> jsonMappers) {
+      ObjectProvider<JsonMapper> jsonMappers,
+      HandlersFirst handlersFirst,
+      ConfigurableListableBeanFactory beanFactory) {
     return () -> {
       requireUsableSettings(properties.getWeb());
       // The default strategy checks its mapping table when it is created
       strategies.getObject();
       jsonMappers.getObject();
+      warnIfAdapterMissedHandlers(handlersFirst, beanFactory);
     };
+  }
+
+  private static void warnIfAdapterMissedHandlers(
+      HandlersFirst handlersFirst, ConfigurableListableBeanFactory beanFactory) {
+    // Do not create a lazy adapter just to inspect it.
+    if (beanFactory.containsSingleton(REQUEST_MAPPING_HANDLER_ADAPTER)
+        && beanFactory.getSingleton(REQUEST_MAPPING_HANDLER_ADAPTER)
+            instanceof RequestMappingHandlerAdapter adapter
+        && Objects.requireNonNullElse(adapter.getReturnValueHandlers(), List.of()).stream()
+            .noneMatch(BodyWritingHandler.class::isInstance)
+        && !handlersFirst.pathHandlers().isEmpty()) {
+      log.warn(
+          "requestMappingHandlerAdapter was created before hkjReturnValueHandlers was registered."
+              + " Controllers returning Effect Paths will not be handled by the starter. Check"
+              + " for a BeanPostProcessor or BeanFactoryPostProcessor that requests the adapter"
+              + " or a bean that depends on it.");
+    }
   }
 
   /**
@@ -189,7 +219,8 @@ public class HkjWebMvcAutoConfiguration {
    *
    * <p>An adapter created before this post-processor is registered is left without the handlers.
    * That takes {@code @EnableWebMvc} and a {@code PriorityOrdered} post-processor, or a bean
-   * factory post-processor, that asks for the adapter.
+   * factory post-processor, that asks for the adapter. The startup settings check warns when the
+   * adapter has missed the starter's handlers.
    */
   record HandlersFirst(
       ObjectProvider<HkjProperties> hkjProperties,
@@ -207,7 +238,7 @@ public class HkjWebMvcAutoConfiguration {
 
     @Override
     public Object postProcessAfterInitialization(Object bean, String beanName) {
-      if ("requestMappingHandlerAdapter".equals(beanName)
+      if (REQUEST_MAPPING_HANDLER_ADAPTER.equals(beanName)
           && bean instanceof RequestMappingHandlerAdapter adapter) {
         List<HandlerMethodReturnValueHandler> handlers = pathHandlers();
         handlers.addAll(adapter.getReturnValueHandlers());

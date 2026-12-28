@@ -351,6 +351,12 @@ public class FoldProcessorIntegrationTest {
 
   private static final String INDEXED = "abstract class Indexed<K, V> implements Iterable<V> {}";
 
+  private static final String KINDS =
+      "abstract class Kinds<T> implements Iterable<Class<? extends T>> {}";
+
+  private static final String HANDLERS =
+      "abstract class Handlers<T> implements Iterable<Consumer<? super T>> {}";
+
   static Stream<Arguments> elementTypes() {
     return Stream.of(
         arguments(
@@ -402,6 +408,36 @@ public class FoldProcessorIntegrationTest {
         arguments(
             "record Basket(Rows<?> items)",
             "abstract class Rows<T> implements Iterable<T[]> {}",
+            "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Handlers<String> items)",
+            HANDLERS,
+            "public static Fold<Basket, Consumer<? super String>> items()"),
+        arguments(
+            "record Basket(Handlers<?> items)",
+            HANDLERS,
+            "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Handlers<? extends Number> items)",
+            HANDLERS,
+            "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Handlers<? super Integer> items)",
+            HANDLERS,
+            "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Sorters<? super Integer> items)",
+            "abstract class Sorters<T> implements Iterable<Comparator<? super T>> {}",
+            "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Kinds<?> items)", KINDS, "public static Fold<Basket, Class<?>> items()"),
+        arguments(
+            "record Basket(Kinds<? extends Number> items)",
+            KINDS,
+            "public static Fold<Basket, Class<? extends Number>> items()"),
+        arguments(
+            "record Basket(Kinds<? super Integer> items)",
+            KINDS,
             "public static Fold<Basket, Object> items()"));
   }
 
@@ -418,7 +454,9 @@ public class FoldProcessorIntegrationTest {
             import java.lang.annotation.ElementType;
             import java.lang.annotation.Target;
             import java.util.ArrayList;
+            import java.util.Comparator;
             import java.util.List;
+            import java.util.function.Consumer;
             import org.higherkindedj.optics.annotations.GenerateFolds;
 
             @GenerateFolds

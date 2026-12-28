@@ -279,7 +279,7 @@ public class Tutorial02_LensComposition_Solution {
    * loss — a real-world incident the lens form prevents by construction.
    */
   @Test
-  void exercise6_helperMethods() {
+  void exercise6_rebuildingByHand() {
     Person person =
         new Person(
             "Alice",
@@ -291,9 +291,7 @@ public class Tutorial02_LensComposition_Solution {
         PersonLenses.company().andThen(CompanyLenses.address()).andThen(AddressLenses.city());
     Person updated1 = cityLens.set("New City", person);
 
-    // SOLUTION: Using with* helper methods (nested update pattern)
-    // Note: The exact API depends on what @GenerateLenses generates
-    // Common pattern: withFieldName(source, newValue)
+    // SOLUTION: Rebuild every record on the way down, copying the fields that stay the same
     Person updated2 =
         new Person(
             person.name(),

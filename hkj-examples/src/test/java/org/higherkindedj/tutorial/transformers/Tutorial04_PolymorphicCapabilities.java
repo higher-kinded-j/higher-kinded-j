@@ -330,7 +330,7 @@ public class Tutorial04_PolymorphicCapabilities {
     @Test
     @DisplayName("Exercise 9: Append output with tell()")
     void exercise9_tellAppendsOutput() {
-      var writer = Instances.writerT(idMonad, Monoids.list());
+      var writer = Instances.writerT(idMonad, Monoids.<String>list());
 
       // TODO: Replace answerRequired() with writer.tell(List.of("hello"))
       Kind<WriterTKind.Witness<IdKind.Witness, List<String>>, Unit> result = answerRequired();
@@ -351,7 +351,7 @@ public class Tutorial04_PolymorphicCapabilities {
     @Test
     @DisplayName("Exercise 10: Accumulate entries with For")
     void exercise10_accumulateWithFor() {
-      var writer = Instances.writerT(idMonad, Monoids.list());
+      var writer = Instances.writerT(idMonad, Monoids.<String>list());
 
       // TODO: Replace answerRequired() with:
       // For.from(writer, writer.tell(List.of("step 1")))
@@ -377,7 +377,7 @@ public class Tutorial04_PolymorphicCapabilities {
     @Test
     @DisplayName("Exercise 11: Transform output with censor()")
     void exercise11_censorTransformsOutput() {
-      var writer = Instances.writerT(idMonad, Monoids.list());
+      var writer = Instances.writerT(idMonad, Monoids.<String>list());
 
       var computation =
           For.from(writer, writer.tell(List.of("hello")))
@@ -453,7 +453,7 @@ public class Tutorial04_PolymorphicCapabilities {
     @Test
     @DisplayName("Exercise 14: Polymorphic writer function")
     void exercise14_polymorphicWriter() {
-      var writer = Instances.writerT(idMonad, Monoids.list());
+      var writer = Instances.writerT(idMonad, Monoids.<String>list());
 
       // TODO: Replace answerRequired() with auditedProcess(writer, "item-42")
       Kind<WriterTKind.Witness<IdKind.Witness, List<String>>, String> result = answerRequired();

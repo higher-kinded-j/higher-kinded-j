@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
 import javax.annotation.processing.Messager;
-import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.NestingKind;
@@ -128,23 +127,6 @@ final class CallableMembers {
         .filter(candidate -> candidate.getParameters().isEmpty())
         .map(candidate -> ProcessorUtils.memberTypeOf(typeUtils, receiver, candidate))
         .findFirst();
-  }
-
-  /**
-   * Returns whether the generated class may name {@code type}.
-   *
-   * @param type the type the generated cast would name
-   * @param targetPackage the package the optics class is generated into
-   * @return true if {@code type} is public, or package-private in the generated class's own package
-   */
-  boolean isVisibleFrom(TypeElement type, String targetPackage) {
-    for (Element enclosing = type; enclosing instanceof TypeElement nested; ) {
-      if (!nested.getModifiers().contains(Modifier.PUBLIC)) {
-        return elementUtils.getPackageOf(type).getQualifiedName().contentEquals(targetPackage);
-      }
-      enclosing = nested.getEnclosingElement();
-    }
-    return true;
   }
 
   /**

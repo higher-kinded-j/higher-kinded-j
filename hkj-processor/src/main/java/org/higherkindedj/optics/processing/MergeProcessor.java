@@ -145,19 +145,18 @@ public class MergeProcessor extends AbstractProcessor {
     if (roundEnv.processingOver()) {
       if (!roundEnv.errorRaised()) {
         WaitingSpecs.reportUnwritten(
-            processingEnv.getMessager(), TAG, elements, merges, mappings, metMerges);
+            processingEnv.getMessager(), TAG, processingEnv, merges, mappings, metMerges);
       }
       return true;
     }
     if (merges.isEmpty()) {
       return true;
     }
-    WaitingSpecs.Waits waits = WaitingSpecs.among(elements, mappings, merges);
+    WaitingSpecs.Waits waits = WaitingSpecs.among(processingEnv, mappings, merges);
     // Nested fills resolve against the compilation's @GenerateMapping specs and the classpath index
     // (shared scan).
     List<MappingProcessor.RegisteredSpec> registry =
-        MappingProcessor.scanRegistry(
-            processingEnv, mappings, merges.getFirst(), waits.unregistered());
+        MappingProcessor.scanRegistry(processingEnv, mappings, merges.getFirst(), waits);
     for (TypeKey merge : List.copyOf(unprocessed)) {
       if (!waits.waiting().contains(merge)) {
         unprocessed.remove(merge);
@@ -760,6 +759,10 @@ public class MergeProcessor extends AbstractProcessor {
             Fill.converted(
                 name, holder.getSimpleName().toString(), nested.accessor(), nested.witnessed()));
         continue;
+      }
+      if (MappingProcessor.nestsRefused(
+          processingEnv, mergeMethod, TAG, spec, registry, sourceType, targetType)) {
+        return null;
       }
       boolean primitiveInvolved =
           sourceType.getKind().isPrimitive() || targetType.getKind().isPrimitive();
