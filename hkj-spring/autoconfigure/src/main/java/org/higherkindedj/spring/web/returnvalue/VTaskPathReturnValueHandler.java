@@ -204,10 +204,10 @@ public class VTaskPathReturnValueHandler
     Runnable timingOut =
         RequestKeys.answering(
             () -> {
-              // Waits out a completion that is already answering: it settles the request. Whoever
-              // holds the claim is the one request handler that records metrics, so a timeout is
-              // filed exactly once and as a timeout — not as the CancellationException that
-              // cancel() completes the future with.
+              // Waits out a completion that is already answering: the completion settles the
+              // request. Whoever holds the claim is the one request handler that records metrics,
+              // so a timeout is filed exactly once and as a timeout — not as the
+              // CancellationException that cancel() completes the future with.
               if (!claim.byTimeout()) {
                 return;
               }

@@ -143,7 +143,7 @@ public class CompletableFuturePathReturnValueHandler
 
     deferredResult.onTimeout(
         () -> {
-          // Waits out a completion that is already answering: it settles the request
+          // Waits out a completion that is already answering: the completion settles the request
           if (!claim.byTimeout()) {
             return;
           }

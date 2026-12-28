@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -258,13 +259,19 @@ class VTaskPathReturnValueHandlerTest {
               30000,
               metrics);
 
-      measured.handleReturnValue(Path.vtaskPure("done"), returnType, mavContainer, webRequest);
+      try (CapturedLog log = CapturedLog.of(VTaskPathReturnValueHandler.class)) {
+        measured.handleReturnValue(Path.vtaskPure("done"), returnType, mavContainer, webRequest);
 
-      WebAsyncManager asyncManager = WebAsyncUtils.getAsyncManager(webRequest);
-      await().atMost(Duration.ofSeconds(2)).until(asyncManager::hasConcurrentResult);
-      assertThat(asyncManager.getConcurrentResult()).isNull();
-      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.OK.value());
-      assertThat(mockResponse.getContentAsString()).contains("done");
+        WebAsyncManager asyncManager = WebAsyncUtils.getAsyncManager(webRequest);
+        await().atMost(Duration.ofSeconds(2)).until(asyncManager::hasConcurrentResult);
+        assertThat(asyncManager.getConcurrentResult()).isNull();
+        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.OK.value());
+        assertThat(mockResponse.getContentAsString()).contains("done");
+        verify(metrics).recordVTaskSuccess();
+        assertThat(log.events())
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .containsExactly("Failed to record a VTaskPath's outcome");
+      }
     }
 
     @Test
@@ -293,14 +300,19 @@ class VTaskPathReturnValueHandlerTest {
                 return "too late";
               });
 
-      measured.handleReturnValue(path, returnType, mavContainer, webRequest);
-      asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
+      try (CapturedLog log = CapturedLog.of(VTaskPathReturnValueHandler.class)) {
+        measured.handleReturnValue(path, returnType, mavContainer, webRequest);
+        asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
 
-      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
-      WebAsyncManager asyncManager = WebAsyncUtils.getAsyncManager(webRequest);
-      assertThat(asyncManager.hasConcurrentResult()).isTrue();
-      assertThat(asyncManager.getConcurrentResult()).isNull();
-      assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+        WebAsyncManager asyncManager = WebAsyncUtils.getAsyncManager(webRequest);
+        assertThat(asyncManager.hasConcurrentResult()).isTrue();
+        assertThat(asyncManager.getConcurrentResult()).isNull();
+        assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(log.events())
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .containsExactly("Failed to record a VTaskPath's outcome");
+      }
     }
 
     @Test
