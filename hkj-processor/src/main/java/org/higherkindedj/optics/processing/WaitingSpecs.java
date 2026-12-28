@@ -76,17 +76,17 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * file too, the generated types it names deleted, so a domain, wire or parent interface that names
  * one no longer holds a spec back there. What a wire bean inherits, and its builder, are the
  * exception, as the accessors read there would be left out unsaid (see {@link Reach#bean}). A class
- * file still names the types a spec nests through, though, so its record components and permitted
- * subtypes count towards the specs a blocked mapping holds back (see {@link Waits}). A spec still
- * waiting when processing ends generates nothing. What it waits for is a source reference, which
- * javac reports as {@code cannot find symbol}, so it reports nothing more, but for two it does
- * report (see {@link #reportUnwritten}): a type a class file names, of which javac may say nothing,
- * and another spec's Impl, of which javac says only that it cannot be found. Which file a type was
- * read from is the compiler's to say (see {@link ProcessorUtils#compiledFromSource}); a type it
- * cannot place is read as a class file. A spec's own declaration is read whatever the compiler
- * says, the spec Gradle's incremental build hands over by name as well as one met in source, so the
- * spec still waits for a type it names itself, and for a blocked spec it nests through a record
- * component or a permitted subtype.
+ * file still names the types a spec nests through, though, so its record components, its permitted
+ * subtypes and a wire bean's properties count towards the specs a blocked mapping holds back (see
+ * {@link Waits}). A spec still waiting when processing ends generates nothing. What it waits for is
+ * a source reference, which javac reports as {@code cannot find symbol}, so it reports nothing
+ * more, but for two it does report (see {@link #reportUnwritten}): a type a class file names, of
+ * which javac may say nothing, and another spec's Impl, of which javac says only that it cannot be
+ * found. Which file a type was read from is the compiler's to say (see {@link
+ * ProcessorUtils#compiledFromSource}); a type it cannot place is read as a class file. A spec's own
+ * declaration is read whatever the compiler says, the spec Gradle's incremental build hands over by
+ * name as well as one met in source, so the spec still waits for a type it names itself, and for a
+ * blocked spec it nests through a record component, a permitted subtype or a wire bean's property.
  *
  * <p>A type a round has brought is the exception, as javac may never resolve one that a class file
  * of this compilation named before a round wrote it, even where a declaration in source names it
