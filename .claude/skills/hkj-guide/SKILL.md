@@ -110,9 +110,9 @@ Additional considerations:
 | `MaybePath`, `OptionalPath`, `EitherPath`, `TryPath`, `ValidationPath`, `EitherOrBothPath`, `IdPath`, `WriterPath`, `ListPath`, `NonDetPath` | Once, on the line that adds it (once for each element of a list). `run()` runs nothing: it hands back the result |
 | `CompletableFuturePath` | Once, when the step before it completes. The future you lift has already started |
 | `IOPath`, `VTaskPath`, `VResultPath` | Not until `unsafeRun()`, `runSafe()`, `runAsync()` or a conversion marked "(runs it)", and again on every such call. `run()` gives the effect inside, which has not run |
-| `VStreamPath`, `StreamPath` | Not until you use the result: run the `VTaskPath` that `toList()` gives, or consume the `Stream` that `run()` gives. Again on every use |
+| `VStreamPath`, `StreamPath` | Not until you use the result: run the `VTaskPath` that `toList()` gives, or consume the `Stream` that `run()` gives. Again on every use. The exception is the `Stream` you give `Path.stream`: it is read to its end on that line, and its own steps do not run again. To put that off too, give `StreamPath.fromSupplier` a supplier that makes a new `Stream` each time |
 | `ReaderPath`, `WithStatePath`, `TrampolinePath` | Not until `run(...)`, and again on every call |
-| `LazyPath` | Not until the first `get()`, and then never again: it keeps the answer |
+| `LazyPath` | Not until the first `get()`, which keeps the answer, or the exception, for every later one. A `get()` that is cancelled, or runs out of memory or stack, keeps nothing, and the next one tries again |
 | `FreePath`, `FreeApPath` | Not until you interpret it, and again on every interpretation |
 | `GenericPath` | When its monad runs it: at once for `Maybe`, and not until it is run for `IO` |
 

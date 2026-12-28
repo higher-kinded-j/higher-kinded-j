@@ -111,14 +111,17 @@ class GuideSkillTablesTest {
     List<String> wrong = new ArrayList<>();
     for (List<String> row : rows) {
       String path = rawType(onlyCode(row.get(0)));
-      for (String factory : code(row.get(2))) {
+      for (String factory : calls(row.get(2))) {
         if (factory.startsWith("Path.")
             ? !gives(Path.class, chain(factory), path)
             : !factory.startsWith("Semigroups.")) {
           wrong.add("%s from %s".formatted(path, factory));
         }
       }
-      List<String> extract = code(row.get(3));
+      List<String> extract = calls(row.get(3));
+      assertThat(extract)
+          .as("the call, and the type after an arrow, in %s", row.get(3))
+          .hasSize(row.get(3).contains("->") ? 2 : 1);
       String result = extract.size() > 1 ? extract.get(1) : "";
       if (!gives(typeNamed(path), chain(extract.getFirst()), rawType(result))) {
         wrong.add("%s by %s to %s".formatted(path, extract.getFirst(), result));
@@ -155,7 +158,7 @@ class GuideSkillTablesTest {
     for (List<String> row : rows("## Type Conversions", "From")) {
       String from = rawType(onlyCode(row.get(0)));
       String to = rawType(onlyCode(row.get(1)));
-      for (String conversion : code(row.get(2))) {
+      for (String conversion : calls(row.get(2))) {
         if (!gives(typeNamed(from), chain(conversion), to)) {
           wrong.add("%s to %s by %s".formatted(from, to, conversion));
         }
@@ -219,6 +222,18 @@ class GuideSkillTablesTest {
 
   private static List<String> code(String cell) {
     return CODE.matcher(cell).results().map((MatchResult span) -> span.group(1)).toList();
+  }
+
+  /**
+   * The code in a cell that shows calls. A call that lost its backticks would be left unchecked, so
+   * a cell with one, or with no code at all, fails.
+   */
+  private static List<String> calls(String cell) {
+    assertThat(code(cell)).as("the code in the cell %s", cell).isNotEmpty();
+    assertThat(CODE.matcher(cell).replaceAll(""))
+        .as("the words around the code in the cell %s", cell)
+        .doesNotContainPattern(CALL);
+    return code(cell);
   }
 
   private static String onlyCode(String cell) {
