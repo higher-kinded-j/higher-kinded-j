@@ -41,8 +41,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  *   <li>Successful completion → HTTP 200 OK with result as JSON body
  *   <li>Failed completion → HTTP 500 Internal Server Error (configurable)
- *   <li>Timeout → HTTP 504 Gateway Timeout, unless the result is already being written, which is
- *       finished and not cut off
+ *   <li>Timeout → HTTP 504 Gateway Timeout, unless the response is already being written, which is
+ *       then written in full
  * </ul>
  *
  * <p>A failure that declares its own status, by implementing {@link HttpStatusCarrier} or through
@@ -143,10 +143,7 @@ public class CompletableFuturePathReturnValueHandler
 
     deferredResult.onTimeout(
         () -> {
-          // If completion already won the write race it owns the response and settles the
-          // request — do NOT cancel or setResult here, or we could complete/recycle the response
-          // out from under the completion callback's in-flight write. The claim has waited for
-          // that write by the time it answers.
+          // The completion answers, and settles the request
           if (!claim.byTimeout()) {
             return;
           }

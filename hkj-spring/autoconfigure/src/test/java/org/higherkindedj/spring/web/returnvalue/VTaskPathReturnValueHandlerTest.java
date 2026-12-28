@@ -236,7 +236,8 @@ class VTaskPathReturnValueHandlerTest {
       handler.handleReturnValue(path, returnType, mavContainer, webRequest);
       handed.countDown();
 
-      body.assertTimeoutWaitsForTheWrite(
+      TimeoutDuringWrite.assertWaits(
+          body,
           () -> asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext())),
           webRequest,
           mockResponse);
@@ -264,6 +265,42 @@ class VTaskPathReturnValueHandlerTest {
       // Returns at once: the completion that held the response has settled the request
       asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
       assertThat(mockResponse.getContentAsString()).doesNotContain("timed out");
+    }
+
+    @Test
+    @DisplayName("A failure to record the timeout still settles the request and cancels the task")
+    void metricsFailureAtTheTimeoutSettlesTheRequest() throws Exception {
+      HkjMetricsService metrics = mock(HkjMetricsService.class);
+      doThrow(new IllegalStateException("the registry refused the meter"))
+          .when(metrics)
+          .recordVTaskError("timeout");
+      VTaskPathReturnValueHandler measured =
+          new VTaskPathReturnValueHandler(
+              JsonMapper.builder().build(),
+              HttpStatus.INTERNAL_SERVER_ERROR.value(),
+              false,
+              30000,
+              metrics);
+      CountDownLatch interrupted = new CountDownLatch(1);
+      VTaskPath<String> path =
+          Path.vtask(
+              () -> {
+                try {
+                  Thread.sleep(5000);
+                } catch (InterruptedException e) {
+                  interrupted.countDown();
+                }
+                return "too late";
+              });
+
+      measured.handleReturnValue(path, returnType, mavContainer, webRequest);
+      asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
+
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+      WebAsyncManager asyncManager = WebAsyncUtils.getAsyncManager(webRequest);
+      assertThat(asyncManager.hasConcurrentResult()).isTrue();
+      assertThat(asyncManager.getConcurrentResult()).isNull();
+      assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
     }
 
     @Test

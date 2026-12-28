@@ -50,8 +50,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  *   <li>Successful execution → HTTP 200 OK with result as JSON body
  *   <li>Failed execution → HTTP 500 Internal Server Error (configurable)
- *   <li>Timeout → HTTP 504 Gateway Timeout, unless the result is already being written, which is
- *       finished and not cut off
+ *   <li>Timeout → HTTP 504 Gateway Timeout, unless the response is already being written, which is
+ *       then written in full
  *   <li>A registered thread-local that cannot be set, or put back, on the path's thread → the
  *       failure, written as any failure is
  * </ul>
@@ -187,32 +187,30 @@ public class VTaskPathReturnValueHandler
     Runnable timingOut =
         RequestKeys.answering(
             () -> {
-              // If completion already won the write race it owns the response and settles the
-              // request — do NOT cancel or setResult here, or we could complete/recycle the
-              // response out from under the completion callback's in-flight write. The claim has
-              // waited for that write by the time it answers. Whoever holds the claim is the one
-              // request handler that records metrics, so a timeout is filed exactly once and as a
-              // timeout — not as the CancellationException that cancel() completes the future
+              // The completion answers, and settles the request. Whoever holds the claim is the
+              // one request handler that records metrics, so a timeout is filed exactly once and
+              // as a timeout — not as the CancellationException that cancel() completes the future
               // with.
               if (!claim.byTimeout()) {
                 return;
               }
               try {
                 writeTimeoutResponse(response);
+                if (metricsService != null) {
+                  metricsService.recordVTaskError("timeout");
+                  metricsService.recordVTaskDuration((System.nanoTime() - startNanos) / 1_000_000);
+                }
               } catch (Exception e) {
-                log.error("Failed to write timeout response", e);
+                log.error("Failed to answer a timed-out request", e);
+              } finally {
+                // cancel() settles the future so the (now no-op) completion callback fires, and
+                // interrupts the task. A task that catches the interrupt and carries on keeps
+                // running; the response does not wait for it (see VTask.runAsync).
+                Objects.requireNonNull(started.get()).cancel(true);
+                // Settle the DeferredResult so Spring does not dispatch an
+                // AsyncRequestTimeoutException onto the committed response.
+                deferredResult.setResult(null);
               }
-              if (metricsService != null) {
-                metricsService.recordVTaskError("timeout");
-                metricsService.recordVTaskDuration((System.nanoTime() - startNanos) / 1_000_000);
-              }
-              // cancel() settles the future so the (now no-op) completion callback fires, and
-              // interrupts the task. A task that catches the interrupt and carries on keeps
-              // running; the response does not wait for it (see VTask.runAsync).
-              Objects.requireNonNull(started.get()).cancel(true);
-              // Settle the DeferredResult so Spring does not dispatch an
-              // AsyncRequestTimeoutException onto the committed response.
-              deferredResult.setResult(null);
             });
     deferredResult.onTimeout(timingOut);
 
@@ -248,7 +246,7 @@ public class VTaskPathReturnValueHandler
                   } catch (Throwable e) {
                     // An Error too: the future would swallow it, and nothing else settles the
                     // request
-                    log.error("Failed to write async response", e);
+                    log.error("Failed to answer async request", e);
                     deferredResult.setErrorResult(e);
                   }
                 });

@@ -472,7 +472,8 @@ class CompletableFuturePathReturnValueHandlerTest {
       // Completed from a thread of its own, so the write runs there and not in the handler's caller
       Thread.ofVirtual().start(() -> future.complete(body));
 
-      body.assertTimeoutWaitsForTheWrite(
+      TimeoutDuringWrite.assertWaits(
+          body,
           () -> asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext())),
           webRequest,
           mockResponse);
