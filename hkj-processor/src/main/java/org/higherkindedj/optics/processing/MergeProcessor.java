@@ -145,19 +145,18 @@ public class MergeProcessor extends AbstractProcessor {
     if (roundEnv.processingOver()) {
       if (!roundEnv.errorRaised()) {
         WaitingSpecs.reportUnwritten(
-            processingEnv.getMessager(), TAG, elements, merges, mappings, metMerges);
+            processingEnv.getMessager(), TAG, processingEnv, merges, mappings, metMerges);
       }
       return true;
     }
     if (merges.isEmpty()) {
       return true;
     }
-    WaitingSpecs.Waits waits = WaitingSpecs.among(elements, mappings, merges);
+    WaitingSpecs.Waits waits = WaitingSpecs.among(processingEnv, mappings, merges);
     // Nested fills resolve against the compilation's @GenerateMapping specs and the classpath index
     // (shared scan).
     List<MappingProcessor.RegisteredSpec> registry =
-        MappingProcessor.scanRegistry(
-            processingEnv, mappings, merges.getFirst(), waits.unregistered());
+        MappingProcessor.scanRegistry(processingEnv, mappings, merges.getFirst(), waits);
     for (TypeKey merge : List.copyOf(unprocessed)) {
       if (!waits.waiting().contains(merge)) {
         unprocessed.remove(merge);
@@ -761,14 +760,18 @@ public class MergeProcessor extends AbstractProcessor {
                 name, holder.getSimpleName().toString(), nested.accessor(), nested.witnessed()));
         continue;
       }
+      if (MappingProcessor.nestsRefused(
+          processingEnv, mergeMethod, TAG, spec, registry, sourceType, targetType)) {
+        return null;
+      }
       boolean primitiveInvolved =
           sourceType.getKind().isPrimitive() || targetType.getKind().isPrimitive();
-      // A spec is offered only for a record pair, the one it can map.
       String fix =
           primitiveInvolved
               ? primitiveFix(spec, asRecord(holder.asType()), target, name, sourceType, targetType)
               : nest.declareLeaf(sourceType, targetType, false)
-                  + (Stream.of(sourceType, targetType).allMatch(type -> asRecord(type) != null)
+                  + (MappingProcessor.offersSpec(
+                          processingEnv, spec, registry, targetType, sourceType)
                       ? ", or declare a @GenerateMapping spec mapping those records,"
                           + MappingProcessor.declarationSites(processingEnv, spec)
                       : "")
@@ -786,7 +789,7 @@ public class MergeProcessor extends AbstractProcessor {
               + leafNearMissHint(spec, name, sourceType, targetType)
               + (primitiveInvolved ? MappingProcessor.PRIMITIVE_REASON : "")
               + MappingProcessor.unusableSpecHint(
-                  processingEnv.getTypeUtils(),
+                  processingEnv,
                   spec,
                   registry,
                   sourceType,
@@ -936,14 +939,9 @@ public class MergeProcessor extends AbstractProcessor {
     }
 
     @Override
-    public SpecNesting.PairSites sides(TypeMirror sourceType, TypeMirror targetType) {
+    public SpecNesting.PairSites sides() {
       return SpecNesting.PairSites.of(
-          (DeclaredType) target.asType(),
-          name,
-          targetType,
-          (DeclaredType) holder.asType(),
-          name,
-          sourceType);
+          (DeclaredType) target.asType(), name, (DeclaredType) holder.asType(), name);
     }
 
     @Override

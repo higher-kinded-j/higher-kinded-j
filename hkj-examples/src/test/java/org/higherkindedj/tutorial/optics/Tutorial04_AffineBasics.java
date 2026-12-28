@@ -67,9 +67,9 @@ public class Tutorial04_AffineBasics {
    * Exercise 1: {@code Affines.some()} for Optional fields.
    *
    * <pre>
-   *   // Nudge:    The Affine has a getOptional method that returns Optional.
-   *   // Strategy: someAffine.getOptional(present)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    An Affine reads a potentially absent value into an Optional.
+   *   // Strategy: Call someAffine.getOptional(...) with present.
+   *   // Spoiler:  someAffine.getOptional(present)
    * </pre>
    */
   @Test
@@ -80,8 +80,7 @@ public class Tutorial04_AffineBasics {
     Optional<String> present = Optional.of("hello");
     Optional<String> empty = Optional.empty();
 
-    // TODO: Replace null with code that uses someAffine.getOptional()
-    // to extract the value from 'present'
+    // TODO: Extract the value from 'present' using someAffine
     Optional<String> extracted = answerRequired();
 
     assertThat(extracted).isPresent();
@@ -96,9 +95,9 @@ public class Tutorial04_AffineBasics {
    * Exercise 2: Affine.set always succeeds.
    *
    * <pre>
-   *   // Nudge:    set takes the new value first, then the source.
-   *   // Strategy: someAffine.set("world", empty)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Setting through an Affine writes the new value even when the source is empty.
+   *   // Strategy: Call someAffine.set(...) with "world" and empty.
+   *   // Spoiler:  someAffine.set("world", empty)
    * </pre>
    */
   @Test
@@ -108,9 +107,7 @@ public class Tutorial04_AffineBasics {
 
     Optional<String> empty = Optional.empty();
 
-    // TODO: Replace null with code that uses someAffine.set()
-    // to set "world" into the empty Optional
-    // Hint: someAffine.set("world", empty)
+    // TODO: Set "world" into the empty Optional using someAffine
     Optional<String> updated = answerRequired();
 
     assertThat(updated).isPresent();
@@ -121,9 +118,9 @@ public class Tutorial04_AffineBasics {
    * Exercise 3: Lens + Prism = Affine.
    *
    * <pre>
-   *   // Nudge:    andThen plumbs the prism through the lens.
-   *   // Strategy: databaseLens.andThen(somePrism)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Compose the total field lens with the partial Optional prism to form an Affine.
+   *   // Strategy: Compose databaseLens and somePrism with andThen(...).
+   *   // Spoiler:  databaseLens.andThen(somePrism)
    * </pre>
    */
   @Test
@@ -136,8 +133,7 @@ public class Tutorial04_AffineBasics {
     // Prism to extract the value from Optional
     Prism<Optional<DatabaseConfig>, DatabaseConfig> somePrism = Prisms.some();
 
-    // TODO: Replace null with code that composes databaseLens with somePrism
-    // Hint: databaseLens.andThen(somePrism)
+    // TODO: Compose databaseLens with somePrism to form an Affine
     Affine<AppConfig, DatabaseConfig> databaseAffine = answerRequired();
 
     AppConfig configWithDb =
@@ -158,9 +154,10 @@ public class Tutorial04_AffineBasics {
    * Exercise 4: matches() for presence checking.
    *
    * <pre>
-   *   // Nudge:    matches() returns true when the Affine has a focus.
-   *   // Strategy: someAffine.matches(present)
-   *   // Spoiler:  same call for both.
+   *   // Nudge:    Ask whether the Affine finds a value, without asking for the value itself.
+   *   // Strategy: Call someAffine.matches(...) on present and empty.
+   *   // Spoiler:  someAffine.matches(present)
+   *   //           someAffine.matches(empty)
    * </pre>
    */
   @Test
@@ -171,8 +168,7 @@ public class Tutorial04_AffineBasics {
     Optional<String> present = Optional.of("value");
     Optional<String> empty = Optional.empty();
 
-    // TODO: Replace false with code that uses someAffine.matches()
-    // Hint: someAffine.matches(present)
+    // TODO: Check presence for present and empty using someAffine
     boolean hasValue = answerRequired();
     boolean isEmpty = answerRequired();
 
@@ -184,9 +180,10 @@ public class Tutorial04_AffineBasics {
    * Exercise 5: getOrElse() for default values.
    *
    * <pre>
-   *   // Nudge:    getOrElse takes the default first, then the source.
-   *   // Strategy: someAffine.getOrElse("default", present)
-   *   // Spoiler:  same call shape for the empty case too.
+   *   // Nudge:    Read the focused value with a fallback when absent, passing fallback before source.
+   *   // Strategy: Call someAffine.getOrElse(...) with "default" and each Optional.
+   *   // Spoiler:  someAffine.getOrElse("default", present)
+   *   //           someAffine.getOrElse("default", empty)
    * </pre>
    */
   @Test
@@ -197,9 +194,7 @@ public class Tutorial04_AffineBasics {
     Optional<String> present = Optional.of("configured");
     Optional<String> empty = Optional.empty();
 
-    // TODO: Replace null with code that uses someAffine.getOrElse()
-    // to get the value or return "default" if empty
-    // Hint: someAffine.getOrElse("default", empty)
+    // TODO: Read present and empty with "default" as fallback
     String value1 = answerRequired();
     String value2 = answerRequired();
 
@@ -211,9 +206,9 @@ public class Tutorial04_AffineBasics {
    * Exercise 6: Modifying with an Affine.
    *
    * <pre>
-   *   // Nudge:    Same shape as Lens.modify; absent source -&gt; absent result.
-   *   // Strategy: someAffine.modify(String::toUpperCase, present)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Transform the focused value only when present; an absent focus passes through.
+   *   // Strategy: Call someAffine.modify(...) with String::toUpperCase and present.
+   *   // Spoiler:  someAffine.modify(String::toUpperCase, present)
    * </pre>
    */
   @Test
@@ -224,9 +219,7 @@ public class Tutorial04_AffineBasics {
     Optional<String> present = Optional.of("hello");
     Optional<String> empty = Optional.empty();
 
-    // TODO: Replace null with code that uses someAffine.modify()
-    // to uppercase the string if present
-    // Hint: someAffine.modify(String::toUpperCase, present)
+    // TODO: Uppercase the string inside present when focused
     Optional<String> uppercased = answerRequired();
 
     assertThat(uppercased).isPresent();
@@ -241,9 +234,9 @@ public class Tutorial04_AffineBasics {
    * Exercise 7: Chaining Affines for deep optional access.
    *
    * <pre>
-   *   // Nudge:    Four levels: contactLens -&gt; contactPrism -&gt; phoneLens -&gt; phonePrism.
-   *   // Strategy: contactLens.andThen(contactPrism).andThen(phoneLens).andThen(phonePrism)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Alternate field lenses and Optional prisms across both nested optional layers.
+   *   // Strategy: Chain contactLens, contactPrism, phoneLens, and phonePrism using andThen(...).
+   *   // Spoiler:  contactLens.andThen(contactPrism).andThen(phoneLens).andThen(phonePrism)
    * </pre>
    */
   @Test
@@ -260,9 +253,7 @@ public class Tutorial04_AffineBasics {
     Prism<Optional<ContactInfo>, ContactInfo> contactPrism = Prisms.some();
     Prism<Optional<String>, String> phonePrism = Prisms.some();
 
-    // TODO: Create an Affine from UserProfile to phone number
-    // by composing: contactLens.andThen(contactPrism).andThen(phoneLens).andThen(phonePrism)
-    // Hint: contactLens.andThen(contactPrism).andThen(phoneLens).andThen(phonePrism)
+    // TODO: Compose an Affine from UserProfile to the optional phone number
     Affine<UserProfile, String> userToPhone = answerRequired();
 
     UserProfile userWithPhone =

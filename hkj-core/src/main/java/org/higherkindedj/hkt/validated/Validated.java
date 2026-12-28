@@ -5,6 +5,7 @@ package org.higherkindedj.hkt.validated;
 import static java.util.Objects.requireNonNull;
 import static org.higherkindedj.hkt.util.validation.Operation.*;
 
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -15,6 +16,7 @@ import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.util.validation.Validation;
+import org.higherkindedj.optics.validated.ValidatedParse;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -481,5 +483,61 @@ public sealed interface Validated<E, A> extends ValidatedKind<E, A>, ValidatedKi
    */
   static ValidatedFields0 fields() {
     return ValidatedFields0.instance();
+  }
+
+  /**
+   * Prepends a name to every error path, so {@code zip} becomes {@code address.zip} under {@code
+   * address}. A valid child keeps its value.
+   *
+   * @param segment the name to prepend
+   * @param child the validation to locate
+   * @param <A> the checked value type
+   * @return the child with its errors located under the name
+   * @throws NullPointerException if either argument is null
+   */
+  static <A> Validated<NonEmptyList<FieldError>, A> under(
+      String segment, Validated<NonEmptyList<FieldError>, A> child) {
+    requireNonNull(segment, "segment must not be null");
+    requireNonNull(child, "child must not be null");
+    return child.mapError(errors -> errors.map(error -> error.at(segment)));
+  }
+
+  /**
+   * Prepends a zero-based position to every error path, so {@code key} at index 2 becomes {@code
+   * 2.key}.
+   *
+   * @param index the position to prepend
+   * @param child the validation to locate
+   * @param <A> the checked value type
+   * @return the child with its errors located under the position
+   * @throws IllegalArgumentException if the index is negative
+   * @throws NullPointerException if the child is null
+   */
+  static <A> Validated<NonEmptyList<FieldError>, A> under(
+      int index, Validated<NonEmptyList<FieldError>, A> child) {
+    if (index < 0) {
+      throw new IllegalArgumentException("index must be non-negative: " + index);
+    }
+    return under(String.valueOf(index), child);
+  }
+
+  /**
+   * Checks every list element in order. An error at {@code key} on the third element becomes {@code
+   * 2.key}. A null element reports {@code must not be null} at its position without calling the
+   * check.
+   *
+   * @param items the elements to check
+   * @param check the validation for each non-null element
+   * @param <S> the input element type
+   * @param <A> the checked element type
+   * @return the checked values in order or all errors in element order
+   * @throws NullPointerException if the list or the check is null
+   */
+  static <S, A> Validated<NonEmptyList<FieldError>, List<A>> traverse(
+      List<? extends @Nullable S> items,
+      Function<? super S, Validated<NonEmptyList<FieldError>, A>> check) {
+    requireNonNull(items, "items must not be null");
+    requireNonNull(check, "check must not be null");
+    return ValidatedParse.of(check).parseAll(items);
   }
 }

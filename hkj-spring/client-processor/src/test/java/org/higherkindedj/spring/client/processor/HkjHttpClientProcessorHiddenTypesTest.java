@@ -409,6 +409,73 @@ class HkjHttpClientProcessorHiddenTypesTest {
       assertThat(run.generated().values()).noneMatch(text -> text.contains("Tagged"));
     }
 
+    /** What each case's annotation on a type is, or names; the client waits for one of them. */
+    private static final String ON_A_TYPE =
+        "@java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)"
+            + " @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)"
+            + " public @interface ";
+
+    static Stream<Arguments> hiddenOnAType() {
+      String own =
+          "extends BaseApi { @GetExchange(\"/own\") EitherPath<UserError, LaterDto> second(); }";
+      String plain = "{ @GetExchange EitherPath<UserError, UserDto> first(); }";
+      return Stream.of(
+          arguments(
+              "it is the annotation, on a type of an unchanged base",
+              NO_HOLDER,
+              "{ @GetExchange EitherPath<UserError, @Later UserDto> first(); }",
+              own),
+          arguments(
+              "a value of the annotation names it, on a type of an unchanged base",
+              NO_HOLDER,
+              "{ @GetExchange EitherPath<UserError, @Names(LaterDto.class) UserDto> first(); }",
+              own),
+          arguments(
+              "it is the annotation, on another such type of an unchanged base",
+              NO_HOLDER,
+              "{ @GetExchange EitherPath<UserError, @Later LaterDto> first(); }",
+              own),
+          arguments(
+              "it is the annotation, on a parameter's type in an unchanged base",
+              NO_HOLDER,
+              "{ @GetExchange(\"/{id}\") EitherPath<UserError, UserDto> first("
+                  + "@PathVariable(\"id\") @Later String id); }",
+              own),
+          arguments(
+              "it is the annotation, on a type in the client's own source",
+              "public class Holder { @Later String held; }",
+              plain,
+              "extends BaseApi { @GetExchange(\"/own\")"
+                  + " EitherPath<UserError, @Later UserDto> second(); }"),
+          arguments(
+              "a value of the annotation names it, on a type in the client's own source",
+              "public class Holder { LaterDto held; }",
+              plain,
+              "extends BaseApi { @GetExchange(\"/own\")"
+                  + " EitherPath<UserError, @Names(LaterDto.class) UserDto> second(); }"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("hiddenOnAType")
+    @DisplayName("costs only the annotation, though the client waits a round, where")
+    void leavesOffAnAnnotationOnATypeThatIsOrNamesIt(
+        String where, String holder, String method, String rest) throws IOException {
+      Rebuilding.Run run =
+          afterAChange(
+              holder,
+              client(rest),
+              List.of(source("Names", ON_A_TYPE + "Names { Class<?> value(); }"), base(method)),
+              written("Later", ON_A_TYPE + "Later {}"),
+              LATER_DTO);
+
+      assertThat(run.succeeded()).as("%s", run.diagnostics()).isTrue();
+      assertThat(run.generated())
+          .containsKeys(
+              "com/example/UserClientClient.java", "com/example/UserClientHttpExchange.java");
+      assertThat(run.generated().get("com/example/UserClientHttpExchange.java"))
+          .doesNotContain("@Later", "@Names");
+    }
+
     @Test
     @DisplayName(
         "is refused, as one that may yet come, where an error ends the rounds as it is written")

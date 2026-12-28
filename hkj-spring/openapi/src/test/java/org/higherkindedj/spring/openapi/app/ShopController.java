@@ -492,6 +492,16 @@ public class ShopController {
   }
 
   /**
+   * Returns a DTO that refers to itself through the Higher-Kinded-J types.
+   *
+   * @return the category
+   */
+  @GetMapping("/category")
+  public Category category() {
+    throw new UnsupportedOperationException("described, never called");
+  }
+
+  /**
    * Returns an Either inside a ResponseEntity, which Jackson writes in its wire shape.
    *
    * @return the wrapped Either

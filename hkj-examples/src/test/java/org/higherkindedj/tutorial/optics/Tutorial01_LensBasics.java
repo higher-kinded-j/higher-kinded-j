@@ -106,9 +106,9 @@ public class Tutorial01_LensBasics {
    * <p>The {@code get} method extracts a field value from a structure.
    *
    * <pre>
-   *   // Nudge:    A Lens has a get method that takes a source and returns the focused value.
-   *   // Strategy: nameLens.get(person)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    A Lens reads the focused field out of a source.
+   *   // Strategy: Call nameLens.get(...) with the person.
+   *   // Spoiler:  nameLens.get(person)
    * </pre>
    */
   @Test
@@ -128,9 +128,9 @@ public class Tutorial01_LensBasics {
    * untouched.
    *
    * <pre>
-   *   // Nudge:    set takes the new value first, then the source.
-   *   // Strategy: nameLens.set("Bob", person)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Updating a field returns a fresh copy, taking the new value before the source.
+   *   // Strategy: Call nameLens.set(...) with "Bob" and person.
+   *   // Spoiler:  nameLens.set("Bob", person)
    * </pre>
    */
   @Test
@@ -151,9 +151,9 @@ public class Tutorial01_LensBasics {
    * <p>{@code modify} applies a function to transform the focused value.
    *
    * <pre>
-   *   // Nudge:    modify takes the function first, then the source.
-   *   // Strategy: ageLens.modify(age -&gt; age + 1, person)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Transforming a field applies a function, taking the function before the source.
+   *   // Strategy: Call ageLens.modify(...) with an increment lambda and person.
+   *   // Spoiler:  ageLens.modify(age -&gt; age + 1, person)
    * </pre>
    */
   @Test
@@ -174,8 +174,8 @@ public class Tutorial01_LensBasics {
    *
    * <pre>
    *   // Nudge:    Two updates -&gt; two lens calls in sequence.
-   *   // Strategy: ageLens.modify(a -&gt; a + 5, nameLens.set("Bob", person))
-   *   // Spoiler:  exactly that.
+   *   // Strategy: Nest nameLens.set(...) inside ageLens.modify(...).
+   *   // Spoiler:  ageLens.modify(age -&gt; age + 5, nameLens.set("Bob", person))
    * </pre>
    */
   @Test
@@ -196,10 +196,10 @@ public class Tutorial01_LensBasics {
    * real projects we always reach for the generated form.
    *
    * <pre>
-   *   // Nudge:    The processor generates ProductLenses.name() / .price() / .id().
-   *   // Strategy: ProductLenses.name().get(product)
+   *   // Nudge:    The annotation processor generates a companion class with one lens per field.
+   *   // Strategy: Use ProductLenses.name() with get(...), and ProductLenses.price() with modify(...).
+   *   // Spoiler:  ProductLenses.name().get(product)
    *   //           ProductLenses.price().modify(p -&gt; p * 1.1, product)
-   *   // Spoiler:  see hint above.
    * </pre>
    */
   @Test
@@ -207,6 +207,17 @@ public class Tutorial01_LensBasics {
   void exercise5_generatedLenses() {
     @GenerateLenses
     record Product(String id, String name, double price) {}
+
+    // Manual lens implementations (annotation processor would generate ProductLenses class)
+    class ProductLenses {
+      public static Lens<Product, String> name() {
+        return Lens.of(Product::name, (p, newName) -> new Product(p.id(), newName, p.price()));
+      }
+
+      public static Lens<Product, Double> price() {
+        return Lens.of(Product::price, (p, newPrice) -> new Product(p.id(), p.name(), newPrice));
+      }
+    }
 
     Product product = new Product("PROD-001", "Laptop", 999.99);
 
@@ -226,9 +237,9 @@ public class Tutorial01_LensBasics {
    * cases — derived fields, third-party records the processor cannot reach.
    *
    * <pre>
-   *   // Nudge:    Lens.of takes a getter and a (source, newValue) -&gt; newSource setter.
-   *   // Strategy: Lens.of(Person::email, (p, e) -&gt; new Person(p.name(), p.age(), e))
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    A custom lens pairs a field reader with a two-argument rebuilder.
+   *   // Strategy: Pass Person::email and a (p, newEmail) -&gt; new Person(...) lambda to Lens.of(...).
+   *   // Spoiler:  Lens.of(Person::email, (p, newEmail) -&gt; new Person(p.name(), p.age(), newEmail))
    * </pre>
    */
   @Test
@@ -251,9 +262,9 @@ public class Tutorial01_LensBasics {
    * <p>Any {@code Function<A, A>} works; method references read cleanest.
    *
    * <pre>
-   *   // Nudge:    String has a toUpperCase method.
-   *   // Strategy: nameLens.modify(String::toUpperCase, person)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Any function from old value to new value works, including a string transformation.
+   *   // Strategy: Pass String::toUpperCase to nameLens.modify(...).
+   *   // Spoiler:  nameLens.modify(String::toUpperCase, person)
    * </pre>
    */
   @Test

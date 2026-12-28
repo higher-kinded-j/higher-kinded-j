@@ -54,7 +54,7 @@ HKJ Configuration:
     -Xplugin:HKJChecker
 ```
 
-The Maven goal prints the same settings under "Dependencies found" and "Compiler args configured". It has no `-implicit:class` line, because only the Gradle plugin adds that flag.
+The Maven goal starts with a "Build configured" line, then prints the same settings under "Dependencies found" and "Compiler args configured". It has no `-implicit:class` line, because only the Gradle plugin adds that flag. Where the plugin has not configured the project, as when it is declared without `<extensions>true</extensions>`, that line starts with "no". The goal then warns, and lists the arguments under "Compiler args it would add as an extension".
 
 ### Sections Explained
 
@@ -100,7 +100,7 @@ repositories {
 - `hkj-checker` appears in the Dependencies section
 - `-Xplugin:HKJChecker` appears in the Compiler args section
 
-If any of these are missing, check your `hkj { }` block for `checks { pathTypeMismatch = false }`.
+If any of these are missing, check your `hkj { }` block for `checks { pathTypeMismatch = false }`. With Maven, a warning that the plugin has not configured the project means it is not declared there with `<extensions>true</extensions>`; the arguments are then listed only as what it would add.
 
 If the plugin *is* running, two gates silence checks by design: the code sits inside a type annotated with `org.higherkindedj.optics.annotations.Generated`, or an enclosing class, method or variable carries `@SuppressWarnings` naming the check id (or `hkj-checker`). See [Opting out one declaration](compile_checks.md#opting-out-one-declaration).
 

@@ -114,8 +114,9 @@ final class WaitingClients {
   }
 
   /**
-   * A hidden type that an annotation the client restates is, names in a value, or reaches through a
-   * default, a bound or a supertype.
+   * A hidden type that an annotation the client restates on an interface, a method or a parameter
+   * is, names in a value, or reaches through a default, a bound or a supertype. One on a type is
+   * left off instead, as {@link Copying#decide} says.
    *
    * @param written the top-level type a processor wrote that it belongs to
    * @param name the type as javac names it

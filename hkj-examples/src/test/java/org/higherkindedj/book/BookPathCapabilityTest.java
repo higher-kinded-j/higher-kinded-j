@@ -87,7 +87,8 @@ class BookPathCapabilityTest {
   /** The golden file, under the test resources. */
   private static final String GOLDEN = "effect-capabilities.md.golden";
 
-  private static Map<Class<?>, String> paths() {
+  /** Every Path type, with the page its row links to. */
+  static Map<Class<?>, String> paths() {
     Map<Class<?>, String> pages = new LinkedHashMap<>();
     pages.put(MaybePath.class, "path_maybe.md");
     pages.put(EitherPath.class, "path_either.md");
