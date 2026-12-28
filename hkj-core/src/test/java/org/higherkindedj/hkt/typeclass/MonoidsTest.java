@@ -1285,6 +1285,30 @@ class MonoidsTest {
     }
 
     @Test
+    @DisplayName("should apply updates combined 100,000 times over without overflowing the stack")
+    void shouldApplyNestedUpdatesWithoutOverflow() {
+      Monoid<Update<Integer>> integers = Monoids.update();
+      Update<Integer> nested = n -> n + 1;
+
+      // Each round holds the update before it, as a log that other logs share does
+      for (int i = 1; i < 100_000; i++) {
+        nested = integers.combineAll(List.of(nested, n -> n + 1));
+      }
+
+      assertThat(nested.apply(0)).isEqualTo(100_000);
+    }
+
+    @Test
+    @DisplayName("should apply nested updates in order, the ones round them included")
+    void shouldApplyNestedUpdatesInOrder() {
+      Update<String> inner = updateMonoid.combineAll(List.of(appendB, appendC));
+      Update<String> middle = updateMonoid.combineAll(List.of(inner, appendA, inner));
+
+      assertThat(updateMonoid.combineAll(List.of(appendA, middle, appendC)).apply(""))
+          .isEqualTo("a" + "bcabc" + "c");
+    }
+
+    @Test
     @DisplayName("should give the identity update when combineAll folds nothing")
     void shouldGiveIdentityWhenCombineAllFoldsNothing() {
       String value = "unchanged";

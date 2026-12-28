@@ -464,7 +464,8 @@ public interface Monoids {
    * <p>Each {@code combine} wraps the update before it, so a fold through {@code combine}, such as
    * {@code updates.stream().reduce(m.empty(), m::combine)}, applies through one nested call per
    * update, and a long enough chain overflows the stack. {@code combineAll} applies its updates in
-   * a loop, so its stack depth does not grow with their number.
+   * a loop, so its stack depth does not grow with their number. An update that {@code combineAll}
+   * gave is applied by the same loop when it is combined again, however deeply they are nested.
    *
    * <p>Known in functional-programming literature as the {@code Endo} monoid.
    *
@@ -492,17 +493,7 @@ public interface Monoids {
         for (Update<S> update : elements) {
           collected.add(Objects.requireNonNull(update, "elements must not contain null"));
         }
-        if (collected.isEmpty()) {
-          return empty();
-        }
-        List<Update<S>> chain = List.copyOf(collected);
-        return source -> {
-          S result = source;
-          for (Update<S> update : chain) {
-            result = update.apply(result);
-          }
-          return result;
-        };
+        return collected.isEmpty() ? empty() : new UpdateBatch<>(collected);
       }
     };
   }
