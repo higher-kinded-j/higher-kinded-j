@@ -97,6 +97,8 @@ Start your application and access:
 
 The `HkjMetricsService` tracks metrics for all functional constructs using Micrometer.
 
+It needs a `MeterRegistry` bean, which Spring Boot's metrics starter, `spring-boot-starter-micrometer-metrics`, configures; `spring-boot-starter-actuator` brings that starter in. An application without the bean starts, and records no HKJ metrics.
+
 #### Tracked Metrics
 
 | Metric Name | Type | Description |
@@ -944,7 +946,7 @@ class HkjEndpointIntegrationTest {
        metrics-enabled: true
    ```
 
-2. Verify HkjMetricsService bean exists:
+2. Verify HkjMetricsService bean exists. It needs a `MeterRegistry` bean, as [HkjMetricsService](#hkjmetricsservice) says:
    ```java
    @Autowired(required = false)
    private HkjMetricsService metricsService;
