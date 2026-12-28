@@ -79,8 +79,11 @@ public final class HkjModelConverter implements ModelConverter {
           VStreamPath.class,
           FreePath.class);
 
-  /** Begins the name each nested type argument is asked for under, which is never written. */
-  private static final String NESTED = "hkj-nested-";
+  /**
+   * The start of the property name a nested type argument is asked under. The name is never written
+   * to the document.
+   */
+  private static final String NESTED_NAME = "hkj-nested-";
 
   private final Schemas schemas;
   private final boolean wireShapes;
@@ -207,6 +210,11 @@ public final class HkjModelConverter implements ModelConverter {
    * a property with a name no other question has, which the context keeps apart from the model
    * being built, and the chain then answers with the reference, as it does for a model's own
    * properties.
+   *
+   * <p>Asked as a property, the type argument is treated as one by the rest of the chain: springdoc
+   * runs an application's {@code PropertyCustomizer}s on it, which see the made-up name, and reads
+   * the parent of a {@code Pageable} or a {@code Sort}, so the question carries the parent of the
+   * property being described, or an empty one where that has none.
    */
   private Schema<?> nested(
       ResolvableType owner, int index, AnnotatedType annotated, ModelConverterContext context) {
@@ -214,12 +222,14 @@ public final class HkjModelConverter implements ModelConverter {
     if (argument.resolve() == null) {
       return schemas.any();
     }
+    Schema<?> parent = annotated.getParent() == null ? schemas.any() : annotated.getParent();
     Schema<?> resolved =
         context.resolve(
             new AnnotatedType(Types.concrete(argument))
                 .jsonViewAnnotation(annotated.getJsonViewAnnotation())
                 .schemaProperty(true)
-                .propertyName(NESTED + nestedQuestions.incrementAndGet())
+                .propertyName(NESTED_NAME + nestedQuestions.incrementAndGet())
+                .parent(parent)
                 .resolveAsRef(true));
     return resolved == null ? schemas.any() : schemas.untaggedAsAnyOf(resolved);
   }

@@ -115,6 +115,7 @@ class HkjModelConverterTest {
 
     // What springdoc writes for a List of the model, to hold the HKJ shapes against
     assertThat(category.path("siblings").path("items").path("$ref").asString()).isEqualTo(itself);
+
     assertThat(category.path("children").path("items").path("$ref").asString()).isEqualTo(itself);
     assertThat(alternative(category, "parent", 1, "right")).isEqualTo(itself);
     assertThat(alternative(category, "checked", 1, "value")).isEqualTo(itself);
