@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.CompletableFuturePath;
 import org.higherkindedj.hkt.effect.EitherOrBothPath;
@@ -78,8 +79,12 @@ public final class HkjModelConverter implements ModelConverter {
           VStreamPath.class,
           FreePath.class);
 
+  /** Begins the name each nested type argument is asked for under, which is never written. */
+  private static final String NESTED = "hkj-nested-";
+
   private final Schemas schemas;
   private final boolean wireShapes;
+  private final AtomicLong nestedQuestions = new AtomicLong();
 
   /**
    * Creates a converter for a document of the given OpenAPI version.
@@ -195,6 +200,13 @@ public final class HkjModelConverter implements ModelConverter {
   /**
    * Resolves a type argument through the rest of the converter chain, as a reference when it is a
    * named model, keeping the JSON view of the property being described.
+   *
+   * <p>The context remembers each answer by the type asked for, and answers a type it is still
+   * resolving with whatever it holds so far: nothing, or a model half built. A model that refers to
+   * itself asks for its own type from inside its own resolution. So each question here is asked as
+   * a property with a name no other question has, which the context keeps apart from the model
+   * being built, and the chain then answers with the reference, as it does for a model's own
+   * properties.
    */
   private Schema<?> nested(
       ResolvableType owner, int index, AnnotatedType annotated, ModelConverterContext context) {
@@ -206,6 +218,8 @@ public final class HkjModelConverter implements ModelConverter {
         context.resolve(
             new AnnotatedType(Types.concrete(argument))
                 .jsonViewAnnotation(annotated.getJsonViewAnnotation())
+                .schemaProperty(true)
+                .propertyName(NESTED + nestedQuestions.incrementAndGet())
                 .resolveAsRef(true));
     return resolved == null ? schemas.any() : schemas.untaggedAsAnyOf(resolved);
   }
