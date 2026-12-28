@@ -276,8 +276,8 @@ final class AnnotationSpecs {
 
   /** The annotation as written, each member in the order it was written. */
   static AnnotationSpec copyOf(AnnotationMirror annotation) {
-    // javapoet writes each value, one block per array element; only an empty array and a nested
-    // annotation, which may hold one, are written here instead.
+    // javapoet writes each value, one block per array element; only the values it writes wrongly,
+    // and a nested annotation, which may hold one, are written here instead.
     Map<String, List<CodeBlock>> written = AnnotationSpec.get(annotation).members();
     AnnotationSpec.Builder copy =
         AnnotationSpec.builder(

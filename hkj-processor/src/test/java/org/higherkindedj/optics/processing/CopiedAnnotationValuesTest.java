@@ -118,7 +118,7 @@ class CopiedAnnotationValuesTest {
   }
 
   @Test
-  @DisplayName("an infinite or NaN float is, too, in an array and in a nested annotation")
+  @DisplayName("an infinite or NaN float is written so too, in an array and in a nested annotation")
   void notFiniteFloatAtDepth() {
     Compilation compilation =
         compile(

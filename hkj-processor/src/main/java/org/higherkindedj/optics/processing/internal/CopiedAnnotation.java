@@ -27,6 +27,8 @@ import javax.lang.model.util.SimpleAnnotationValueVisitor14;
  *
  * <p>{@link #specOf} keeps both, at any depth. hkj-spring's client processor writes its copies the
  * same way, in its {@code AnnotationSpecs}; a change here belongs there too.
+ *
+ * @since 0.7.0
  */
 public final class CopiedAnnotation {
 
