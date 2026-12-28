@@ -55,7 +55,8 @@ final class CallerTimeout {
    * Sends each expiry's interrupt, on a thread no other expiry is using, so a slow one holds up no
    * other. They are platform threads: a virtual thread waits for a carrier, and a timeout is most
    * needed when every carrier is busy, which the tasks being timed out may themselves be keeping
-   * so.
+   * so. An interrupt takes microseconds unless it blocks, so a few threads serve any number of
+   * timeouts, and one left idle for half a minute ends.
    */
   static final ThreadPoolExecutor EXPIRY =
       new ThreadPoolExecutor(
@@ -75,8 +76,9 @@ final class CallerTimeout {
   private CallerTimeout() {}
 
   /**
-   * Makes daemon platform threads of the given name. Whichever caller times out first starts one:
-   * it takes none of that caller's inheritable values, class loader or priority.
+   * Makes daemon platform threads of the given name. Whichever thread first needs one starts it, a
+   * caller's for the timer: it takes none of that thread's inheritable values, class loader or
+   * priority.
    */
   private static ThreadFactory daemons(String name) {
     ThreadFactory platform =

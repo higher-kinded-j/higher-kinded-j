@@ -492,7 +492,6 @@ class CallerTimeoutTest {
                     long start = System.nanoTime();
                     catchThrowable(spinning.timeout(Duration.ofMillis(50))::execute);
                     ranFor.add(Duration.ofNanos(System.nanoTime() - start));
-                    Thread.interrupted();
                   }));
     }
     for (Thread thread : threads) {
@@ -521,7 +520,9 @@ class CallerTimeoutTest {
               assertThat(expiry.getContextClassLoader())
                   .isSameAs(CallerTimeout.class.getClassLoader());
             });
-    assertThat(CallerTimeout.EXPIRY.getCorePoolSize()).isZero();
+    assertThat(CallerTimeout.EXPIRY.getPoolSize())
+        .as("threads kept for the next expiry")
+        .isPositive();
   }
 
   @Test
