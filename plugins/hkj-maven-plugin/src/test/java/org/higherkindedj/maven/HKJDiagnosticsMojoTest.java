@@ -45,11 +45,12 @@ class HKJDiagnosticsMojoTest {
   void declaredAndNotConfigured() throws Exception {
     String report = report(null, false);
 
-    assertThat(warnings).containsExactly(HKJDiagnosticsMojo.NOT_CONFIGURING);
-    assertThat(report).contains("Configures build:   no, it needs <extensions>true</extensions>");
-    assertThat(report).doesNotContain(HKJDiagnosticsMojo.CONFIGURED);
+    assertThat(warnings).containsExactly(HKJDiagnosticsMojo.NOT_CONFIGURED);
+    assertThat(report)
+        .contains("Build configured:   no, declare it with <extensions>true</extensions>");
+    assertThat(report).doesNotContain(HKJDiagnosticsMojo.ARGS_CONFIGURED);
     // Still what the settings ask for, under a heading that does not claim it was done
-    assertThat(compilerArgs(report, HKJDiagnosticsMojo.WOULD_CONFIGURE))
+    assertThat(compilerArgs(report, HKJDiagnosticsMojo.ARGS_WOULD_ADD))
         .containsExactly("-parameters", "-Xplugin:HKJChecker");
   }
 
@@ -58,8 +59,8 @@ class HKJDiagnosticsMojoTest {
   void notDeclared() throws Exception {
     String report = printedFor(Sessions.project(dir));
 
-    assertThat(warnings).containsExactly(HKJDiagnosticsMojo.NOT_CONFIGURING);
-    assertThat(compilerArgs(report, HKJDiagnosticsMojo.WOULD_CONFIGURE))
+    assertThat(warnings).containsExactly(HKJDiagnosticsMojo.NOT_CONFIGURED);
+    assertThat(compilerArgs(report, HKJDiagnosticsMojo.ARGS_WOULD_ADD))
         .containsExactly("-parameters", "-Xplugin:HKJChecker");
   }
 
@@ -69,8 +70,8 @@ class HKJDiagnosticsMojoTest {
     String report = report(null);
 
     assertThat(warnings).isEmpty();
-    assertThat(report).contains("Configures build:   yes");
-    assertThat(report).doesNotContain(HKJDiagnosticsMojo.WOULD_CONFIGURE);
+    assertThat(report).contains("Build configured:   yes");
+    assertThat(report).doesNotContain(HKJDiagnosticsMojo.ARGS_WOULD_ADD);
   }
 
   /** What the goal prints for a project the plugin has configured with the configuration. */
@@ -93,8 +94,8 @@ class HKJDiagnosticsMojoTest {
     return printedFor(project);
   }
 
+  /** What the goal prints for a project, with its warnings kept apart. */
   private String printedFor(MavenProject project) throws Exception {
-
     StringBuilder printed = new StringBuilder();
     HKJDiagnosticsMojo goal = new HKJDiagnosticsMojo();
     goal.setLog(
@@ -120,7 +121,7 @@ class HKJDiagnosticsMojoTest {
 
   /** The lines under "Compiler args configured:", the last section of the report. */
   private static List<String> compilerArgs(String report) {
-    return compilerArgs(report, HKJDiagnosticsMojo.CONFIGURED);
+    return compilerArgs(report, HKJDiagnosticsMojo.ARGS_CONFIGURED);
   }
 
   /** The lines under the given heading, the last section of the report. */

@@ -23,17 +23,17 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
 
   private static final String GROUP_ID = "io.github.higher-kinded-j";
 
-  /** The warning for a build the plugin has not configured, whether or not it is declared. */
-  static final String NOT_CONFIGURING =
-      "The HKJ plugin has not configured this build, so it has added no dependency, compiler"
+  /** The warning for a project the plugin has not configured, whether or not it declares it. */
+  static final String NOT_CONFIGURED =
+      "The HKJ plugin has not configured this project, so it has added no dependency, compiler"
           + " argument or processor. Declare it in this project's <build><plugins> with"
           + " <extensions>true</extensions>.";
 
   /** The heading of the compiler arguments the plugin has given the build. */
-  static final String CONFIGURED = "Compiler args configured:";
+  static final String ARGS_CONFIGURED = "Compiler args configured:";
 
   /** The heading of the same arguments in a build it has not configured. */
-  static final String WOULD_CONFIGURE = "Compiler args it would add as an extension:";
+  static final String ARGS_WOULD_ADD = "Compiler args it would add as an extension:";
 
   @Parameter(defaultValue = "${project}", readonly = true, required = true)
   private MavenProject project;
@@ -66,12 +66,12 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
 
     boolean configured = hasConfigured(project);
     if (!configured) {
-      getLog().warn(NOT_CONFIGURING);
+      getLog().warn(NOT_CONFIGURED);
     }
     StringBuilder sb = new StringBuilder();
     sb.append("HKJ Configuration:\n");
-    sb.append("  Configures build:   ")
-        .append(configured ? "yes" : "no, it needs <extensions>true</extensions>")
+    sb.append("  Build configured:   ")
+        .append(configured ? "yes" : "no, declare it with <extensions>true</extensions>")
         .append("\n");
     sb.append("  Version:            ").append(config.version()).append("\n");
     sb.append("  Preview features:   ")
@@ -108,7 +108,7 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
       }
     }
 
-    sb.append("  ").append(configured ? CONFIGURED : WOULD_CONFIGURE).append("\n");
+    sb.append("  ").append(configured ? ARGS_CONFIGURED : ARGS_WOULD_ADD).append("\n");
     for (String arg : compilerArgs) {
       sb.append("    ").append(arg).append("\n");
     }
