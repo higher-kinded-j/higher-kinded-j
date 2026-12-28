@@ -263,6 +263,11 @@ public class VTaskPathReturnValueHandler
     CompletableFuture<?> future = work.runAsync();
     started.set(future);
 
+    // Spring dispatches a settled request again, with this container. Marked handled, it takes the
+    // null result as a response already written, and looks for no view to render. The mark comes
+    // before async processing starts, which is what hands the container to that dispatch
+    mavContainer.setRequestHandled(true);
+
     // Enter async mode BEFORE installing the completion callback: whenComplete runs synchronously
     // when the future is already complete, so an already-settled fast task must not write and
     // settle the response before startDeferredResultProcessing (the commit-before-startAsync race
