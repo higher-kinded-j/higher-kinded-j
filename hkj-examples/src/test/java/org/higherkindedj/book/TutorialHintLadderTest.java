@@ -41,7 +41,7 @@ class TutorialHintLadderTest {
       Map.of(
           "coretypes", new Ceiling(26, 5, 6),
           "expression", new Ceiling(16, 0, 1),
-          "optics", new Ceiling(78, 0, 29));
+          "optics", new Ceiling(49, 0, 20));
 
   private static final Pattern RUNGS = Pattern.compile("(?s)Nudge:(.*?)Strategy:(.*?)Spoiler:(.*)");
 
