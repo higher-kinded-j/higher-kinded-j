@@ -85,6 +85,38 @@ final class HttpClient {
   }
 }
 
+record Order(String id) {}
+
+final class PaymentService {
+  String charge(Order order) {
+    return "payment-1";
+  }
+
+  void refund(String paymentId) {}
+}
+
+final class InventoryService {
+  String reserve(Order order, String paymentId) {
+    return "reservation-1";
+  }
+
+  void release(String reservationId) {}
+}
+
+final class ShippingService {
+  String schedule(Order order) {
+    return "tracking-1";
+  }
+
+  void cancel(String trackingId) {}
+}
+
+final class EmailService {
+  String sendConfirmation(Order order, String reservationId) {
+    return "sent";
+  }
+}
+
 final class RemoteService {
   String call() {
     return "ok";
@@ -117,6 +149,7 @@ class Fixture {
   static final Log log = new Log();
 
   static final HttpClient httpClient = new HttpClient();
+  static final HttpClient backup = new HttpClient();
   static final RemoteService service = new RemoteService();
   static final Database database = new Database();
   static final ProfileService profileService = new ProfileService();
@@ -135,7 +168,18 @@ class Fixture {
   static final Bulkhead bulkhead = Bulkhead.withMaxConcurrent(4);
   static final Bulkhead serviceBulkhead = Bulkhead.withMaxConcurrent(4);
 
+  static final RetryPolicy policy = retryPolicy;
+
   static final VTask<String> task = VTask.succeed("ok");
+
+  // ----- the sagas -----
+
+  static final Order order = new Order("o-1");
+  static final PaymentService paymentService = new PaymentService();
+  static final InventoryService inventoryService = new InventoryService();
+  static final ShippingService shippingService = new ShippingService();
+  static final EmailService emailService = new EmailService();
+  static final Saga<String> saga = Saga.noCompensation(VTask.succeed("done"));
 
   /** The call the VResultPath sections defer onto a virtual thread. */
   static Either<ApiError, Response> callService(Request request) {
