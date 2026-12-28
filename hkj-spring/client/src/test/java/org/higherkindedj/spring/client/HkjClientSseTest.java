@@ -15,6 +15,8 @@ import java.util.function.Supplier;
 import org.higherkindedj.hkt.effect.VStreamPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
 @DisplayName("HkjClientExchange.vstream — SSE consumption")
@@ -36,6 +38,32 @@ class HkjClientSseTest {
     VStreamPath<Tick> path = HkjClientExchange.vstream(source, Tick.class, mapper);
 
     assertThatVStreamPath(path).producesElementsInOrder(List.of(new Tick(1), new Tick(2)));
+  }
+
+  @ParameterizedTest(name = "[{0}]")
+  @ValueSource(strings = {"event: complete", "event:complete"})
+  @DisplayName("ends on complete, with or without a space after the colon")
+  void endsOnComplete(String eventLine) {
+    Supplier<InputStream> source =
+        sse("data: {\"n\":1}\n\n" + eventLine + "\ndata: {\"n\":2}\n\ndata: {\"n\":3}\n\n");
+
+    VStreamPath<Tick> path = HkjClientExchange.vstream(source, Tick.class, mapper);
+
+    assertThatVStreamPath(path).producesElementsInOrder(List.of(new Tick(1)));
+  }
+
+  @ParameterizedTest(name = "[{0}]")
+  @ValueSource(
+      strings = {"event: complete ", "event:  complete", "event:\tcomplete", "event: error "})
+  @DisplayName("reads on past an event whose name differs from complete or error by white space")
+  void keepsWhiteSpaceInEventName(String eventLine) {
+    Supplier<InputStream> source =
+        sse("data: {\"n\":1}\n\n" + eventLine + "\ndata: {\"n\":2}\n\ndata: {\"n\":3}\n\n");
+
+    VStreamPath<Tick> path = HkjClientExchange.vstream(source, Tick.class, mapper);
+
+    assertThatVStreamPath(path)
+        .producesElementsInOrder(List.of(new Tick(1), new Tick(2), new Tick(3)));
   }
 
   @Test

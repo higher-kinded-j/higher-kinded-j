@@ -5,6 +5,9 @@ package org.higherkindedj.spring.web.returnvalue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -18,6 +21,7 @@ import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -32,6 +36,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.async.StandardServletAsyncWebRequest;
+import org.springframework.web.context.request.async.WebAsyncManager;
 import org.springframework.web.context.request.async.WebAsyncUtils;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import tools.jackson.databind.json.JsonMapper;
@@ -211,6 +216,106 @@ class VTaskPathReturnValueHandlerTest {
         assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
       } finally {
         released.countDown();
+      }
+    }
+
+    @Test
+    @DisplayName("A timeout during the write waits for it, so Spring's own 503 never replaces it")
+    void timeoutDuringTheWriteWaitsForIt() throws Exception {
+      SlowBody body = new SlowBody();
+      CountDownLatch handed = new CountDownLatch(1);
+      // Finishes only once the handler has returned, so the write runs on the task's own thread
+      VTaskPath<SlowBody> path =
+          Path.vtask(
+              () -> {
+                if (!handed.await(5, TimeUnit.SECONDS)) {
+                  throw new IllegalStateException("the handler did not return");
+                }
+                return body;
+              });
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+      handed.countDown();
+
+      TimeoutDuringWrite.assertWaits(
+          body,
+          () -> asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext())),
+          webRequest,
+          mockResponse);
+    }
+
+    @Test
+    @DisplayName("A failure to record the outcome still answers the request with its result")
+    void metricsFailureStillAnswers() throws Exception {
+      HkjMetricsService metrics = mock(HkjMetricsService.class);
+      doThrow(new IllegalStateException("the registry refused the meter"))
+          .when(metrics)
+          .recordVTaskSuccess();
+      VTaskPathReturnValueHandler measured =
+          new VTaskPathReturnValueHandler(
+              JsonMapper.builder().build(),
+              HttpStatus.INTERNAL_SERVER_ERROR.value(),
+              false,
+              30000,
+              metrics);
+
+      try (CapturedLog log = CapturedLog.of(VTaskPathReturnValueHandler.class)) {
+        measured.handleReturnValue(Path.vtaskPure("done"), returnType, mavContainer, webRequest);
+
+        WebAsyncManager asyncManager = WebAsyncUtils.getAsyncManager(webRequest);
+        await().atMost(Duration.ofSeconds(2)).until(asyncManager::hasConcurrentResult);
+        assertThat(asyncManager.getConcurrentResult()).isNull();
+        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.OK.value());
+        assertThat(mockResponse.getContentAsString()).contains("done");
+        verify(metrics).recordVTaskSuccess();
+        assertThat(log.events())
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .containsExactly("Failed to record a VTaskPath's outcome");
+      }
+    }
+
+    @Test
+    @DisplayName("A failure to record the timeout still settles the request and cancels the task")
+    void metricsFailureAtTheTimeoutSettlesTheRequest() throws Exception {
+      HkjMetricsService metrics = mock(HkjMetricsService.class);
+      doThrow(new IllegalStateException("the registry refused the meter"))
+          .when(metrics)
+          .recordVTaskError("timeout");
+      VTaskPathReturnValueHandler measured =
+          new VTaskPathReturnValueHandler(
+              JsonMapper.builder().build(),
+              HttpStatus.INTERNAL_SERVER_ERROR.value(),
+              false,
+              30000,
+              metrics);
+      CountDownLatch started = new CountDownLatch(1);
+      CountDownLatch interrupted = new CountDownLatch(1);
+      VTaskPath<String> path =
+          Path.vtask(
+              () -> {
+                started.countDown();
+                try {
+                  Thread.sleep(5000);
+                } catch (InterruptedException e) {
+                  interrupted.countDown();
+                }
+                return "too late";
+              });
+
+      try (CapturedLog log = CapturedLog.of(VTaskPathReturnValueHandler.class)) {
+        measured.handleReturnValue(path, returnType, mavContainer, webRequest);
+        // A task cancelled before it starts never runs, so it would see no interrupt
+        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+        asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
+
+        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+        WebAsyncManager asyncManager = WebAsyncUtils.getAsyncManager(webRequest);
+        assertThat(asyncManager.hasConcurrentResult()).isTrue();
+        assertThat(asyncManager.getConcurrentResult()).isNull();
+        assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(log.events())
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .containsExactly("Failed to record a VTaskPath's outcome");
       }
     }
 
