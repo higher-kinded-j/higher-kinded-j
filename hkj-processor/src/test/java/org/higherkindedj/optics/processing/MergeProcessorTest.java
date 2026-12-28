@@ -647,6 +647,35 @@ class MergeProcessorTest {
     }
 
     @Test
+    @DisplayName("a spec whose type parameter its pair never names fills nothing, and says why")
+    void aSpecWithAnUnboundTypeParameterFillsNothing() {
+      String unbound =
+          """
+          @GenerateMapping
+          interface OddPageMapping<T> extends MappingSpec<Page<Integer>, PageDto<Integer>> {}
+          """;
+      Compilation alone = compileStrict(feeds(unbound + VIEW_MERGE));
+      assertThat(alone).failed();
+      assertThat(alone).hadErrorCount(2);
+      assertThat(alone)
+          .hadErrorContaining("'OddPageMapping' is named by neither side of its pair.");
+      assertThat(alone).hadErrorContaining("target component 'View.results' has no usable fill");
+      assertThat(alone)
+          .hadErrorContaining(
+              "'OddPageMapping' has this pair's shape, but nothing in the pair binds its type"
+                  + " parameter 'T', so it cannot be used here. Remove 'T' from 'OddPageMapping',"
+                  + " rather than declaring a second spec for the pair.");
+      Assertions.assertThat(alone.errors().toString())
+          .doesNotContain("declare a @GenerateMapping spec");
+
+      Compilation beside = compileStrict(feeds(unbound + THREADED + VIEW_MERGE));
+      assertThat(beside).failed();
+      assertThat(beside).hadErrorCount(1);
+      assertThat(beside)
+          .hadErrorContaining("'OddPageMapping' is named by neither side of its pair.");
+    }
+
+    @Test
     @DisplayName("two threaded specs for one pair are ambiguous, each call spelt with its witness")
     void twoThreadedSpecsAreAmbiguous() {
       Compilation compilation =

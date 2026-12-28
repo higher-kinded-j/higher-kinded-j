@@ -2006,4 +2006,81 @@ class MappingNullnessTest {
 
     assertThat(compilation).succeeded();
   }
+
+  @Test
+  @DisplayName(
+      "a build through a nested generic spec, called for a pair beside another of the same type but"
+          + " for its nullness")
+  void aWitnessNamedFromThePairsPlacePassesTheChecker() {
+    Compilation compilation =
+        compile(
+            configuration,
+            List.of(new MappingProcessor(), new CompanionAnnotationProcessor()),
+            List.of("-Xep:NullableOptional:ERROR"),
+            source(
+                "com.example.Places",
+                """
+                package com.example;
+
+                import java.util.Map;
+                import java.util.Optional;
+                import org.higherkindedj.optics.annotations.GenerateMapping;
+                import org.higherkindedj.optics.annotations.MappingSpec;
+                import org.higherkindedj.optics.validated.ValidatedPrism;
+                import org.jspecify.annotations.Nullable;
+
+                public final class Places {
+                  private Places() {}
+
+                  public record Box<T extends @Nullable Object>(String id, Optional<Tag<T>> tag) {}
+
+                  public record BoxDto<T extends @Nullable Object>(String id, Optional<Tag<T>> tag) {}
+
+                  public record Tag<T extends @Nullable Object>(String name) {}
+
+                  @GenerateMapping
+                  public interface BoxMapping<T extends @Nullable Object>
+                      extends MappingSpec<Box<T>, BoxDto<T>> {}
+
+                  public record Pair<A, B>(A first, B second) {}
+
+                  public record PairDto<A, B>(A first, B second) {}
+
+                  @GenerateMapping
+                  public interface PairMapping<A, B, C, D>
+                      extends MappingSpec<Pair<A, B>, PairDto<C, D>> {
+                    ValidatedPrism<C, A> first();
+
+                    ValidatedPrism<D, B> second();
+                  }
+
+                  public record Shelf(
+                      Map<Box<String>, Box<@Nullable String>> slots,
+                      Optional<Map<Box<String>, Box<@Nullable String>>> spare,
+                      Pair<Box<String>, Box<@Nullable String>> pair) {}
+
+                  // No getters, so the mapping only builds: a checker reports the parse of a
+                  // component whose type holds a nullable one inside it, whatever its witness.
+                  public static final class ShelfRequest {
+                    private @Nullable Map<Box<String>, BoxDto<@Nullable String>> slots;
+                    private @Nullable Map<Box<String>, BoxDto<@Nullable String>> spare;
+                    private @Nullable PairDto<BoxDto<String>, BoxDto<@Nullable String>> pair;
+
+                    public void setSlots(Map<Box<String>, BoxDto<@Nullable String>> v) { slots = v; }
+
+                    public void setSpare(@Nullable Map<Box<String>, BoxDto<@Nullable String>> v) {
+                      spare = v;
+                    }
+
+                    public void setPair(PairDto<BoxDto<String>, BoxDto<@Nullable String>> v) {
+                      pair = v;
+                    }
+                  }
+
+                  @GenerateMapping
+                  public interface ShelfMapping extends MappingSpec<Shelf, ShelfRequest> {}
+                }
+                """));
+    assertThat(compilation).succeededWithoutWarnings();
+  }
 }

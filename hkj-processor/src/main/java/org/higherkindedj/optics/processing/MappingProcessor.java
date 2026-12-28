@@ -19,6 +19,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -85,6 +86,7 @@ import org.higherkindedj.optics.processing.internal.NamingConvention;
 import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.internal.Reachability.Crossing;
 import org.higherkindedj.optics.processing.internal.TypeKey;
+import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.Lint;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
@@ -5237,8 +5239,9 @@ public class MappingProcessor extends AbstractProcessor {
    * MappingSpec<Page<User>, PageDto<UserDto>>}) or threaded through the spec's own type parameters
    * ({@code PageMapping<T> extends MappingSpec<Page<T>, PageDto<T>>}); the two compose recursively
    * per argument. Raw uses, wildcards and foreign type variables stay diagnosed (the
-   * foreign-variable check is defensive — a direct extends clause can only name the spec's own
-   * variables).
+   * foreign-variable check is defensive — a direct extends clause names another's variable only as
+   * the enclosing type of an inner class, which is not read), and so does a type parameter of the
+   * spec the pair never names ({@link #checkParametersNamed}).
    */
   private boolean checkGenericsSupported(
       TypeElement spec,
@@ -5247,7 +5250,105 @@ public class MappingProcessor extends AbstractProcessor {
       TypeElement wire,
       DeclaredType wireDeclared) {
     return supportedUse(spec, domain, domainDeclared, "domain")
-        && supportedUse(spec, wire, wireDeclared, "wire");
+        && supportedUse(spec, wire, wireDeclared, "wire")
+        && checkParametersNamed(spec, domainDeclared, wireDeclared);
+  }
+
+  /**
+   * Refuses a type parameter of the spec that neither side of its pair names. What nests a generic
+   * spec, or fills a merge through one, binds its parameters from the pair, so nothing could bind
+   * this one, and nothing could call the Impl but code naming the argument by hand. A parameter
+   * only another's bound names is no better bound. A spec that is generic to take a prism from its
+   * caller keeps its parameters ({@link #genericForItsLeaves}).
+   */
+  private boolean checkParametersNamed(TypeElement spec, DeclaredType domain, DeclaredType wire) {
+    List<TypeParameterElement> unnamed = unnamedParameters(spec, domain, wire);
+    if (unnamed.isEmpty() || genericForItsLeaves(processingEnv, spec, domain, wire)) {
+      return true;
+    }
+    boolean one = unnamed.size() == 1;
+    List<? extends TypeParameterElement> bounded =
+        spec.getTypeParameters().stream()
+            .filter(parameter -> !unnamed.contains(parameter))
+            .filter(
+                parameter ->
+                    parameter.getBounds().stream()
+                        .flatMap(MappingProcessor::variablesNamed)
+                        .anyMatch(unnamed::contains))
+            .toList();
+    Diagnostics.error(
+        processingEnv.getMessager(),
+        spec,
+        TAG,
+        (one ? "type parameter " : "type parameters ")
+            + quotedNames(unnamed)
+            + " of '"
+            + spec.getSimpleName()
+            + (one ? "' is" : "' are")
+            + " named by neither side of its pair.",
+        "A mapping, a sealed dispatch or a merge that uses a generic spec binds its type parameters"
+            + " from the pair, here ("
+            + ProcessorUtils.qualifiedTypeName(domain)
+            + ", "
+            + ProcessorUtils.qualifiedTypeName(wire)
+            + "), so nothing could bind "
+            + (one ? "this one" : "these")
+            + ", and none of them could use the spec.",
+        "Remove "
+            + quotedNames(unnamed)
+            + (bounded.isEmpty()
+                ? ""
+                : ", giving "
+                    + quotedNames(bounded)
+                    + (bounded.size() == 1 ? " a bound that does" : " bounds that do")
+                    + " not name "
+                    + (one ? "it" : "them"))
+            + ", or name "
+            + (one ? "it" : "each")
+            + " in the pair.");
+    return false;
+  }
+
+  /**
+   * Whether a spec whose pair names none of its type parameters declares an abstract leaf, whose
+   * prism its Impl takes from the caller. Only a generic spec's Impl can, so its parameters are
+   * there for that.
+   */
+  private static boolean genericForItsLeaves(
+      ProcessingEnvironment env, TypeElement spec, TypeMirror domain, TypeMirror wire) {
+    return unnamedParameters(spec, domain, wire).size() == spec.getTypeParameters().size()
+        && !leafGroups(env, spec).isEmpty();
+  }
+
+  /**
+   * A spec's type parameters that neither side of its pair names, in declaration order. They are
+   * compared by simple name, as the Impl writes them: a spec nested in a generic {@code Outer<T>}
+   * that names its inner class names {@code Outer}'s {@code T}, which the Impl reads as the spec's.
+   */
+  private static List<TypeParameterElement> unnamedParameters(
+      TypeElement spec, TypeMirror domain, TypeMirror wire) {
+    Set<String> named =
+        Stream.of(domain, wire)
+            .flatMap(MappingProcessor::variablesNamed)
+            .map(variable -> variable.getSimpleName().toString())
+            .collect(Collectors.toSet());
+    return spec.getTypeParameters().stream()
+        .filter(parameter -> !named.contains(parameter.getSimpleName().toString()))
+        .map(TypeParameterElement.class::cast)
+        .toList();
+  }
+
+  /** The type variables {@code type} names anywhere. */
+  private static Stream<Element> variablesNamed(TypeMirror type) {
+    return WrittenType.partsOf(type)
+        .filter(part -> part.getKind() == TypeKind.TYPEVAR)
+        .map(part -> ((TypeVariable) part).asElement());
+  }
+
+  /** Type parameters, of which there is at least one, as a sentence lists them, each quoted. */
+  private static String quotedNames(List<? extends TypeParameterElement> parameters) {
+    return joined(
+        parameters.stream().map(parameter -> "'" + parameter.getSimpleName() + "'").toList());
   }
 
   /**
@@ -6028,6 +6129,8 @@ public class MappingProcessor extends AbstractProcessor {
       TypeMirror wireType = property.type();
       TypeMirror domainType = domainComp.asType();
       LeafSite site = leafSite(LeafSite.PLAIN, spec, domainName, property.name(), domainType);
+      PairSites sites =
+          pairSites(spec, (DeclaredType) domain.asType(), domainName, property.name());
 
       // An explicit whole-component leaf wins even over a same-typed match, so it can validate or
       // normalise a copied field; on a container pair it also beats the element interpretation,
@@ -6051,7 +6154,8 @@ public class MappingProcessor extends AbstractProcessor {
       // field was sent, and a sent value, null included, parses as a plain property of the type the
       // holder carries would.
       if (holder) {
-        UpdateEdit sent = classifySent(spec, registry, domain, wire, property, domainComp, site);
+        UpdateEdit sent =
+            classifySent(spec, registry, domain, wire, property, domainComp, sites, site);
         if (sent == null) {
           return null;
         }
@@ -6095,7 +6199,7 @@ public class MappingProcessor extends AbstractProcessor {
       // A nested record patched wholesale through its own full mapping spec's asValidatedPrism().
       PrismResolution nested =
           resolveNestedSpec(
-              spec, registry, domainName, property.name(), wireType, domainType, Need.PARSE, site);
+              spec, registry, domainName, sites, wireType, domainType, Need.PARSE, site);
       if (nested.reported()) {
         return null;
       }
@@ -6128,6 +6232,7 @@ public class MappingProcessor extends AbstractProcessor {
       WireShape wire,
       WireShape.WireComponent property,
       RecordComponentElement domainComp,
+      PairSites sites,
       LeafSite site) {
     String name = domainComp.getSimpleName().toString();
     TypeMirror domainType = domainComp.asType();
@@ -6147,7 +6252,16 @@ public class MappingProcessor extends AbstractProcessor {
     TypeMirror argument = bridgedArgument(spec, wire, name, held, domainType);
     TypeMirror target = argument == null ? domainType : bridgeElement(argument);
     PairResolution resolved =
-        resolvePair(spec, registry, name, property.name(), held, target, Need.PARSE, site);
+        resolvePair(
+            spec,
+            registry,
+            name,
+            property.name(),
+            argument == null ? sites : sites.bridged(),
+            held,
+            target,
+            Need.PARSE,
+            site);
     if (resolved.reported()) {
       return null;
     }
@@ -7863,8 +7977,9 @@ public class MappingProcessor extends AbstractProcessor {
               spec,
               registry,
               group.name(),
-              // a oneof's wire is a message, which has no record component to name a witness from
-              group.name(),
+              // The component holds the sealed interface, not its variant, and the message has
+              // none.
+              PairSites.NONE,
               memberType,
               variantType,
               need,
@@ -8634,45 +8749,57 @@ public class MappingProcessor extends AbstractProcessor {
   }
 
   /**
+   * Where the component {@code name} of {@code owner}, the domain or a flattened component's
+   * record, and the wire's component {@code wireName} hold the pair they make: each read as {@code
+   * spec} instantiates its record, and none on a bean wire.
+   */
+  private PairSites pairSites(TypeElement spec, DeclaredType owner, String name, String wireName) {
+    DeclaredType clause =
+        Objects.requireNonNullElseGet(findMappingSpec(spec), () -> findUpdateSpec(spec));
+    return PairSites.of(owner, name, (DeclaredType) clause.getTypeArguments().get(1), wireName);
+  }
+
+  /**
    * The prism carrying a component's pair through the spec it nests ({@link SpecNesting}). Explicit
    * leaves are matched by {@link #classify} and {@link #classifyUpdate} before identity
    * classification ever runs — whole-component leaves directly, container ELEMENT/VALUE leaves
    * through {@link #containerLeafCorrespondence} — so by the time a nested spec is consulted no
    * leaf exists for the pair.
    *
-   * <p>{@code name} and {@code wireName} are the component's names on the domain and on the wire,
-   * and {@code offer} is how a fix line declares the leaf that would stand in for the spec, or null
-   * where no leaf can, as for a oneof's variant.
+   * <p>{@code name} is the component's name on the domain, {@code sites} is where the domain's and
+   * the wire's components hold the pair, and {@code offer} is how a fix line declares the leaf that
+   * would stand in for the spec, or null where no leaf can, as for a oneof's variant.
    */
   private PrismResolution resolveNestedSpec(
       TypeElement spec,
       List<RegisteredSpec> registry,
       String name,
-      String wireName,
+      PairSites sites,
       TypeMirror wireType,
       TypeMirror domainType,
       Need need,
       LeafSite offer) {
     return new SpecNesting(
-            processingEnv, spec, registry, new ComponentNest(spec, name, wireName, offer))
+            processingEnv, spec, registry, new ComponentNest(spec, name, sites, offer))
         .resolve(wireType, domainType, need);
   }
 
   /**
    * A mapping's component as the place a spec is nested: the leaf a fix line offers is named after
-   * the domain's component, and a nested call's type witness reads the components both names pick.
+   * the domain's component, and a nested call's type witness reads the components {@code sites}
+   * holds.
    */
   private final class ComponentNest implements SpecNesting.Site {
 
     private final TypeElement spec;
     private final String name;
-    private final String wireName;
+    private final PairSites sites;
     private final LeafSite offer;
 
-    ComponentNest(TypeElement spec, String name, String wireName, LeafSite offer) {
+    ComponentNest(TypeElement spec, String name, PairSites sites, LeafSite offer) {
       this.spec = spec;
       this.name = name;
-      this.wireName = wireName;
+      this.sites = sites;
       this.offer = offer;
     }
 
@@ -8697,17 +8824,8 @@ public class MappingProcessor extends AbstractProcessor {
     }
 
     @Override
-    public PairSites sides(TypeMirror wireType, TypeMirror domainType) {
-      DeclaredType clause = findMappingSpec(spec);
-      List<? extends TypeMirror> pair =
-          (clause != null ? clause : findUpdateSpec(spec)).getTypeArguments();
-      return PairSites.of(
-          (DeclaredType) pair.getFirst(),
-          name,
-          domainType,
-          (DeclaredType) pair.get(1),
-          wireName,
-          wireType);
+    public PairSites sides() {
+      return sites;
     }
 
     @Override
@@ -8800,16 +8918,162 @@ public class MappingProcessor extends AbstractProcessor {
       RegisteredSpec candidate,
       TypeMirror domainType,
       TypeMirror wireType) {
+    return unifiedBindings(types, user, candidate, domainType, wireType)
+        // unify binds only the candidate's own variables, so a full-size binding map is a total
+        // one.
+        .filter(bindings -> bindings.size() == candidate.spec().getTypeParameters().size());
+  }
+
+  /**
+   * What a threaded spec's variables stand for at a use site, those its pair binds alone, or empty
+   * where the pair does not unify with the site's. Each bound argument must be usable by the spec
+   * at the use site, which also keeps wildcards away from the bound check.
+   */
+  private static Optional<Map<Element, TypeMirror>> unifiedBindings(
+      Types types,
+      TypeElement user,
+      RegisteredSpec candidate,
+      TypeMirror domainType,
+      TypeMirror wireType) {
     Map<Element, TypeMirror> bindings = new LinkedHashMap<>();
-    boolean bound =
+    boolean unified =
         unify(types, candidate.domain(), domainType, bindings)
             && unify(types, candidate.wire(), wireType, bindings)
-            && bindings.size() == candidate.spec().getTypeParameters().size()
-            // unify binds only the candidate's own variables, so a full-size binding map is a
-            // total one; each bound argument must be usable by the spec at the use site, which
-            // also keeps wildcards away from the bound check.
             && bindings.values().stream().allMatch(binding -> supportedArgument(user, binding));
-    return bound ? Optional.of(Collections.unmodifiableMap(bindings)) : Optional.empty();
+    return unified ? Optional.of(Collections.unmodifiableMap(bindings)) : Optional.empty();
+  }
+
+  /**
+   * A generic spec whose pair has a use site's shape, and the type parameters its pair never names,
+   * which nothing can bind. This compilation's is refused where it is declared ({@link
+   * #checkParametersNamed}), unless {@code forItsLeaves}, where only a caller can use it ({@link
+   * #genericForItsLeaves}); a dependency's may be from a processor that did not ask.
+   */
+  private record Unbindable(
+      RegisteredSpec candidate, List<TypeParameterElement> parameters, boolean forItsLeaves) {
+
+    Unbindable {
+      parameters = List.copyOf(parameters);
+    }
+
+    /**
+     * Why {@link #covers} passed the spec by, for a refusal's why, with what else it lacks for a
+     * site using {@code need}, in {@code purpose}'s words, so that removing the parameters does not
+     * read as the whole remedy.
+     */
+    String why(Need need, String purpose) {
+      return " '"
+          + candidate.describe()
+          + "' has this pair's shape, but nothing in the pair binds its type parameter"
+          + (parameters.size() == 1 ? " " : "s ")
+          + quotedNames(parameters)
+          + ", so it cannot be used here."
+          + (candidate.serves(need)
+              ? ""
+              : candidate.unusable("maps pairs of this shape", purpose, need));
+    }
+
+    /** What makes the spec serve the pair, where the author can change it, as a sentence. */
+    Optional<String> remedy() {
+      return candidate.local() && !forItsLeaves
+          ? Optional.of(
+              "Remove "
+                  + quotedNames(parameters)
+                  + " from '"
+                  + candidate.describe()
+                  + "', rather than declaring a second spec for the pair.")
+          : Optional.empty();
+    }
+  }
+
+  /**
+   * The generic specs whose pair has a use site's shape, with one of {@code wireTypes}, but never
+   * names one of their parameters, for a site no registered spec serves. Those with a {@link
+   * Unbindable#remedy} come first, wherever they are declared: each one's own refusal asks for the
+   * same change, and a second spec beside it would then clash with it.
+   */
+  private static List<Unbindable> unbindable(
+      ProcessingEnvironment env,
+      TypeElement user,
+      List<RegisteredSpec> registry,
+      TypeMirror domainType,
+      List<? extends TypeMirror> wireTypes) {
+    return wireTypes.stream()
+        .flatMap(
+            wireType ->
+                registry.stream()
+                    .flatMap(
+                        candidate -> unbound(env, user, candidate, domainType, wireType).stream()))
+        .sorted(Comparator.comparing(found -> found.remedy().isEmpty()))
+        .toList();
+  }
+
+  /** The first of {@link #unbindable} that its remedy alone makes serve the site. */
+  private static Optional<Unbindable> mendable(List<Unbindable> unbindable, Need need) {
+    return unbindable.stream()
+        .filter(found -> found.remedy().isPresent() && found.candidate().serves(need))
+        .findFirst();
+  }
+
+  /**
+   * What nothing binds of a spec whose pair has a use site's shape, or empty where its pair names
+   * every parameter, or where the site leaves one it names unbound, as {@link #unify} does one
+   * named only in an inner class's enclosing type, or where the spec's bounds refuse the site: it
+   * would serve neither with the unnamed parameters gone. A bound that names one of those is read
+   * by its erasure, since removing the parameter rewrites its arguments.
+   */
+  private static Optional<Unbindable> unbound(
+      ProcessingEnvironment env,
+      TypeElement user,
+      RegisteredSpec candidate,
+      TypeMirror domainType,
+      TypeMirror wireType) {
+    Types types = env.getTypeUtils();
+    List<TypeParameterElement> unnamed =
+        unnamedParameters(candidate.spec(), candidate.domain(), candidate.wire());
+    return unifiedBindings(types, user, candidate, domainType, wireType)
+        .filter(bindings -> !unnamed.isEmpty())
+        .filter(
+            bindings ->
+                bindings.size() + unnamed.size() == candidate.spec().getTypeParameters().size())
+        .filter(
+            bindings ->
+                bindings.entrySet().stream()
+                    .allMatch(
+                        bound ->
+                            ProcessorUtils.boundsRefusing(
+                                    types, (TypeVariable) bound.getKey().asType(), bindings)
+                                .stream()
+                                .allMatch(
+                                    refusing ->
+                                        variablesNamed(refusing).anyMatch(unnamed::contains)
+                                            && types.isAssignable(
+                                                bound.getValue(), types.erasure(refusing)))))
+        .map(
+            bindings ->
+                new Unbindable(
+                    candidate,
+                    unnamed,
+                    genericForItsLeaves(
+                        env, candidate.spec(), candidate.domain(), candidate.wire())));
+  }
+
+  /**
+   * Whether a refusal offers a new spec for a pair: only for a record pair, the one a spec can map,
+   * and not where one of this compilation's is to map it once its author removes a type parameter
+   * ({@link Unbindable#remedy}), since the two would then both map it. Shared with a merge's fills,
+   * whose spec is the merge interface.
+   */
+  static boolean offersSpec(
+      ProcessingEnvironment env,
+      TypeElement user,
+      List<RegisteredSpec> registry,
+      TypeMirror domainType,
+      TypeMirror wireType) {
+    return asRecord(domainType) != null
+        && asRecord(wireType) != null
+        && unbindable(env, user, registry, domainType, List.of(wireType)).stream()
+            .allMatch(found -> found.remedy().isEmpty());
   }
 
   /**
@@ -10162,7 +10426,7 @@ public class MappingProcessor extends AbstractProcessor {
     return resolveCorrespondence(
         spec,
         registry,
-        owner,
+        ownerDeclared,
         wire,
         name,
         wireName,
@@ -10244,13 +10508,14 @@ public class MappingProcessor extends AbstractProcessor {
    * Optional bridge, whose present value resolves by that same rule — reporting and returning null
    * when nothing usable exists. Shared by the full tier ({@link #classify}) and the wire-driven
    * tiers ({@link #classifyWire}), so a projection resolves exactly like a full-tier component.
+   * {@code owner} is the record holding the domain component, as the spec instantiates it, and
    * {@code arguments} is where the type arguments {@code domainType} is instantiated with are
    * written.
    */
   private Correspondence resolveCorrespondence(
       TypeElement spec,
       List<RegisteredSpec> registry,
-      TypeElement domain,
+      DeclaredType owner,
       WireShape wire,
       String name,
       String wireName,
@@ -10260,6 +10525,8 @@ public class MappingProcessor extends AbstractProcessor {
       List<String> domainNames,
       Need need,
       boolean projection) {
+    TypeElement domain = (TypeElement) owner.asElement();
+    PairSites sites = pairSites(spec, owner, name, wireName);
     // A protobuf-java message field reads as its wrapper type where the domain holds a reference:
     // its getter's value boxes and its setter's argument unboxes, so a leaf over the wrapper
     // converts it, as the class protoc wrote cannot be changed to declare the wrapper.
@@ -10286,6 +10553,7 @@ public class MappingProcessor extends AbstractProcessor {
               wire,
               name,
               wireName,
+              sites,
               declared,
               domainType,
               optionalElement,
@@ -10301,6 +10569,7 @@ public class MappingProcessor extends AbstractProcessor {
             registry,
             name,
             wireName,
+            sites,
             wireType,
             domainType,
             need,
@@ -11899,8 +12168,7 @@ public class MappingProcessor extends AbstractProcessor {
     return bridge
         + (bridge.isEmpty() ? leaf : "Or " + lowerFirst(leaf))
         + (offer.lifts() ? ", a leaf over the " + offer.parts() + " types" : "")
-        // A spec is offered only for a record pair, as the bridged refusal offers it.
-        + (offer.records()
+        + (offersSpec(processingEnv, member.spec(), member.registry(), offer.domain(), offer.wire())
             ? ", or declare a @GenerateMapping spec mapping those records,"
                 + declarationSites(processingEnv, member.spec())
             : "")
@@ -12085,24 +12353,10 @@ public class MappingProcessor extends AbstractProcessor {
    * the pair names a type variable, which no body could convert.
    */
   static boolean opensAbstractLeaf(TypeMirror wireType, TypeMirror domainType) {
-    return mentionsTypeVariable(wireType) || mentionsTypeVariable(domainType);
-  }
-
-  /** Whether a type is, or is built from, a type variable: an element, component or argument. */
-  private static boolean mentionsTypeVariable(TypeMirror type) {
-    if (type instanceof TypeVariable) {
-      return true;
-    }
-    if (type instanceof ArrayType array) {
-      return mentionsTypeVariable(array.getComponentType());
-    }
-    if (type instanceof WildcardType wildcard) {
-      return Stream.of(wildcard.getExtendsBound(), wildcard.getSuperBound())
-          .filter(Objects::nonNull)
-          .anyMatch(MappingProcessor::mentionsTypeVariable);
-    }
-    return type instanceof DeclaredType declared
-        && declared.getTypeArguments().stream().anyMatch(MappingProcessor::mentionsTypeVariable);
+    return Stream.of(wireType, domainType)
+        .flatMap(MappingProcessor::variablesNamed)
+        .findAny()
+        .isPresent();
   }
 
   private static String renameTo(String wireName) {
@@ -12213,13 +12467,15 @@ public class MappingProcessor extends AbstractProcessor {
    * Set}/array/{@code Optional}/{@code Map}, then a direct nested spec. The container rungs report
    * the shapes that can never lift (an unnameable array, a raw or wildcard {@code Map}, key types
    * that differ with no key leaf); a pair no rung takes is {@link PairResolution#NONE}, for the
-   * caller to refuse. {@code site} is how a fix line declares a leaf in a spec's place.
+   * caller to refuse. {@code sites} is where the components hold the pair, and {@code site} is how
+   * a fix line declares a leaf in a spec's place.
    */
   private PairResolution resolvePair(
       TypeElement spec,
       List<RegisteredSpec> registry,
       String name,
       String wireName,
+      PairSites sites,
       TypeMirror wireType,
       TypeMirror domainType,
       Need need,
@@ -12252,7 +12508,8 @@ public class MappingProcessor extends AbstractProcessor {
     TypeMirror[] elements = elementPair(wireType, domainType);
     if (elements != null) {
       PrismResolution lifted =
-          resolveNestedSpec(spec, registry, name, wireName, elements[0], elements[1], need, site);
+          resolveNestedSpec(
+              spec, registry, name, sites.lifted(0), elements[0], elements[1], need, site);
       if (lifted.reported()) {
         return PairResolution.REPORTED;
       }
@@ -12274,7 +12531,16 @@ public class MappingProcessor extends AbstractProcessor {
     if (arrayElements != null) {
       PrismResolution lifted =
           resolveNestedSpec(
-              spec, registry, name, wireName, arrayElements[0], arrayElements[1], need, site);
+              spec,
+              registry,
+              name,
+              // An element whose array can be created has no type argument, so no generic spec
+              // maps it and there is no witness to name.
+              PairSites.NONE,
+              arrayElements[0],
+              arrayElements[1],
+              need,
+              site);
       if (lifted.reported()) {
         return PairResolution.REPORTED;
       }
@@ -12293,7 +12559,8 @@ public class MappingProcessor extends AbstractProcessor {
     TypeMirror domainElement = containerElement(domainType, "java.util.Optional");
     if (wireElement != null && domainElement != null) {
       PrismResolution lifted =
-          resolveNestedSpec(spec, registry, name, wireName, wireElement, domainElement, need, site);
+          resolveNestedSpec(
+              spec, registry, name, sites.lifted(0), wireElement, domainElement, need, site);
       if (lifted.reported()) {
         return PairResolution.REPORTED;
       }
@@ -12362,7 +12629,7 @@ public class MappingProcessor extends AbstractProcessor {
               spec,
               registry,
               name,
-              wireName,
+              sites.lifted(1),
               wireMapType.getTypeArguments().get(1),
               domainMapType.getTypeArguments().get(1),
               need,
@@ -12398,7 +12665,7 @@ public class MappingProcessor extends AbstractProcessor {
       // caller's refusal, like List elements.
     }
     PrismResolution direct =
-        resolveNestedSpec(spec, registry, name, wireName, wireType, domainType, need, site);
+        resolveNestedSpec(spec, registry, name, sites, wireType, domainType, need, site);
     if (direct.reported()) {
       return PairResolution.REPORTED;
     }
@@ -12514,6 +12781,7 @@ public class MappingProcessor extends AbstractProcessor {
       WireShape wire,
       String name,
       String wireName,
+      PairSites sites,
       TypeMirror wireType,
       TypeMirror domainType,
       TypeMirror optionalElement,
@@ -12551,7 +12819,8 @@ public class MappingProcessor extends AbstractProcessor {
       reportSingularBridge(spec, domain, name, wireName, domainType, bridged, write);
       return null;
     }
-    PairResolution present = resolvePair(spec, registry, name, wireName, read, bridged, need, site);
+    PairResolution present =
+        resolvePair(spec, registry, name, wireName, sites.bridged(), read, bridged, need, site);
     if (present.reported()) {
       return null;
     }
@@ -12864,9 +13133,9 @@ public class MappingProcessor extends AbstractProcessor {
                 : site.inherited().isEmpty()
                     ? " as the component's only spec method, replacing any marker for it"
                     : " in place of " + site.inherited())
-            // A spec is offered only for a record pair: the commonest refusal is a value type
-            // against a String, which no spec can map, and every pair reads the spec in the why.
-            + (offer.records()
+            // The commonest refusal is a value type against a String, which no spec can map, and
+            // every pair reads the spec in the why.
+            + (offersSpec(processingEnv, spec, registry, offer.domain(), offer.wire())
                 ? ", declare a @GenerateMapping spec mapping those records,"
                     + declarationSites(processingEnv, spec)
                 : "")
@@ -13027,10 +13296,9 @@ public class MappingProcessor extends AbstractProcessor {
   /**
    * The pair a fix line offers a leaf, or a spec, over: a container's elements when it lifts them
    * one by one ({@link #liftedPair}), else the pair itself. {@code parts} names what the container
-   * lifts, a map value or an element, and is null for a whole pair; {@code records} is whether both
-   * sides are records, the only pair a spec can map.
+   * lifts, a map value or an element, and is null for a whole pair.
    */
-  private record LeafOffer(TypeMirror wire, TypeMirror domain, String parts, boolean records) {
+  private record LeafOffer(TypeMirror wire, TypeMirror domain, String parts) {
 
     boolean lifts() {
       return parts != null;
@@ -13045,8 +13313,7 @@ public class MappingProcessor extends AbstractProcessor {
     return new LeafOffer(
         wire,
         domain,
-        lifted == null ? null : isExactly(wireType, "java.util.Map") ? "map value" : "element",
-        asRecord(domain) != null && asRecord(wire) != null);
+        lifted == null ? null : isExactly(wireType, "java.util.Map") ? "map value" : "element");
   }
 
   /**
@@ -13169,7 +13436,7 @@ public class MappingProcessor extends AbstractProcessor {
           resolveCorrespondence(
               spec,
               registry,
-              domain,
+              domainDeclared,
               wire,
               name,
               wireName,
@@ -13892,29 +14159,48 @@ public class MappingProcessor extends AbstractProcessor {
       TypeMirror domainType,
       Need need,
       String purpose) {
-    return unusableSpecHint(
-        processingEnv.getTypeUtils(), spec, registry, wireType, domainType, need, purpose);
+    return unusableSpecHint(processingEnv, spec, registry, wireType, domainType, need, purpose);
   }
 
   /**
    * Names a spec that maps the pair but does not serve the site, and what it lacks; {@code purpose}
    * is what the site would have used it for. A generic spec maps it where it {@link #covers} it, as
-   * it would have been matched had it served. Where no spec maps the pair, it names instead a
-   * generic spec whose bounds refuse it ({@link #outOfBoundsHint}). Empty when there is neither.
-   * Shared with a merge's fills, whose spec is the merge interface.
+   * it would have been matched had it served. Before it comes a spec that would serve once a type
+   * parameter its pair never names is removed ({@link #mendable}), as in sealed dispatch. Where no
+   * spec maps the pair, it names instead another whose author can remove one, a generic spec whose
+   * bounds refuse the pair ({@link #outOfBoundsHint}), or else one that no removal mends ({@link
+   * #unbindable}). Empty when there is none. Shared with a merge's fills, whose spec is the merge
+   * interface.
    */
   static String unusableSpecHint(
-      Types types,
+      ProcessingEnvironment env,
       TypeElement spec,
       List<RegisteredSpec> registry,
       TypeMirror wireType,
       TypeMirror domainType,
       Need need,
       String purpose) {
+    Types types = env.getTypeUtils();
     List<RegisteredSpec> covering =
         registry.stream().filter(r -> covers(types, spec, r, domainType, wireType)).toList();
-    if (covering.isEmpty()) {
-      return outOfBoundsHint(types, spec, registry, wireType, domainType, need, purpose);
+    List<Unbindable> unbindable = unbindable(env, spec, registry, domainType, List.of(wireType));
+    // Not where another serves the site already, which lacks something else, nor beside one with
+    // two halves: they come from what the pair nests, so the mended spec would have them too.
+    Optional<Unbindable> mendable =
+        covering.stream().anyMatch(r -> r.serves(need) || r.surface() == Surface.HALVES)
+            ? Optional.empty()
+            : mendable(unbindable, need);
+    if (mendable.isPresent() || covering.isEmpty()) {
+      Optional<Unbindable> named = mendable.or(() -> unbindable.stream().findFirst());
+      Optional<String> remedy = named.flatMap(Unbindable::remedy);
+      String outOfBounds =
+          remedy.isPresent()
+              ? ""
+              : outOfBoundsHint(types, spec, registry, wireType, domainType, need, purpose);
+      return outOfBounds.isEmpty()
+          ? named.map(found -> found.why(need, purpose)).orElse("")
+              + remedy.map(fix -> " " + fix).orElse("")
+          : outOfBounds;
     }
     return covering.stream()
         .filter(r -> !r.serves(need))
@@ -16020,25 +16306,27 @@ public class MappingProcessor extends AbstractProcessor {
               processingEnv.getTypeUtils(),
               registry.stream()
                   .filter(r -> r.serves(Need.BOTH))
-                  .filter(r -> processingEnv.getTypeUtils().isSameType(r.domain(), domainSubtype))
                   .filter(
-                      r ->
-                          wirePermitted.stream()
-                              .anyMatch(w -> processingEnv.getTypeUtils().isSameType(r.wire(), w)))
+                      r -> wirePermitted.stream().anyMatch(w -> covers(spec, r, domainSubtype, w)))
                   .toList());
       List<RegisteredSpec> candidates = nearest.chosen();
       if (candidates.isEmpty()) {
-        // A spec that maps the pair but cannot serve dispatch is the one to change: a second spec
-        // for the pair would only make it ambiguous.
+        // One with a type parameter its pair never names cannot be called, whatever it carries.
+        List<Unbindable> unbindable =
+            unbindable(processingEnv, spec, registry, domainSubtype, wirePermitted);
+        Optional<Unbindable> mendable = mendable(unbindable, Need.BOTH);
+        Optional<Unbindable> unbound = mendable.or(() -> unbindable.stream().findFirst());
+        // Unless removing that parameter is the answer, a spec that maps the pair but cannot serve
+        // dispatch is the one to change: a second spec for the pair would only make it ambiguous.
         Optional<RegisteredSpec> unusable =
-            registry.stream()
-                .filter(r -> !r.serves(Need.BOTH))
-                .filter(r -> processingEnv.getTypeUtils().isSameType(r.domain(), domainSubtype))
-                .filter(
-                    r ->
-                        wirePermitted.stream()
-                            .anyMatch(w -> processingEnv.getTypeUtils().isSameType(r.wire(), w)))
-                .findFirst();
+            mendable.isPresent()
+                ? Optional.empty()
+                : registry.stream()
+                    .filter(r -> !r.serves(Need.BOTH))
+                    .filter(
+                        r ->
+                            wirePermitted.stream().anyMatch(w -> covers(spec, r, domainSubtype, w)))
+                    .findFirst();
         Diagnostics.error(
             processingEnv.getMessager(),
             spec,
@@ -16054,6 +16342,7 @@ public class MappingProcessor extends AbstractProcessor {
                 + "."
                 + unusable
                     .map(r -> r.unusable("maps it", "take part in dispatch", Need.BOTH))
+                    .or(() -> unbound.map(u -> u.why(Need.BOTH, "take part in dispatch")))
                     .orElse(""),
             unusable
                 .map(
@@ -16076,6 +16365,7 @@ public class MappingProcessor extends AbstractProcessor {
                             + ", "
                             + domain.getSimpleName()
                             + "> leaf wherever it nests.")
+                .or(() -> unbound.flatMap(Unbindable::remedy))
                 .orElseGet(
                     () ->
                         "Declare a @GenerateMapping spec for '"

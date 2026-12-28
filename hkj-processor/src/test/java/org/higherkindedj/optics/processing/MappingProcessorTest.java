@@ -3586,6 +3586,169 @@ class MappingProcessorTest {
       assertThat(compilation).hadErrorContaining("Keep exactly one spec per subtype pair");
     }
 
+    /** A spec for the card pair with a type parameter the pair never names. */
+    private static final JavaFileObject UNBOUND_CARD_MAPPING =
+        JavaFileObjects.forSourceString(
+            "com.example.CardMapping",
+            """
+            package com.example;
+
+            import org.higherkindedj.optics.annotations.GenerateMapping;
+            import org.higherkindedj.optics.annotations.MappingSpec;
+
+            @GenerateMapping
+            public interface CardMapping<T> extends MappingSpec<Card, CardDto> {}
+            """);
+
+    private static Compilation dispatchStrict(JavaFileObject... cardSpecs) {
+      List<JavaFileObject> sources =
+          new ArrayList<>(
+              List.of(
+                  PAYMENT,
+                  CARD,
+                  BANK,
+                  PAYMENT_DTO,
+                  CARD_DTO,
+                  BANK_DTO,
+                  BANK_MAPPING,
+                  PAYMENT_MAPPING));
+      sources.addAll(Arrays.asList(cardSpecs));
+      return javac()
+          .withProcessors(new MappingProcessor())
+          .withOptions("-Xlint:all,-processing", "-Werror")
+          .compile(sources);
+    }
+
+    @Test
+    @DisplayName("a subtype spec whose type parameter its pair never names takes no part")
+    void unboundSubtypeSpecTakesNoPart() {
+      Compilation compilation = dispatchStrict(UNBOUND_CARD_MAPPING);
+      assertThat(compilation).failed();
+      // The spec's own refusal and the dispatch's, and nothing from inside a generated file.
+      assertThat(compilation).hadErrorCount(2);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "type parameter 'T' of 'CardMapping' is named by neither side of its pair.")
+          .inFile(UNBOUND_CARD_MAPPING);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "permitted subtype 'com.example.Card' of 'Payment' has no mapping spec.")
+          .inFile(PAYMENT_MAPPING);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "'CardMapping' has this pair's shape, but nothing in the pair binds its type"
+                  + " parameter 'T', so it cannot be used here. Remove 'T' from 'CardMapping',"
+                  + " rather than declaring a second spec for the pair.");
+    }
+
+    @Test
+    @DisplayName("one that is a projection too is told both, or gives way to a plain projection")
+    void anUnboundProjectionIsNotTheWholeAnswer() {
+      String shapes =
+          """
+          package com.example;
+
+          import org.higherkindedj.optics.annotations.GenerateMapping;
+          import org.higherkindedj.optics.annotations.MappingSpec;
+
+          public interface Shapes {
+            sealed interface Shape permits Square, Circle {}
+            record Square(int side) implements Shape {}
+            record Circle(int radius, String colour) implements Shape {}
+            record Badge(Circle circle) {}
+
+            sealed interface ShapeDto permits SquareDto, CircleDto {}
+            record SquareDto(int side) implements ShapeDto {}
+            record CircleDto(int radius) implements ShapeDto {}
+            record BadgeDto(CircleDto circle) {}
+
+            @GenerateMapping interface SquareMapping extends MappingSpec<Square, SquareDto> {}
+            %s
+            @GenerateMapping interface OddMapping<T> extends MappingSpec<Circle, CircleDto> {}
+            @GenerateMapping interface ShapeMapping extends MappingSpec<Shape, ShapeDto> {}
+            @GenerateMapping interface BadgeMapping extends MappingSpec<Badge, BadgeDto> {}
+          }
+          """;
+      // A spec declared first whose parameter is there for its leaf has no remedy to name.
+      String lent =
+          """
+          @GenerateMapping interface LentMapping<X> extends MappingSpec<Circle, CircleDto> {
+            org.higherkindedj.optics.validated.ValidatedPrism<Integer, Integer> radius();
+          }
+          """;
+      for (String before : List.of("", lent)) {
+        Compilation alone =
+            compile(
+                JavaFileObjects.forSourceString("com.example.Shapes", shapes.formatted(before)));
+        assertThat(alone).hadErrorCount(3);
+        for (String purpose :
+            List.of("take part in dispatch", "be nested in a mapping that builds and parses")) {
+          assertThat(alone)
+              .hadErrorContaining(
+                  "so it cannot be used here. 'OddMapping' maps pairs of this shape but is a"
+                      + " projection (no parse), so it cannot "
+                      + purpose
+                      + ". Remove 'T' from 'OddMapping'");
+        }
+        Assertions.assertThat(alone.errors().toString())
+            .doesNotContain("eclare a @GenerateMapping spec");
+      }
+
+      // Dispatch names one that removing its parameter mends, though a projection comes first.
+      Compilation mended =
+          compile(
+              JavaFileObjects.forSourceString(
+                  "com.example.Shapes",
+                  shapes
+                      .formatted("")
+                      .replace("permits SquareDto, CircleDto", "permits SquareDto, CircleDto, Disc")
+                      .replace(
+                          "record BadgeDto",
+                          "record Disc(int radius, String colour) implements ShapeDto {}"
+                              + " record BadgeDto")
+                      .replace(
+                          "@GenerateMapping interface ShapeMapping",
+                          "@GenerateMapping interface DiscMapping<T>"
+                              + " extends MappingSpec<Circle, Disc> {}"
+                              + " @GenerateMapping interface ShapeMapping")));
+      assertThat(mended).hadErrorContaining("cannot be used here. Remove 'T' from 'DiscMapping'");
+
+      Compilation beside =
+          compile(
+              JavaFileObjects.forSourceString(
+                  "com.example.Shapes",
+                  shapes.formatted(
+                      "@GenerateMapping interface CircleMapping"
+                          + " extends MappingSpec<Circle, CircleDto> {}")));
+      assertThat(beside).hadErrorCount(3);
+      assertThat(beside)
+          .hadErrorContaining("'CircleMapping' maps it but is a projection (no parse)");
+      assertThat(beside)
+          .hadErrorContaining("'CircleMapping' maps this pair but is a projection (no parse)");
+    }
+
+    @Test
+    @DisplayName("nor does it make the dispatch ambiguous beside a spec that can be called")
+    void unboundSubtypeSpecMakesNoAmbiguity() {
+      JavaFileObject plain =
+          JavaFileObjects.forSourceString(
+              "com.example.PlainCardMapping",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+
+              @GenerateMapping
+              public interface PlainCardMapping extends MappingSpec<Card, CardDto> {}
+              """);
+      Compilation compilation = dispatchStrict(UNBOUND_CARD_MAPPING, plain);
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation)
+          .hadErrorContaining("'CardMapping' is named by neither side of its pair.");
+    }
+
     @Test
     @DisplayName("two domain subtypes targeting one wire subtype are rejected")
     void duplicateWireTargetRejected() {
@@ -6134,23 +6297,6 @@ class MappingProcessorTest {
     }
 
     @Test
-    @DisplayName(
-        "a generic spec over concrete records is accepted: the unused variable threads"
-            + " through harmlessly")
-    void genericSpecOverConcreteRecordsAccepted() {
-      Compilation compilation =
-          compile(
-              PLAIN,
-              spec(
-                  "GenMapping",
-                  "public interface GenMapping<T> extends MappingSpec<Records.D, Records.W> {}"));
-      assertThat(compilation).succeeded();
-      Assertions.assertThat(generatedSource(compilation, "com.example.GenMappingImpl"))
-          .contains("public final class GenMappingImpl<T> implements GenMapping<T>")
-          .contains("public static <T> GenMappingImpl<T> instance()");
-    }
-
-    @Test
     @DisplayName("a concretely instantiated generic wire record is accepted")
     void concretelyInstantiatedGenericWireAccepted() {
       JavaFileObject genericWire =
@@ -8228,29 +8374,6 @@ class MappingProcessorTest {
             """);
 
     @Test
-    @DisplayName("a spec with an unbound type variable refuses to unify at a use site")
-    void unboundSpecVariableRefusesToUnify() {
-      // PageMapping<T, U> never binds U, so no candidate can cover a concrete Page use site.
-      JavaFileObject unboundMapping =
-          JavaFileObjects.forSourceString(
-              "com.example.PageMapping",
-              """
-              package com.example;
-
-              import org.higherkindedj.optics.annotations.GenerateMapping;
-              import org.higherkindedj.optics.annotations.MappingSpec;
-
-              @GenerateMapping
-              public interface PageMapping<T, U> extends MappingSpec<Page<T>, PageDto<T>> {}
-              """);
-      Compilation unbound =
-          compile(PAGE, PAGE_DTO, unboundMapping, REPORT, REPORT_DTO, REPORT_MAPPING);
-      assertThat(unbound).failed();
-      assertThat(unbound)
-          .hadErrorContaining("target field 'ReportDto.results' has no usable source");
-    }
-
-    @Test
     @DisplayName("a wildcard argument at a use site refuses to unify")
     void wildcardArgumentRefusesToUnify() {
       JavaFileObject wildcardReport =
@@ -8788,6 +8911,549 @@ class MappingProcessorTest {
                 shape.sources().toArray(JavaFileObject[]::new));
         assertThat(followed).succeeded();
       }
+    }
+
+    @Test
+    @DisplayName("a type parameter neither side of the pair names is refused where it is declared")
+    void aTypeParameterThePairNeverNamesIsRefused() {
+      /** A spec's variables over a pair, the parameters refused, the fix and what follows it. */
+      record Unnamed(String variables, String pair, String refused, String fix, String followed) {}
+      List<Unnamed> shapes =
+          List.of(
+              new Unnamed(
+                  "<T>",
+                  "Page<String>, PageDto<String>",
+                  "type parameter 'T' of 'OddMapping' is named by neither side of its pair.",
+                  "nothing could bind this one, and none of them could use the spec. Remove 'T', or"
+                      + " name it in the pair.",
+                  ""),
+              new Unnamed(
+                  "<A, B, T>",
+                  "Page<B>, PageDto<B>",
+                  "type parameters 'A' and 'T' of 'OddMapping' are named by neither side of its"
+                      + " pair.",
+                  "nothing could bind these, and none of them could use the spec. Remove 'A' and"
+                      + " 'T', or name each in the pair.",
+                  "<B>"),
+              // A bound is not a place a pair's use can bind from.
+              new Unnamed(
+                  "<T, C extends Comparable<T>>",
+                  "Page<C>, PageDto<C>",
+                  "type parameter 'T' of 'OddMapping' is named by neither side of its pair.",
+                  "Remove 'T', giving 'C' a bound that does not name it, or name it in the pair.",
+                  "<C extends Comparable<?>>"),
+              new Unnamed(
+                  "<T, C extends Comparable<T>>",
+                  "Page<String>, PageDto<String>",
+                  "type parameters 'T' and 'C' of 'OddMapping' are named by neither side of its"
+                      + " pair.",
+                  "Remove 'T' and 'C', or name each in the pair.",
+                  ""),
+              new Unnamed(
+                  "<K, V, A extends Comparable<K>, B extends java.util.Map<K, V>>",
+                  "Pair<A, B>, PairDto<A, B>",
+                  "type parameters 'K' and 'V' of 'OddMapping' are named by neither side of its"
+                      + " pair.",
+                  "Remove 'K' and 'V', giving 'A' and 'B' bounds that do not name them, or name"
+                      + " each in the pair.",
+                  "<A extends Comparable<?>, B extends java.util.Map<?, ?>>"));
+      for (Unnamed shape : shapes) {
+        Compilation refused =
+            compile(
+                PAGE,
+                PAGE_DTO,
+                PAIR,
+                PAIR_DTO,
+                spec("OddMapping", shape.variables(), shape.pair()));
+        assertThat(refused).failed();
+        assertThat(refused).hadErrorCount(1);
+        assertThat(refused).hadErrorContaining(shape.refused());
+        assertThat(refused).hadErrorContaining(shape.fix());
+        assertThat(
+                compile(
+                    PAGE,
+                    PAGE_DTO,
+                    PAIR,
+                    PAIR_DTO,
+                    spec("OddMapping", shape.followed(), shape.pair())))
+            .succeeded();
+      }
+    }
+
+    @Test
+    @DisplayName("a type parameter one side alone names, however deep, is named by the pair")
+    void aTypeParameterOneSideNamesIsNamedByThePair() {
+      JavaFileObject codec =
+          JavaFileObjects.forSourceString(
+              "com.example.DeepMapping",
+              """
+              package com.example;
+
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+              import org.higherkindedj.optics.validated.ValidatedPrism;
+
+              @GenerateMapping
+              public interface DeepMapping<T, D> extends MappingSpec<Page<T>, PageDto<List<D[]>>> {
+                ValidatedPrism<List<D[]>, T> items();
+              }
+              """);
+      assertThat(compile(PAGE, PAGE_DTO, codec)).succeeded();
+    }
+
+    @Test
+    @DisplayName("a nest its pair's shape would serve says which type parameters nothing binds")
+    void aNestSaysWhichTypeParametersNothingBinds() {
+      Compilation one =
+          compileWith(
+              report("", "", "Page<String>", "PageDto<String>"),
+              PAGE,
+              PAGE_DTO,
+              // Its pair has another shape, so it is not the one to name.
+              ARRAY_PAGE_MAPPING,
+              spec("OddMapping", "<T, U>", "Page<T>, PageDto<T>"));
+      assertThat(one).failed();
+      assertThat(one).hadErrorCount(2);
+      assertThat(one).hadErrorContaining("target field 'ReportDto.results' has no usable source");
+      assertThat(one)
+          .hadErrorContaining(
+              "'OddMapping' has this pair's shape, but nothing in the pair binds its type"
+                  + " parameter 'U', so it cannot be used here. Remove 'U' from 'OddMapping',"
+                  + " rather than declaring a second spec for the pair.");
+      // Nor is a second spec offered, which would leave two for the pair once U is gone.
+      assertThat(one)
+          .hadErrorContaining(
+              "PageDto<java.lang.String>, com.example.Page<java.lang.String>> results()' to the spec.");
+
+      // An element-mapped spec's element pair reads the same.
+      JavaFileObject codec =
+          JavaFileObjects.forSourceString(
+              "com.example.CodecPageMapping",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+              import org.higherkindedj.optics.validated.ValidatedPrism;
+
+              @GenerateMapping
+              public interface CodecPageMapping<T, D> extends MappingSpec<Page<T>, PageDto<D>> {
+                ValidatedPrism<D, T> items();
+              }
+              """);
+      Compilation element =
+          compileWith(
+              report("", "", "Page<Pair<String, String>>", "PageDto<PairDto<String, String>>"),
+              PAGE,
+              PAGE_DTO,
+              PAIR,
+              PAIR_DTO,
+              codec,
+              spec("OddMapping", "<T, U>", "Pair<T, T>, PairDto<T, T>"));
+      assertThat(element).hadErrorCount(2);
+      assertThat(element).hadErrorContaining("Remove 'U' from 'OddMapping'");
+      Assertions.assertThat(element.errors().toString())
+          .contains("for its leaf 'items' has no mapping")
+          .doesNotContain("with its own @GenerateMapping spec");
+
+      // And so does the value an Optional holds, bridged to a nullable bean property.
+      JavaFileObject shelf =
+          JavaFileObjects.forSourceString(
+              "com.example.Shelf",
+              """
+              package com.example;
+
+              import java.util.Optional;
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+
+              public record Shelf(Optional<Page<String>> held) {
+                public static class Bean {
+                  private PageDto<String> held;
+
+                  public PageDto<String> getHeld() {
+                    return held;
+                  }
+
+                  public void setHeld(PageDto<String> held) {
+                    this.held = held;
+                  }
+                }
+
+                @GenerateMapping
+                public interface ShelfMapping extends MappingSpec<Shelf, Bean> {}
+              }
+              """);
+      Compilation bridged =
+          compile(PAGE, PAGE_DTO, shelf, spec("OddMapping", "<T, U>", "Page<T>, PageDto<T>"));
+      assertThat(bridged).hadErrorCount(2);
+      assertThat(bridged).hadErrorContaining("Remove 'U' from 'OddMapping'");
+      assertThat(bridged).hadErrorContaining("held()' on the spec, or align the element types.");
+
+      // Where another spec maps that pair, the bridge alone is missing, and no spec is named for
+      // it.
+      Compilation bridgeless =
+          compileWith(
+              report("", "", "java.util.Optional<Page<String>>", "PageDto<String>"),
+              PAGE,
+              PAGE_DTO,
+              spec("StrPageMapping", "", "Page<String>, PageDto<String>"),
+              spec("OddMapping", "<T, U>", "Page<T>, PageDto<T>"));
+      assertThat(bridgeless).hadErrorCount(2);
+      assertThat(bridgeless).hadErrorContaining("@OptionalBridge");
+      Assertions.assertThat(bridgeless.errors().toString()).doesNotContain("Remove 'U' from");
+
+      Compilation two =
+          compileWith(
+              report("", "", "Page<String>", "PageDto<String>"),
+              PAGE,
+              PAGE_DTO,
+              spec("OddMapping", "<T, U>", "Page<String>, PageDto<String>"));
+      assertThat(two)
+          .hadErrorContaining(
+              "'OddMapping' has this pair's shape, but nothing in the pair binds its type"
+                  + " parameters 'T' and 'U', so it cannot be used here. Remove 'T' and 'U'");
+
+      // One whose bound refuses the pair would not serve it with U gone either, so a spec of the
+      // pair's own is offered. Of a bound that names U, only the class it names is read.
+      for (String variables :
+          List.of(
+              "<T extends Number, U>",
+              "<T extends Comparable<Integer>, U>",
+              "<T extends java.util.List<U>, U>")) {
+        Compilation outside =
+            compileWith(
+                report("", "", "Page<String>", "PageDto<String>"),
+                PAGE,
+                PAGE_DTO,
+                spec("OddMapping", variables, "Page<T>, PageDto<T>"));
+        assertThat(outside).hadErrorCount(2);
+        assertThat(outside)
+            .hadErrorContaining("results()' to the spec, or declare a @GenerateMapping spec");
+      }
+      Compilation above =
+          compileWith(
+              report("", "", "Page<String>", "PageDto<String>"),
+              PAGE,
+              PAGE_DTO,
+              spec("OddMapping", "<T extends U, U>", "Page<T>, PageDto<T>"));
+      assertThat(above).hadErrorContaining("Remove 'U' from 'OddMapping'");
+
+      // Beside a spec whose bound refuses the pair, the one to change is the one to name.
+      Compilation bounded =
+          compileWith(
+              report("", "", "Page<String>", "PageDto<String>"),
+              PAGE,
+              PAGE_DTO,
+              spec("NumberPageMapping", "<T extends Number>", "Page<T>, PageDto<T>"),
+              spec("OddMapping", "<T, U>", "Page<T>, PageDto<T>"));
+      assertThat(bounded).hadErrorCount(2);
+      assertThat(bounded).hadErrorContaining("Remove 'U' from 'OddMapping'");
+      Assertions.assertThat(bounded.errors().toString()).doesNotContain("NumberPageMapping");
+      // So it is where removing U leaves it a projection.
+      Compilation narrow =
+          compileWith(
+              report("", "", "WidePage<String>", "PageDto<String>"),
+              JavaFileObjects.forSourceString(
+                  "com.example.WidePage",
+                  """
+                  package com.example;
+
+                  public record WidePage<T>(java.util.List<T> items, int total, String extra) {}
+                  """),
+              PAGE_DTO,
+              spec("NumberPageMapping", "<T extends Number>", "WidePage<T>, PageDto<T>"),
+              spec("OddMapping", "<T, U>", "WidePage<T>, PageDto<T>"));
+      assertThat(narrow).hadErrorCount(2);
+      assertThat(narrow).hadErrorContaining("Remove 'U' from 'OddMapping'");
+      Assertions.assertThat(narrow.errors().toString()).doesNotContain("NumberPageMapping");
+
+      // Beside a spec that can be called, the nest resolves, and only the odd one is refused.
+      Compilation beside =
+          compileWith(
+              report("", "", "Page<String>", "PageDto<String>"),
+              PAGE,
+              PAGE_DTO,
+              spec("OddMapping", "<T>", "Page<String>, PageDto<String>"),
+              spec("StrPageMapping", "", "Page<String>, PageDto<String>"));
+      assertThat(beside).failed();
+      assertThat(beside).hadErrorCount(1);
+      assertThat(beside).hadErrorContaining("'OddMapping' is named by neither side of its pair.");
+    }
+
+    @Test
+    @DisplayName("a spec over a concrete pair stays generic to take its prism from the caller")
+    void aSpecOverAConcretePairStaysGenericForItsLeaf() {
+      JavaFileObject lent =
+          JavaFileObjects.forSourceString(
+              "com.example.LentMapping",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+              import org.higherkindedj.optics.validated.ValidatedPrism;
+
+              @GenerateMapping
+              public interface LentMapping<X> extends MappingSpec<Page<Integer>, PageDto<String>> {
+                ValidatedPrism<String, Integer> items();
+              }
+              """);
+      JavaFileObject caller =
+          JavaFileObjects.forSourceString(
+              "com.example.Caller",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.validated.ValidatedPrism;
+
+              class Caller {
+                static PageDto<String> build(
+                    ValidatedPrism<String, Integer> prism, Page<Integer> page) {
+                  return LentMappingImpl.<Object>of(prism).build(page);
+                }
+              }
+              """);
+      assertThat(compile(PAGE, PAGE_DTO, lent, caller)).succeeded();
+
+      // Where the pair names a parameter, the leaf has that one, and needs no other.
+      Compilation spare =
+          compile(
+              PAGE,
+              PAGE_DTO,
+              JavaFileObjects.forSourceString(
+                  "com.example.SpareMapping",
+                  """
+                  package com.example;
+
+                  import org.higherkindedj.optics.annotations.GenerateMapping;
+                  import org.higherkindedj.optics.annotations.MappingSpec;
+                  import org.higherkindedj.optics.validated.ValidatedPrism;
+
+                  @GenerateMapping
+                  public interface SpareMapping<T, D, X> extends MappingSpec<Page<T>, PageDto<D>> {
+                    ValidatedPrism<D, T> items();
+                  }
+                  """));
+      assertThat(spare).hadErrorCount(1);
+      assertThat(spare).hadErrorContaining("type parameter 'X' of 'SpareMapping' is named by");
+
+      // Nothing binds X where another spec would nest it, and removing X is no remedy: the leaf
+      // needs it.
+      Compilation nested =
+          compileWith(report("", "", "Page<Integer>", "PageDto<String>"), PAGE, PAGE_DTO, lent);
+      assertThat(nested).failed();
+      assertThat(nested).hadErrorCount(1);
+      assertThat(nested)
+          .hadErrorContaining(
+              "'LentMapping' has this pair's shape, but nothing in the pair binds its type"
+                  + " parameter 'X', so it cannot be used here. Found on Report");
+      assertThat(nested)
+          .hadErrorContaining("results()' to the spec, or declare a @GenerateMapping spec");
+
+      // Beside one whose bound refuses the pair, the bound is what the site can answer.
+      JavaFileObject bounded =
+          JavaFileObjects.forSourceString(
+              "com.example.LongPageMapping",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+              import org.higherkindedj.optics.validated.ValidatedPrism;
+
+              @GenerateMapping
+              public interface LongPageMapping<T extends Long, D>
+                  extends MappingSpec<Page<T>, PageDto<D>> {
+                ValidatedPrism<D, T> items();
+              }
+              """);
+      Compilation refused =
+          compileWith(
+              report("", "", "Page<Integer>", "PageDto<String>"), PAGE, PAGE_DTO, lent, bounded);
+      assertThat(refused).hadErrorCount(1);
+      assertThat(refused).hadErrorContaining("'LongPageMapping' would map this pair");
+
+      // Beside one that removing its parameter would serve, that one is named, whichever is first.
+      JavaFileObject odd = spec("OddMapping", "<T>", "Page<Integer>, PageDto<String>");
+      for (List<JavaFileObject> specs : List.of(List.of(lent, odd), List.of(odd, lent))) {
+        Compilation both =
+            compileWith(
+                report("", "", "Page<Integer>", "PageDto<String>"),
+                PAGE,
+                PAGE_DTO,
+                specs.getFirst(),
+                specs.getLast());
+        assertThat(both).hadErrorCount(2);
+        assertThat(both)
+            .hadErrorContaining("so it cannot be used here. Remove 'T' from 'OddMapping'");
+      }
+    }
+
+    @Test
+    @DisplayName(
+        "a parameter the pair names only in an inner class's enclosing type is no spare one")
+    void aParameterNamedInAnEnclosingTypeIsNoSpareOne() {
+      JavaFileObject outer =
+          JavaFileObjects.forSourceString(
+              "com.example.Outer",
+              """
+              package com.example;
+
+              public class Outer<O> {
+                public class In {}
+
+                public class InDto {}
+              }
+              """);
+      Compilation compilation =
+          compileWith(
+              report("", "", "Page<Outer<String>.In>", "PageDto<Outer<String>.In>"),
+              PAGE,
+              PAGE_DTO,
+              outer,
+              spec("InPageMapping", "<T>", "Page<Outer<T>.In>, PageDto<Outer<T>.In>"));
+      // The spec is accepted, and no site says to remove its parameter.
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation)
+          .hadErrorContaining("results()' to the spec, or declare a @GenerateMapping spec");
+      Assertions.assertThat(compilation.errors().toString()).doesNotContain("InPageMapping");
+
+      // Nor to remove a spare one beside it, which would not make the spec serve the pair.
+      Compilation spare =
+          compileWith(
+              report("", "", "Page<Outer<String>.In>", "PageDto<Outer<String>.In>"),
+              PAGE,
+              PAGE_DTO,
+              outer,
+              spec("InPageMapping", "<T, U>", "Page<Outer<T>.In>, PageDto<Outer<T>.In>"));
+      assertThat(spare).hadErrorCount(2);
+      assertThat(spare).hadErrorContaining("type parameter 'U' of 'InPageMapping' is named by");
+      assertThat(spare)
+          .hadErrorContaining("results()' to the spec, or declare a @GenerateMapping spec");
+
+      // A leaf over such a pair is as abstract as one over the variable itself.
+      assertThat(compileWith(report("<X>", "<X>", "Outer<X>.In", "Outer<X>.InDto"), outer))
+          .hadErrorContaining(
+              "Add 'ValidatedPrism<com.example.Outer<X>.InDto, com.example.Outer<X>.In> results();'");
+    }
+
+    @Test
+    @DisplayName("a spec nested in a generic class can name that class's inner class")
+    void aSpecNestedInAGenericClassCanNameItsInnerClass() {
+      // Written In, the inner class is the Outer<T>.In of Outer's own T, which each Impl reads as
+      // the T its spec declares.
+      JavaFileObject outer =
+          JavaFileObjects.forSourceString(
+              "com.example.Outer",
+              """
+              package com.example;
+
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+              import org.higherkindedj.optics.validated.ValidatedPrism;
+
+              public class Outer<T> {
+                public class In {}
+
+                @GenerateMapping
+                public interface OwnMapping<T> extends MappingSpec<Pair<T, In>, PairDto<T, In>> {}
+
+                @GenerateMapping
+                public interface LeafMapping<T> extends MappingSpec<Pair<Long, In>, PairDto<Integer, In>> {
+                  ValidatedPrism<Integer, Long> first();
+                }
+
+                @GenerateMapping
+                public interface LongMapping<T> extends MappingSpec<Pair<Long, In>, PairDto<Long, In>> {}
+
+                public record Node<A, B>(A first, B second, List<Node<A, B>> next) {}
+
+                public record NodeDto<A, B>(A first, B second, List<NodeDto<A, B>> next) {}
+
+                @GenerateMapping
+                public interface NodeMapping<T> extends MappingSpec<Node<T, In>, NodeDto<T, In>> {}
+              }
+              """);
+      Compilation nested =
+          compileWith(
+              report("", "", "Pair<String, Outer<String>.In>", "PairDto<String, Outer<String>.In>"),
+              PAIR,
+              PAIR_DTO,
+              outer);
+      assertThat(nested).succeeded();
+      Assertions.assertThat(generatedSource(nested, "com.example.ReportMappingImpl"))
+          .contains("OuterOwnMappingImpl.<String>instance()");
+      Assertions.assertThat(generatedSource(nested, "com.example.OuterNodeMappingImpl"))
+          .contains("OuterNodeMappingImpl.<T>instance()");
+
+      Compilation unbound =
+          compileWith(
+              report("", "", "Pair<String, Outer<Long>.In>", "PairDto<String, Outer<Long>.In>"),
+              PAIR,
+              PAIR_DTO,
+              JavaFileObjects.forSourceString(
+                  "com.example.Outer",
+                  """
+                  package com.example;
+
+                  import org.higherkindedj.optics.annotations.GenerateMapping;
+                  import org.higherkindedj.optics.annotations.MappingSpec;
+
+                  public class Outer<T> {
+                    public class In {}
+
+                    @GenerateMapping
+                    public interface OddMapping<S, U> extends MappingSpec<Pair<S, In>, PairDto<S, In>> {}
+                  }
+                  """));
+      assertThat(unbound).hadErrorCount(2);
+      assertThat(unbound).hadErrorContaining("type parameter 'U' of 'OddMapping' is named by");
+      assertThat(unbound).hadErrorContaining("Remove 'U' from 'OddMapping'");
+    }
+
+    @Test
+    @DisplayName("a leaf refused for type parameters of its own is refused alone where it nests")
+    void aLeafWithItsOwnTypeParameterIsRefusedAloneWhereItNests() {
+      JavaFileObject declared =
+          JavaFileObjects.forSourceString(
+              "com.example.Declared",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+              import org.higherkindedj.optics.validated.ValidatedPrism;
+
+              class Outer<O> {
+                class In {}
+              }
+
+              record Bag<A>(Page<Outer<A>.In> item) {}
+
+              record BagDto<A>(PageDto<Outer<A>.In> item) {}
+
+              @GenerateMapping
+              interface AnyPageMapping<T> extends MappingSpec<Page<T>, PageDto<T>> {}
+
+              @GenerateMapping
+              interface BagMapping<A> extends MappingSpec<Bag<A>, BagDto<A>> {
+                <Q> ValidatedPrism<PageDto<Outer<Q>.In>, Page<Outer<Q>.In>> item();
+              }
+
+              record Two(Bag<String> bag) {}
+
+              record TwoDto(BagDto<String> bag) {}
+
+              @GenerateMapping
+              interface TwoMapping extends MappingSpec<Two, TwoDto> {}
+              """);
+      Compilation compilation = compile(PAGE, PAGE_DTO, declared);
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation).hadErrorContaining("declares type parameters of its own");
     }
 
     @Test
