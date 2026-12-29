@@ -2,9 +2,13 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.client;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
+import org.higherkindedj.spring.http.ErrorStatus;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.deser.AbstractDeserializer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -17,6 +21,13 @@ import tools.jackson.databind.json.JsonMapper;
  * statuses decode into {@code E}. This is the client-side analogue of the server's {@code
  * hkj.web.error-status-mappings}. Per-method {@link OnStatus} overrides take precedence over this
  * global baseline (they use {@link #plain}).
+ *
+ * <p>A status that neither names can still select a variant. When {@code E} is sealed and the
+ * mapper cannot read {@code E} itself, a status that exactly one variant declares with {@link
+ * ErrorStatus @ErrorStatus} decodes into that variant. A status that two variants declare decodes
+ * into {@code E}. The mapper can read a sealed {@code E} that carries Jackson type information, has
+ * a deserialiser of its own or is a concrete class: the body then says which variant it is, and
+ * {@code @ErrorStatus} is not consulted.
  *
  * <p>Neither the mapping nor {@link #create} or {@link #plain} takes {@code Void} or {@code void}:
  * no {@code Left} can hold one, so the factory and the decoder refuse it when built, with {@link
@@ -99,11 +110,21 @@ public final class JsonResponseErrorDecoderFactory implements ResponseErrorDecod
   public <E> ResponseErrorDecoder<E> create(Class<E> errorType) {
     Objects.requireNonNull(errorType, "errorType");
     ResponseErrorDecoder<E> fallback = plain(errorType);
-    // Keep only the configured statuses whose error type narrows to E; an empty map (no global
-    // mapping, or none assignable) means every status decodes into the declared type.
+    // The variants go in first, so that a configured status replaces the variant that declares it.
+    Map<Integer, Class<?>> byStatus = new HashMap<>();
+    if (errorType.isSealed() && !isReadable(errorType)) {
+      byStatus.putAll(ErrorStatusVariants.byStatus(errorType));
+    }
+    // Keep only the configured statuses whose error type narrows to E. An empty map (no variant,
+    // and no assignable mapping) means every status decodes into the declared type.
+    statusErrorTypes.forEach(
+        (status, type) -> {
+          if (errorType.isAssignableFrom(type)) {
+            byStatus.put(status, type);
+          }
+        });
     Map<Integer, ResponseErrorDecoder<? extends E>> dispatch =
-        statusErrorTypes.entrySet().stream()
-            .filter(entry -> errorType.isAssignableFrom(entry.getValue()))
+        byStatus.entrySet().stream()
             .collect(
                 Collectors.toUnmodifiableMap(
                     Map.Entry::getKey, entry -> subtypeDecoder(entry.getValue(), errorType)));
@@ -114,6 +135,24 @@ public final class JsonResponseErrorDecoderFactory implements ResponseErrorDecod
       ResponseErrorDecoder<? extends E> decoder = dispatch.get(response.statusValue());
       return decoder != null ? decoder.decode(response) : fallback.decode(response);
     };
+  }
+
+  /**
+   * Whether the mapper can read {@code errorType} itself. Jackson gives an abstract type that it
+   * has no way to read an {@link AbstractDeserializer}, which fails on every body.
+   *
+   * <p>A type whose deserialiser cannot even be built counts as readable, so that it fails when a
+   * response is decoded, as it does without variants, and not when the client is built.
+   */
+  private boolean isReadable(Class<?> errorType) {
+    try {
+      return !(mapper
+              ._deserializationContext()
+              .findRootValueDeserializer(mapper.constructType(errorType))
+          instanceof AbstractDeserializer);
+    } catch (JacksonException _) {
+      return true;
+    }
   }
 
   /** A {@link #plain} decoder for {@code type} narrowed as a subtype of {@code errorType}. */

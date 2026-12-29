@@ -8,6 +8,7 @@
 - [Supported Return Types](#supported-return-types)
 - [Error Decoding](#error-decoding)
 - [Undecodable Bodies (`@OnUndecodable`)](#undecodable-bodies-onundecodable)
+- [Shared Error Statuses (`@ErrorStatus`)](#shared-error-statuses-errorstatus)
 - [Per-Status Error Types (`@OnStatus`)](#per-status-error-types-onstatus)
 - [Global Status Mapping (config)](#global-status-mapping-config)
 - [Connection Configuration](#connection-configuration)
@@ -157,7 +158,8 @@ The default bean is `JsonResponseErrorDecoderFactory`, backed by the application
 `JsonMapper`. It expects the server envelope `{"success": false, "error": <E>}` and deserialises
 `<E>`. A concrete error type decodes with no annotations; a sealed `DomainError` hierarchy needs a
 closed `@JsonTypeInfo`/`@JsonSubTypes` discriminator (see
-[Jackson Serialisation](JACKSON_SERIALIZATION.md#client-side-deserialisation-hkjhttpclient)).
+[Jackson Serialisation](JACKSON_SERIALIZATION.md#client-side-deserialisation-hkjhttpclient)), or
+variants that [declare their status](#shared-error-statuses-errorstatus) with `@ErrorStatus`.
 A `Unit` error type reads no body: every error response decodes to `Unit.INSTANCE`, whatever its
 body, just as a `Unit` success ignores its body. A `Void` error type cannot hold a value: the
 processor refuses it, and so does the decoder when it is built, with `IllegalArgumentException`.
@@ -237,7 +239,7 @@ public sealed interface AppError {
 - **It covers every decoder of the client's method.** That is the default one, each `@OnStatus` type's, one
   from `hkj.client.status-error-mappings`, and a custom decoder that throws
   `ResponseErrorDecodeException`. Any other exception propagates.
-- **A body that binds never reaches it.** A gateway's JSON object, such as `{"message":"…"}`, usually
+- **A body that binds never reaches it.** That includes one bound to the variant its status picks. A gateway's JSON object, such as `{"message":"…"}`, usually
   binds to a record or to a type with a `defaultImpl`, with nulls for what it lacks. That is a
   `Left`, even on a 502. A stricter type, with a `@JsonProperty(required = true)`
   component that body lacks, does not bind it, so the method is asked.
@@ -251,7 +253,7 @@ public sealed interface AppError {
 - **It may take the decoder's exception too**, as a second parameter:
   `static Maybe<AppError> unread(ClientErrorResponse response, ResponseErrorDecodeException why)`.
   Its cause says why the body did not decode.
-- **It hides a mistake in the type's own Jackson annotations**, which reads as an undecodable body
+- **It hides a mistake in the type's own annotations**, which reads as an undecodable body
   too. Test that each error the server sends still decodes, and log the exception to see why one
   did not.
 
@@ -261,6 +263,39 @@ A hand-written client or factory gets the same with `ResponseErrorDecoder.onUnde
 ResponseErrorDecoder<AppError> decoder =
     factory.create(AppError.class).onUndecodable(AppError::unread);
 ```
+
+## Shared Error Statuses (`@ErrorStatus`)
+
+Where the client and the server share a sealed error type, the client reads the `@ErrorStatus` that
+each variant carries, so it does not name the statuses again:
+
+```java
+public sealed interface AccountError {
+  @ErrorStatus(409)
+  record EmailTaken(String email) implements AccountError {}
+
+  @ErrorStatus(404)
+  record NoSuchAccount(String id) implements AccountError {}
+}
+```
+
+On a method that declares `AccountError`, a 409 decodes into `EmailTaken` and a 404 into
+`NoSuchAccount`, unless an `@OnStatus` or a global mapping names another type for it.
+
+- **The client finds the status the server finds:** on the variant, then its interfaces, then its
+  superclass, and through meta-annotations. Variants are found at any depth of the hierarchy.
+- **A status picks a variant only if no other variant declares it.** A shared status, such as one
+  `@ErrorStatus` on a sealed sub-interface that permits two records, decodes into the declared type.
+- **A `non-sealed` abstract variant is never picked**, since Jackson cannot build it. It still
+  counts as declaring its status, so a record with the same one shares it.
+- **A variant that implements `HttpStatusCarrier` is left out**, annotated or not: the server reads
+  its status from the value.
+- **It applies only where Jackson cannot read the declared type itself.** Type information, a
+  registered deserialiser or a concrete declared class means the body decides, as it would without
+  `@ErrorStatus`.
+
+`JsonResponseErrorDecoderFactory` does this in `create`. Its `plain`, and a factory of your own, do
+not. The annotation is in `hkj-spring-boot-http`, which `hkj-spring-boot-client` brings at run time.
 
 ## Per-Status Error Types (`@OnStatus`)
 
@@ -275,7 +310,7 @@ EitherPath<DomainError, UserDto> getUser(@PathVariable String id);
 ```
 
 A method's `@OnStatus` is built with the factory's `plain(...)` path, so it bypasses the global
-configuration map below and always wins.
+configuration map below and a variant's `@ErrorStatus`, and always wins.
 
 ## Global Status Mapping (config)
 
@@ -291,13 +326,14 @@ hkj:
 ```
 
 For each method, a configured status whose type is **assignable** to that method's declared error
-type decodes into the subtype; non-assignable mappings and unmapped statuses fall back to the
-declared type. A class that cannot be resolved, `java.lang.Void` or a primitive such as `int` fails fast at startup. Full key
+type decodes into the subtype; a non-assignable mapping or an unmapped status decodes as it would
+with no mapping. A class that cannot be resolved, `java.lang.Void` or a primitive such as `int` fails fast at startup. Full key
 reference:
 [CONFIGURATION.md](CONFIGURATION.md#hkjclientstatus-error-mappings).
 
 **Precedence (highest first):** `@OnStatus` (per-method) → `hkj.client.status-error-mappings`
-(global) → the method's declared error type. The global map only ever narrows to a subtype of what
+(global) → the one variant whose [`@ErrorStatus`](#shared-error-statuses-errorstatus) declares the
+status → the method's declared error type. The global map only ever narrows to a subtype of what
 the method already declares; it never changes the declared error channel.
 
 ## Connection Configuration
