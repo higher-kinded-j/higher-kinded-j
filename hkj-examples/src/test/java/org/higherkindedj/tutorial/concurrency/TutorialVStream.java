@@ -5,6 +5,9 @@ package org.higherkindedj.tutorial.concurrency;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Optional;
+import org.higherkindedj.hkt.vstream.VStream;
+import org.higherkindedj.hkt.vtask.VTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -29,6 +32,10 @@ import org.junit.jupiter.api.Test;
  * <p>Prerequisites: Familiarity with VTask basics
  *
  * <p>Replace each placeholder with the correct code to make the tests pass.
+ *
+ * <p>The answers use {@link Optional}, {@link VStream} and {@link VTask}.
+ *
+ * <p>Each exercise has a Nudge, a Strategy and a Spoiler. Stop reading once you have enough.
  */
 @DisplayName("Tutorial: VStream Basics")
 public class TutorialVStream {
@@ -53,13 +60,19 @@ public class TutorialVStream {
      * that collects all elements. Since toList() returns a VTask, you must call .run() to execute.
      *
      * <p>Task: Create a VStream from the given list and collect its elements.
+     *
+     * <pre>
+     *   // Nudge:    A list can feed a lazy stream, and something has to ask that stream for its elements.
+     *   // Strategy: fromList makes the stream; toList describes collecting it and run starts the work.
+     *   // Spoiler:  VStream.fromList(source).toList().run()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 1: Create from list and collect")
     void exercise1_fromListAndCollect() {
       List<String> source = List.of("alpha", "beta", "gamma");
 
-      // TODO: Replace answerRequired() with VStream.fromList(source).toList().run()
+      // TODO: Stream the source list and collect its elements into a new list.
       List<String> result = answerRequired();
 
       assertThat(result).containsExactly("alpha", "beta", "gamma");
@@ -71,11 +84,17 @@ public class TutorialVStream {
      * <p>VStream provides several factory methods: of(), range(), empty().
      *
      * <p>Task: Create a VStream using VStream.range() for integers [1, 6).
+     *
+     * <pre>
+     *   // Nudge:    The numbers follow each other, so give the two ends instead of naming every one.
+     *   // Strategy: range takes a start and an end it leaves out; collect the stream as in Exercise 1.
+     *   // Spoiler:  VStream.range(1, 6).toList().run()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 2: Create a range stream")
     void exercise2_rangeStream() {
-      // TODO: Replace answerRequired() with VStream.range(1, 6).toList().run()
+      // TODO: Stream the whole numbers from one to five and collect them.
       List<Integer> result = answerRequired();
 
       assertThat(result).containsExactly(1, 2, 3, 4, 5);
@@ -96,12 +115,17 @@ public class TutorialVStream {
      * <p>map() transforms each element lazily. Nothing happens until a terminal operation runs.
      *
      * <p>Task: Map each number to its string representation prefixed with "#".
+     *
+     * <pre>
+     *   // Nudge:    Each number becomes one piece of text, and the count of elements stays the same.
+     *   // Strategy: of makes the stream and map takes a lambda that puts the prefix before each number.
+     *   // Spoiler:  VStream.of(1, 2, 3).map(n -&gt; "#" + n).toList().run()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 3: Map elements")
     void exercise3_mapElements() {
-      // TODO: Replace answerRequired() with
-      //   VStream.of(1, 2, 3).map(n -> "#" + n).toList().run()
+      // TODO: Stream the numbers one to three, put a "#" before each, and collect the text.
       List<String> result = answerRequired();
 
       assertThat(result).containsExactly("#1", "#2", "#3");
@@ -114,12 +138,17 @@ public class TutorialVStream {
      * efficiently without allocation (using the Skip step type internally).
      *
      * <p>Task: Filter to keep only even numbers.
+     *
+     * <pre>
+     *   // Nudge:    Every element passes a yes-or-no question, and only a yes goes on.
+     *   // Strategy: filter takes the question as a lambda; the remainder operator tells an even number.
+     *   // Spoiler:  VStream.of(1, 2, 3, 4, 5, 6).filter(n -&gt; n % 2 == 0).toList().run()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 4: Filter elements")
     void exercise4_filterElements() {
-      // TODO: Replace answerRequired() with
-      //   VStream.of(1, 2, 3, 4, 5, 6).filter(n -> n % 2 == 0).toList().run()
+      // TODO: Stream the numbers one to six and collect only the even ones.
       List<Integer> result = answerRequired();
 
       assertThat(result).containsExactly(2, 4, 6);
@@ -132,12 +161,17 @@ public class TutorialVStream {
      * This is safe because VStream is lazy: only the taken elements are ever produced.
      *
      * <p>Task: Create an infinite stream of powers of 2 starting from 1, take the first 6.
+     *
+     * <pre>
+     *   // Nudge:    The stream never ends by itself, so say how many elements you want before collecting.
+     *   // Strategy: iterate takes the first value and a step that doubles it; take sets how many to keep.
+     *   // Spoiler:  VStream.iterate(1, n -&gt; n * 2).take(6).toList().run()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 5: Limit infinite stream with take")
     void exercise5_takeFromInfinite() {
-      // TODO: Replace answerRequired() with
-      //   VStream.iterate(1, n -> n * 2).take(6).toList().run()
+      // TODO: Collect the first six powers of two from an endless stream.
       List<Integer> result = answerRequired();
 
       assertThat(result).containsExactly(1, 2, 4, 8, 16, 32);
@@ -159,12 +193,18 @@ public class TutorialVStream {
      * results. This is the monadic bind operation for VStream.
      *
      * <p>Task: Expand each number n into a pair [n, n*10] using flatMap.
+     *
+     * <pre>
+     *   // Nudge:    One element becomes a small stream of its own, and the small streams are joined in order.
+     *   // Strategy: flatMap takes a lambda that returns a stream; of builds the pair for each number.
+     *   // Spoiler:  VStream.of(1, 2, 3).flatMap(n -&gt; VStream.of(n, n * 10)).toList().run()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 6: FlatMap expansion")
     void exercise6_flatMapExpansion() {
-      // TODO: Replace answerRequired() with
-      //   VStream.of(1, 2, 3).flatMap(n -> VStream.of(n, n * 10)).toList().run()
+      // TODO: Stream the numbers one to three, turn each into itself and ten times itself,
+      // and collect them all.
       List<Integer> result = answerRequired();
 
       assertThat(result).containsExactly(1, 10, 2, 20, 3, 30);
@@ -177,17 +217,22 @@ public class TutorialVStream {
      * triggering evaluation with a terminal operation.
      *
      * <p>Task: From range [1, 100), filter evens, multiply by 3, take first 5.
+     *
+     * <pre>
+     *   // Nudge:    Describe the steps in the order the task gives them; nothing is read until you ask for the result.
+     *   // Strategy: range starts it, then filter, map and take each add a step, and toList collects.
+     *   // Spoiler:  VStream.range(1, 100)
+     *   //               .filter(n -&gt; n % 2 == 0)
+     *   //               .map(n -&gt; n * 3)
+     *   //               .take(5)
+     *   //               .toList()
+     *   //               .run()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 7: Multi-step pipeline")
     void exercise7_pipeline() {
-      // TODO: Replace answerRequired() with
-      //   VStream.range(1, 100)
-      //       .filter(n -> n % 2 == 0)
-      //       .map(n -> n * 3)
-      //       .take(5)
-      //       .toList()
-      //       .run()
+      // TODO: Collect the first five even numbers below one hundred, each multiplied by three.
       List<Integer> result = answerRequired();
 
       assertThat(result).containsExactly(6, 12, 18, 24, 30);
@@ -209,12 +254,17 @@ public class TutorialVStream {
      * an operator. Like toList(), it returns a VTask that must be run().
      *
      * <p>Task: Sum the numbers 1 through 5 using fold.
+     *
+     * <pre>
+     *   // Nudge:    Start from nothing and add each element to the total so far.
+     *   // Strategy: fold takes the starting total and an operator; Integer has a method that adds two numbers.
+     *   // Spoiler:  VStream.of(1, 2, 3, 4, 5).fold(0, Integer::sum).run()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 8: Fold to sum")
     void exercise8_foldToSum() {
-      // TODO: Replace answerRequired() with
-      //   VStream.of(1, 2, 3, 4, 5).fold(0, Integer::sum).run()
+      // TODO: Add up the numbers one to five in a stream.
       Integer result = answerRequired();
 
       assertThat(result).isEqualTo(15);
@@ -228,16 +278,26 @@ public class TutorialVStream {
      * emitted value and the next state.
      *
      * <p>Task: Unfold to produce countdown values [5, 4, 3, 2, 1] from initial state 5.
+     *
+     * <pre>
+     *   // Nudge:    Each step looks at the state and either gives a value with the next state, or says it is done.
+     *   // Strategy: unfold takes the first state and a function that returns a VTask of an Optional Seed.
+     *   // Spoiler:  VStream.unfold(
+     *   //                   5,
+     *   //                   state -&gt;
+     *   //                       VTask.succeed(
+     *   //                           state &gt; 0
+     *   //                               ? Optional.of(new VStream.Seed&lt;&gt;(state, state - 1))
+     *   //                               : Optional.empty()))
+     *   //               .toList()
+     *   //               .run()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 9: Effectful unfold")
     void exercise9_unfold() {
-      // TODO: Replace answerRequired() with
-      //   VStream.unfold(5, state ->
-      //       VTask.succeed(state > 0
-      //           ? Optional.of(new VStream.Seed<>(state, state - 1))
-      //           : Optional.empty()))
-      //       .toList().run()
+      // TODO: Count down from five to one, with the current number as the state, and
+      // collect the values.
       List<Integer> result = answerRequired();
 
       assertThat(result).containsExactly(5, 4, 3, 2, 1);
@@ -250,12 +310,17 @@ public class TutorialVStream {
      * It short-circuits: it stops pulling elements once a match is found.
      *
      * <p>Task: Check whether the infinite stream of natural numbers contains 42.
+     *
+     * <pre>
+     *   // Nudge:    An endless stream is fine when the search stops at the first match.
+     *   // Strategy: iterate counts up from zero, and exists takes the question to ask of each number.
+     *   // Spoiler:  VStream.iterate(0, n -&gt; n + 1).exists(n -&gt; n == 42).run()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 10: Short-circuiting exists")
     void exercise10_existsShortCircuit() {
-      // TODO: Replace answerRequired() with
-      //   VStream.iterate(0, n -> n + 1).exists(n -> n == 42).run()
+      // TODO: Ask an endless stream of the natural numbers whether forty-two is in it.
       Boolean result = answerRequired();
 
       assertThat(result).isTrue();
@@ -277,14 +342,21 @@ public class TutorialVStream {
      * recovery point.
      *
      * <p>Task: Recover a failing stream with a default value.
+     *
+     * <pre>
+     *   // Nudge:    A failure does not have to reach whoever reads the stream; one last value can take its place.
+     *   // Strategy: fail makes the stream, and recover takes a function from the error to the value to use.
+     *   // Spoiler:  VStream.&lt;String&gt;fail(new RuntimeException("oops"))
+     *   //               .recover(e -&gt; "recovered: " + e.getMessage())
+     *   //               .toList()
+     *   //               .run()
+     * </pre>
      */
     @Test
     @DisplayName("Exercise 11: Recover from failure")
     void exercise11_recover() {
-      // TODO: Replace answerRequired() with
-      //   VStream.<String>fail(new RuntimeException("oops"))
-      //       .recover(e -> "recovered: " + e.getMessage())
-      //       .toList().run()
+      // TODO: Make a stream that fails, replace the failure with a text that holds its
+      // message, and collect it.
       List<String> result = answerRequired();
 
       assertThat(result).containsExactly("recovered: oops");
