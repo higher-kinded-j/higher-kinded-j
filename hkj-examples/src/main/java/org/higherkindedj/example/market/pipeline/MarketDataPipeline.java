@@ -28,16 +28,16 @@ import org.higherkindedj.hkt.vstream.VStreamThrottle;
  * <p>The pipeline processes data through these stages:
  *
  * <pre>{@code
- * Exchange Feeds ──→ Merge ──→ Resilience+Throttle ──→ Enrich ──→ Risk ──→ Aggregate ──→ Detect ──→ Dispatch
- *  (VStreamPar.merge)   (recoverWith, throttle)       (parEvalMap)  (windowByTime)   (flatMap)  (Scope.allSucceed)
+ * Exchange Feeds ──→ Merge ───────────→ Throttle ──→ Enrich ────→ Risk ──────→ Aggregate ───→ Detect ──→ Dispatch
+ * (recoverWith)      (VStreamPar.merge) (throttle)   (parEvalMap) (parEvalMap) (windowByTime) (flatMap)  (Scope.allSucceed)
  * }</pre>
  *
  * <p><b>HKJ features demonstrated:</b>
  *
  * <ul>
  *   <li>{@link VStream#take} - Safety valve limiting total ticks processed
- *   <li>{@link VStream#recoverWith} - Falls back to an empty stream if a feed errors, so one bad
- *       exchange cannot abort the pipeline
+ *   <li>{@link VStream#recoverWith} - Ends a feed where its stream fails, before the merge, so the
+ *       other feeds go on
  *   <li>{@link VStreamThrottle#throttle} - Rate-limits feed ingestion to a sustainable burst
  * </ul>
  */
@@ -102,13 +102,19 @@ public class MarketDataPipeline {
    * throttling applied on the live path.
    */
   public VStream<PriceTick> mergedTicks() {
-    VStream<PriceTick> merged = FeedMerger.merge(feeds).take(config.maxTicks());
-    // Resilience on the live feed path: fall back to an empty stream if a feed errors (so one bad
-    // exchange cannot kill the pipeline), then throttle ingestion to a sustainable burst.
+    // Resilience goes on each feed, before the merge: a feed that errors ends there, and the others
+    // go on. After the merge it would come too late, as a merge stops every source at a failure.
     // Per-task protection (retry, circuit breaking, bulkheads) lives on the core path types —
     // VTaskPath/VResultPath withRetry/withCircuitBreaker/withBulkhead — not on the stream layer.
-    VStream<PriceTick> resilient = merged.recoverWith(_ -> VStream.empty());
-    return VStreamThrottle.throttle(resilient, FEED_THROTTLE_BURST, FEED_THROTTLE_WINDOW);
+    List<ExchangeFeed> resilient = feeds.stream().map(MarketDataPipeline::endingAtError).toList();
+    VStream<PriceTick> merged = FeedMerger.merge(resilient).take(config.maxTicks());
+    // Throttle ingestion to a sustainable burst.
+    return VStreamThrottle.throttle(merged, FEED_THROTTLE_BURST, FEED_THROTTLE_WINDOW);
+  }
+
+  /** Returns the same feed, except that it ends where it would have failed. */
+  private static ExchangeFeed endingAtError(ExchangeFeed feed) {
+    return () -> feed.ticks().recoverWith(_ -> VStream.empty());
   }
 
   /** Returns the enriched tick stream. */
