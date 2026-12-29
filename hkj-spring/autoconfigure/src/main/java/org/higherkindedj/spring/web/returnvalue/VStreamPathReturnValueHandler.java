@@ -13,6 +13,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.Unit;
@@ -293,9 +294,10 @@ public class VStreamPathReturnValueHandler
                       reportStopped(true, elementCount.get(), null);
                       return;
                     }
+                    // Before the last event, so that a client that has it finds the stream counted
+                    recordSuccess(elementCount.get());
                     writer.write("event: complete\ndata: {\"done\":true}\n\n");
                     writer.flush();
-                    recordSuccess(elementCount.get());
                     deferredResult.setResult(null);
                   } catch (ClientDisconnectedException e) {
                     log.debug("SSE client disconnected after {} elements", elementCount.get());
@@ -455,23 +457,42 @@ public class VStreamPathReturnValueHandler
   }
 
   private void recordSuccess(long elements) {
-    if (metricsService != null) {
-      metricsService.recordVStreamSuccess();
-      metricsService.recordVStreamElements(elements);
-    }
+    recording(
+        metrics -> {
+          metrics.recordVStreamSuccess();
+          metrics.recordVStreamElements(elements);
+        });
   }
 
   private void recordAborted(String errorType, long elements) {
-    if (metricsService != null) {
-      metricsService.recordVStreamAborted(errorType);
-      metricsService.recordVStreamElements(elements);
-    }
+    recording(
+        metrics -> {
+          metrics.recordVStreamAborted(errorType);
+          metrics.recordVStreamElements(elements);
+        });
   }
 
   private void recordError(String errorType, long elements) {
-    if (metricsService != null) {
-      metricsService.recordVStreamError(errorType);
-      metricsService.recordVStreamElements(elements);
+    recording(
+        metrics -> {
+          metrics.recordVStreamError(errorType);
+          metrics.recordVStreamElements(elements);
+        });
+  }
+
+  /**
+   * Records an outcome, where there is a metrics service. A failure to record is logged and goes no
+   * further: the response is owed whatever the metrics do.
+   */
+  private void recording(Consumer<HkjMetricsService> outcome) {
+    if (metricsService == null) {
+      return;
+    }
+    try {
+      outcome.accept(metricsService);
+    } catch (Throwable e) {
+      // An Error too: the request is still to be answered and settled
+      log.error("Failed to record a VStreamPath's outcome", e);
     }
   }
 
