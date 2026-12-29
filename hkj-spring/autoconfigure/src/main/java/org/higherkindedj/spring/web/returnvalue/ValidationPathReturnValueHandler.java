@@ -109,6 +109,9 @@ public class ValidationPathReturnValueHandler implements BodyWritingHandler {
 
   private static final Logger log = LoggerFactory.getLogger(ValidationPathReturnValueHandler.class);
 
+  /** What this handler answers, as {@link OutcomeRecorder} names it in the log. */
+  private static final String SUBJECT = "a Validated";
+
   private final ObjectWriter objectWriter;
   private final int invalidStatus;
   private final int fieldErrorStatus;
@@ -124,7 +127,7 @@ public class ValidationPathReturnValueHandler implements BodyWritingHandler {
    */
   public ValidationPathReturnValueHandler(
       JsonMapper jsonMapper, int invalidStatus, int fieldErrorStatus) {
-    this(jsonMapper, invalidStatus, fieldErrorStatus, null);
+    this(jsonMapper, invalidStatus, fieldErrorStatus, new OutcomeRecorder(log, SUBJECT, null));
   }
 
   /**
@@ -135,17 +138,31 @@ public class ValidationPathReturnValueHandler implements BodyWritingHandler {
    * @param invalidStatus the HTTP status code for invalid results (default 400)
    * @param fieldErrorStatus the HTTP status code for invalid results made entirely of located
    *     {@link FieldError}s (default 422)
-   * @param metricsService the metrics service for recording Validated invocations (may be null)
+   * @param metricsService the metrics service that records each {@code Validated}
+   * @throws NullPointerException if {@code metricsService} is null; the constructor without it
+   *     counts nothing
    */
   public ValidationPathReturnValueHandler(
       JsonMapper jsonMapper,
       int invalidStatus,
       int fieldErrorStatus,
-      @Nullable HkjMetricsService metricsService) {
+      HkjMetricsService metricsService) {
+    this(
+        jsonMapper,
+        invalidStatus,
+        fieldErrorStatus,
+        new OutcomeRecorder(
+            log,
+            SUBJECT,
+            Objects.requireNonNull(metricsService, "metricsService must not be null")));
+  }
+
+  private ValidationPathReturnValueHandler(
+      JsonMapper jsonMapper, int invalidStatus, int fieldErrorStatus, OutcomeRecorder outcomes) {
     this.objectWriter = jsonMapper.writer();
     this.invalidStatus = invalidStatus;
     this.fieldErrorStatus = fieldErrorStatus;
-    this.outcomes = new OutcomeRecorder(log, "a Validated", metricsService);
+    this.outcomes = outcomes;
   }
 
   /**

@@ -3,6 +3,7 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -619,6 +620,14 @@ class ValidationPathReturnValueHandlerTest {
             .extracting(ILoggingEvent::getFormattedMessage)
             .containsExactly("Failed to record a Validated's outcome");
       }
+    }
+
+    @Test
+    @DisplayName("A null metrics service is refused: the constructor without one counts nothing")
+    void nullMetricsServiceIsRefused() {
+      assertThatThrownBy(() -> new ValidationPathReturnValueHandler(jsonMapper, 400, 422, null))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("metricsService must not be null");
     }
 
     @Test

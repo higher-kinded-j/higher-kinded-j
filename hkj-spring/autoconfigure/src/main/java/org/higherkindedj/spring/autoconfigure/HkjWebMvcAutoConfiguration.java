@@ -269,13 +269,14 @@ public class HkjWebMvcAutoConfiguration {
 
       // Register Path handlers in order of specificity
       if (webConfig.isEitherPathEnabled()) {
+        int errorStatus = webConfig.getDefaultErrorStatus();
+        String errorView = webConfig.getEither().getErrorView();
         handlers.add(
-            new EitherPathReturnValueHandler(
-                jsonMapper,
-                webConfig.getDefaultErrorStatus(),
-                statusStrategy,
-                webConfig.getEither().getErrorView(),
-                metricsService));
+            metricsService == null
+                ? new EitherPathReturnValueHandler(
+                    jsonMapper, errorStatus, statusStrategy, errorView)
+                : new EitherPathReturnValueHandler(
+                    jsonMapper, errorStatus, statusStrategy, errorView, metricsService));
       }
 
       if (webConfig.isMaybePathEnabled()) {
@@ -292,12 +293,13 @@ public class HkjWebMvcAutoConfiguration {
       }
 
       if (webConfig.isValidationPathEnabled()) {
+        int invalidStatus = webConfig.getValidationInvalidStatus();
+        int fieldErrorStatus = webConfig.getValidationFieldErrorStatus();
         handlers.add(
-            new ValidationPathReturnValueHandler(
-                jsonMapper,
-                webConfig.getValidationInvalidStatus(),
-                webConfig.getValidationFieldErrorStatus(),
-                metricsService));
+            metricsService == null
+                ? new ValidationPathReturnValueHandler(jsonMapper, invalidStatus, fieldErrorStatus)
+                : new ValidationPathReturnValueHandler(
+                    jsonMapper, invalidStatus, fieldErrorStatus, metricsService));
       }
 
       if (webConfig.isEitherOrBothPathEnabled()) {

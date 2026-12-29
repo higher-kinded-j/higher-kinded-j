@@ -121,6 +121,8 @@ The `HkjMetricsService` tracks metrics for all functional constructs using Micro
 
 Metrics are automatically recorded by the return value handlers. Each `Either`, `EitherPath`, `Validated`, `ValidationPath`, `VTaskPath` or `VStreamPath` a controller returns is counted once. The other types a controller can return, such as `MaybePath` or `CompletableFuturePath`, are not counted.
 
+One that Spring's own async types complete with is counted too, once it is answered: a `CompletableFuture<Either<E, A>>`, a `Callable` or a `DeferredResult`.
+
 An `Either` or a `Validated` that its handler does not answer is not counted:
 
 - One inside a `ResponseEntity` or a `VTaskPath`.

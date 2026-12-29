@@ -3,6 +3,7 @@
 package org.higherkindedj.spring.autoconfigure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import io.micrometer.core.instrument.Measurement;
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.higherkindedj.hkt.effect.EitherPath;
@@ -42,6 +44,7 @@ import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.stereotype.Controller;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -56,12 +59,13 @@ import org.springframework.web.context.WebApplicationContext;
 class EitherAndValidatedAreCountedTest {
 
   private static final List<String> RIGHTS =
-      List.of("/either/right", "/either-path/right", "/pages/right");
+      List.of("/either/right", "/either-path/right", "/pages/right", "/future/right");
   private static final List<String> LEFTS =
-      List.of("/either/left", "/either-path/left", "/pages/left");
-  private static final List<String> VALIDS = List.of("/validated/valid", "/validation-path/valid");
+      List.of("/either/left", "/either-path/left", "/pages/left", "/future/left");
+  private static final List<String> VALIDS =
+      List.of("/validated/valid", "/validation-path/valid", "/future/valid");
   private static final List<String> INVALIDS =
-      List.of("/validated/invalid", "/validation-path/invalid");
+      List.of("/validated/invalid", "/validation-path/invalid", "/future/invalid");
 
   @ErrorStatus(404)
   record UserNotFound(String id) {}
@@ -110,6 +114,27 @@ class EitherAndValidatedAreCountedTest {
     ValidationPath<NonEmptyList<String>, User> invalidPath() {
       return Path.invalid(
           NonEmptyList.of("no name", "no email", "no age"), NonEmptyList.semigroup());
+    }
+
+    @GetMapping("/future/right")
+    CompletableFuture<Either<UserNotFound, User>> rightLater() {
+      return CompletableFuture.supplyAsync(() -> Either.right(new User("Ada")));
+    }
+
+    @GetMapping("/future/left")
+    CompletableFuture<Either<UserNotFound, User>> leftLater() {
+      return CompletableFuture.supplyAsync(() -> Either.left(new UserNotFound("7")));
+    }
+
+    @GetMapping("/future/valid")
+    CompletableFuture<Validated<List<String>, User>> validLater() {
+      return CompletableFuture.supplyAsync(() -> Validated.valid(new User("Ada")));
+    }
+
+    @GetMapping("/future/invalid")
+    CompletableFuture<Validated<List<String>, User>> invalidLater() {
+      return CompletableFuture.supplyAsync(
+          () -> Validated.invalid(List.of("no name", "no email", "no age")));
     }
 
     @GetMapping("/validated/constrained")
@@ -165,7 +190,13 @@ class EitherAndValidatedAreCountedTest {
                   MockMvcBuilders.webAppContextSetup((WebApplicationContext) context).build();
               for (String path : paths) {
                 Map<String, Double> before = readings(registry);
-                MockHttpServletResponse response = mvc.perform(get(path)).andReturn().getResponse();
+                MvcResult result = mvc.perform(get(path)).andReturn();
+                if (result.getRequest().isAsyncStarted()) {
+                  // Spring gives the future's value to the handlers on a second dispatch
+                  result.getAsyncResult();
+                  result = mvc.perform(asyncDispatch(result)).andReturn();
+                }
+                MockHttpServletResponse response = result.getResponse();
                 handled.add(
                     new Handled(
                         new Answer(
@@ -237,7 +268,8 @@ class EitherAndValidatedAreCountedTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("outcomes")
-  @DisplayName("once, by its outcome, raw or as a path, and as JSON or as a view")
+  @DisplayName(
+      "once, by its outcome: raw, as a path or from a CompletableFuture, and as JSON or as a view")
   void countedOnce(String outcome, List<String> paths, int status, Map<String, Double> counted) {
     assertThat(request(new SimpleMeterRegistry(), paths))
         .allSatisfy(

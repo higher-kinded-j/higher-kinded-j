@@ -634,6 +634,17 @@ class EitherPathReturnValueHandlerTest {
     }
 
     @Test
+    @DisplayName("A null metrics service is refused: the constructor without one counts nothing")
+    void nullMetricsServiceIsRefused() {
+      assertThatThrownBy(
+              () ->
+                  new EitherPathReturnValueHandler(
+                      jsonMapper, 400, new DefaultErrorStatusCodeStrategy(Map.of()), "error", null))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("metricsService must not be null");
+    }
+
+    @Test
     @DisplayName("Nothing is recorded where there is no Either to answer with")
     void nothingToCount() {
       measured().handleReturnValue(null, returnType, mavContainer, webRequest);

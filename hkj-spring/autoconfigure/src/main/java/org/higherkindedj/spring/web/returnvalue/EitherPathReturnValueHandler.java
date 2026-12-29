@@ -115,6 +115,9 @@ public class EitherPathReturnValueHandler implements BodyWritingHandler {
 
   private static final Logger log = LoggerFactory.getLogger(EitherPathReturnValueHandler.class);
 
+  /** What this handler answers, as {@link OutcomeRecorder} names it in the log. */
+  private static final String SUBJECT = "an Either";
+
   /** The model attribute a view-returning handler's {@code Left} is rendered under. */
   public static final String LEFT_ATTRIBUTE = "left";
 
@@ -180,7 +183,12 @@ public class EitherPathReturnValueHandler implements BodyWritingHandler {
       int defaultErrorStatus,
       ErrorStatusCodeStrategy errorStatusCodeStrategy,
       String errorView) {
-    this(jsonMapper, defaultErrorStatus, errorStatusCodeStrategy, errorView, null);
+    this(
+        jsonMapper,
+        defaultErrorStatus,
+        errorStatusCodeStrategy,
+        errorView,
+        new OutcomeRecorder(log, SUBJECT, null));
   }
 
   /**
@@ -192,15 +200,34 @@ public class EitherPathReturnValueHandler implements BodyWritingHandler {
    * @param errorStatusCodeStrategy the strategy that resolves the status code for an error
    * @param errorView the view a view-returning handler's {@code Left} renders when it is not a
    *     {@link ViewCarrier}; must not be blank
-   * @param metricsService the metrics service for recording Either invocations (may be null)
+   * @param metricsService the metrics service that records each {@code Either}
    * @throws IllegalArgumentException if {@code errorView} is blank
+   * @throws NullPointerException if {@code metricsService} is null; the constructor without it
+   *     counts nothing
    */
   public EitherPathReturnValueHandler(
       JsonMapper jsonMapper,
       int defaultErrorStatus,
       ErrorStatusCodeStrategy errorStatusCodeStrategy,
       String errorView,
-      @Nullable HkjMetricsService metricsService) {
+      HkjMetricsService metricsService) {
+    this(
+        jsonMapper,
+        defaultErrorStatus,
+        errorStatusCodeStrategy,
+        errorView,
+        new OutcomeRecorder(
+            log,
+            SUBJECT,
+            Objects.requireNonNull(metricsService, "metricsService must not be null")));
+  }
+
+  private EitherPathReturnValueHandler(
+      JsonMapper jsonMapper,
+      int defaultErrorStatus,
+      ErrorStatusCodeStrategy errorStatusCodeStrategy,
+      String errorView,
+      OutcomeRecorder outcomes) {
     Objects.requireNonNull(errorView, "errorView must not be null");
     if (errorView.isBlank()) {
       throw new IllegalArgumentException("errorView must name a view");
@@ -209,7 +236,7 @@ public class EitherPathReturnValueHandler implements BodyWritingHandler {
     this.defaultErrorStatus = defaultErrorStatus;
     this.errorStatusCodeStrategy = errorStatusCodeStrategy;
     this.errorView = errorView;
-    this.outcomes = new OutcomeRecorder(log, "an Either", metricsService);
+    this.outcomes = outcomes;
   }
 
   @Override
