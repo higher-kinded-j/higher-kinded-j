@@ -3,6 +3,7 @@
 package org.higherkindedj.optics.fetch;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.higherkindedj.hkt.validated.ValidatedKindHelper.VALIDATED;
 import static org.higherkindedj.optics.fetch.FetchKindHelper.FETCH;
 
 import java.util.HashMap;
@@ -10,7 +11,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Kind;
+import org.higherkindedj.hkt.instances.Instances;
+import org.higherkindedj.hkt.test.fixtures.CopyCountingSemigroup;
+import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.hkt.validated.ValidatedKind;
 import org.higherkindedj.optics.Optic;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -106,5 +112,25 @@ class FetchOpticsTest {
 
     assertThat(result.name()).isEqualTo("Platform");
     assertThat(result.memberNames()).containsExactly("Alice");
+  }
+
+  @Test
+  @DisplayName("modifyF with Validated over 5,000 failures keeps every error in order, copying few")
+  void modifyFValidatedFailuresCopyFewElements() {
+    CopyCountingSemigroup<String> errors = new CopyCountingSemigroup<>();
+    Team team = new Team("Everyone", IntStream.range(0, 5_000).boxed().toList());
+
+    Kind<ValidatedKind.Witness<List<String>>, EnrichedTeam> result =
+        MEMBER_FETCH.modifyF(
+            id -> VALIDATED.widen(Validated.invalid(List.of("e" + id))),
+            team,
+            Instances.validated(errors));
+
+    assertThat(VALIDATED.narrow(result).getError())
+        .hasSize(5_000)
+        .startsWith("e0")
+        .endsWith("e4999");
+    // Joined one at a time, 5,000 failures copy 12,502,499 elements
+    assertThat(errors.copies()).isLessThan(200_000);
   }
 }
