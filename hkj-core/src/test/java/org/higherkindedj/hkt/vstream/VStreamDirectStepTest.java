@@ -5,6 +5,7 @@ package org.higherkindedj.hkt.vstream;
 import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -164,6 +165,28 @@ class VStreamDirectStepTest {
         };
 
     assertThat(recovery.apply(broken).toList().run()).containsExactly(-1);
+  }
+
+  @Test
+  @DisplayName("mapError and onError see a hand-written stream's pull throw")
+  void mapErrorAndOnErrorSeeAPullThatThrows() {
+    List<String> seen = new ArrayList<>();
+    VStream<Integer> broken =
+        () -> {
+          throw new IllegalStateException("build");
+        };
+
+    assertThatThrownBy(
+            () ->
+                broken
+                    .mapError(e -> new IllegalArgumentException("mapped " + e.getMessage()))
+                    .toList()
+                    .run())
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("mapped build");
+    assertThatThrownBy(() -> broken.onError(e -> seen.add(e.getMessage())).toList().run())
+        .hasMessage("build");
+    assertThat(seen).containsExactly("build");
   }
 
   @Test

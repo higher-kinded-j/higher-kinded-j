@@ -93,6 +93,7 @@ public class HkjRetryMetrics implements MeterBinder, AutoCloseable {
           .increment();
     }
 
+    // OutcomeRecorder.errorType names a handler's error by the same rule; change both together
     private static String errorType(Throwable failure) {
       Object met = failure instanceof RetrySignal signal ? signal.selected() : failure;
       // A typed error may be a wrapped exception too

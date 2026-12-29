@@ -8,7 +8,6 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
-import java.util.function.Consumer;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
@@ -103,7 +102,7 @@ public class VTaskPathReturnValueHandler
   private final int failureStatus;
   private final boolean includeExceptionDetails;
   private final long timeoutMillis;
-  private final @Nullable HkjMetricsService metricsService;
+  private final OutcomeRecorder outcomes;
 
   /**
    * Creates a new VTaskPathReturnValueHandler with the specified settings.
@@ -124,23 +123,7 @@ public class VTaskPathReturnValueHandler
     this.failureStatus = failureStatus;
     this.includeExceptionDetails = includeExceptionDetails;
     this.timeoutMillis = timeoutMillis;
-    this.metricsService = metricsService;
-  }
-
-  /**
-   * Records an outcome, where there is a metrics service. A failure to record is logged and goes no
-   * further: the response is owed whatever the metrics do.
-   */
-  private void recording(Consumer<HkjMetricsService> outcome) {
-    if (metricsService == null) {
-      return;
-    }
-    try {
-      outcome.accept(metricsService);
-    } catch (Throwable e) {
-      // An Error too: the request is still to be answered and settled
-      log.error("Failed to record a VTaskPath's outcome", e);
-    }
+    this.outcomes = new OutcomeRecorder(log, "a VTaskPath", metricsService);
   }
 
   @Override
@@ -217,7 +200,7 @@ public class VTaskPathReturnValueHandler
                 } catch (Exception e) {
                   log.error("Failed to write timeout response", e);
                 }
-                recording(
+                outcomes.recording(
                     metrics -> {
                       metrics.recordVTaskError("timeout");
                       metrics.recordVTaskDuration((System.nanoTime() - startNanos) / 1_000_000);
@@ -246,11 +229,11 @@ public class VTaskPathReturnValueHandler
                 () -> {
                   long durationMillis = (System.nanoTime() - startNanos) / 1_000_000;
                   // Before the response, so that a client that has its answer finds it counted
-                  recording(
+                  outcomes.recording(
                       metrics -> {
                         if (throwable != null) {
                           Throwable cause = JsonResponses.unwrapAsyncException(throwable);
-                          metrics.recordVTaskError(cause.getClass().getSimpleName());
+                          metrics.recordVTaskError(OutcomeRecorder.errorType(cause));
                         } else {
                           metrics.recordVTaskSuccess();
                         }
