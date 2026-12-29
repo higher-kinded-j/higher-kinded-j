@@ -1456,6 +1456,33 @@ class VStreamReactiveTest {
       assertThat(log.signals).containsExactly("onError: request must be positive, got: 0");
     }
 
+    @Test
+    @DisplayName("a bad request closes what is left of the stream, then calls onError")
+    void badRequestClosesTheStreamBeforeOnError() throws Exception {
+      SignalLog log =
+          new SignalLog() {
+            @Override
+            public void onNext(Integer item) {
+              subscription.request(0);
+            }
+          };
+      VStream<Integer> failsToClose =
+          VStream.of(1, 2, 3)
+              .onFinalize(
+                  VTask.exec(
+                      () -> {
+                        log.signals.add("closed");
+                        throw new IllegalStateException("close failed");
+                      }));
+      VStreamReactive.toPublisher(failsToClose).subscribe(log);
+
+      log.subscription.request(1);
+
+      log.awaitEnd();
+      assertThat(log.signals)
+          .containsExactly("closed", "onError: request must be positive, got: 0");
+    }
+
     /** A subscriber that requests nothing itself and keeps every signal, in order. */
     private static class SignalLog implements Flow.Subscriber<Integer> {
 
