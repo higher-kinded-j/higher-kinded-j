@@ -10,6 +10,7 @@ import static org.mockito.Mockito.*;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.AsyncEvent;
+import jakarta.servlet.http.Cookie;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -359,6 +360,29 @@ class VStreamPathReturnValueHandlerTest {
       assertThat(mockResponse.getContentAsString().lines().filter(line -> !line.isEmpty()))
           .allMatch(line -> line.startsWith("data: ") || line.startsWith("event: "));
     }
+  }
+
+  @Test
+  @DisplayName("Failure before the first element keeps the headers and cookies already set")
+  void preCommitFailureKeepsHeadersAlreadySet() throws Exception {
+    mockResponse.setHeader("Access-Control-Allow-Origin", "https://app.example");
+    mockResponse.addCookie(new Cookie("theme", "dark"));
+    mockResponse.getWriter().write("written too soon");
+    VStreamPath<Integer> path =
+        Path.vstream(VStream.<Integer>fail(new IllegalStateException("boom at start")));
+
+    handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+    await()
+        .atMost(Duration.ofSeconds(2))
+        .pollInterval(Duration.ofMillis(10))
+        .untilAsserted(
+            () -> assertThat(mockResponse.getContentAsString()).contains("boom at start"));
+    assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
+    assertThat(mockResponse.getHeader("Access-Control-Allow-Origin"))
+        .isEqualTo("https://app.example");
+    assertThat(mockResponse.getCookie("theme")).isNotNull();
+    assertThat(mockResponse.getContentAsString()).doesNotContain("written too soon");
   }
 
   @Nested

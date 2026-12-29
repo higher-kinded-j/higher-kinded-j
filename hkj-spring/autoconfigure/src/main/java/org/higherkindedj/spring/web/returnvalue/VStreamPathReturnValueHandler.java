@@ -812,7 +812,8 @@ public class VStreamPathReturnValueHandler
    */
   private void writeFailureResponse(HttpServletResponse response, Throwable e, int status)
       throws Exception {
-    response.reset();
+    // Not reset(), which would also drop the headers and cookies already set, such as CORS's
+    response.resetBuffer();
     // Honour the headers the failure declares (e.g. Retry-After, WWW-Authenticate), matching the
     // other pre-commit failure writers.
     response.setStatus(status);
