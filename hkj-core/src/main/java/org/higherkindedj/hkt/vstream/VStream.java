@@ -1666,9 +1666,10 @@ public interface VStream<A> extends VStreamKind<A> {
 
   /**
    * Observes the error of a failed element, or of a failed pull, without modifying it. Useful for
-   * logging. A {@link #recover} after this goes on with the observer still applied. If the action
-   * throws, what it threw takes the error's place, as {@link #mapError} describes. An interrupt
-   * passes through unchanged, without the action seeing it, as {@link #recover} describes.
+   * logging. A failed element keeps its place, so a {@link #recover} after this goes on from the
+   * next element, with the observer still applied. If the action throws, what it threw takes the
+   * error's place, as {@link #mapError} describes. An interrupt passes through unchanged, without
+   * the action seeing it, as {@link #recover} describes.
    *
    * @param action The action to perform on errors. Must not be null.
    * @return A new {@code VStream} that observes errors. Never null.

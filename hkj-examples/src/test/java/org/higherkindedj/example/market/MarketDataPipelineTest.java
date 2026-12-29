@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import org.higherkindedj.example.market.aggregation.WindowAggregator;
@@ -39,6 +41,7 @@ import org.higherkindedj.example.market.risk.RiskCalculator;
 import org.higherkindedj.example.market.risk.RiskPipeline;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vstream.Watermark;
+import org.higherkindedj.hkt.vtask.VTask;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -579,6 +582,48 @@ class MarketDataPipelineTest {
       pipeline.fullPipeline().toList().run();
 
       assertThat(late).singleElement().isInstanceOf(MarketError.StaleData.class);
+    }
+
+    @Test
+    @DisplayName("goes on with the other feeds when one fails part-way")
+    void goesOnWhenOneFeedFails() {
+      // The healthy feed waits for the failure, so it still has every tick to give after it
+      CountDownLatch failed = new CountDownLatch(1);
+      VStream<PriceTick> failing =
+          new SimulatedExchangeFeed(Exchange.NYSE, SYMBOLS, 150.0, 0.002, 42L)
+              .ticks()
+              .take(5)
+              .concat(VStream.fail(new RuntimeException("NYSE feed: Connection reset")))
+              .onError(_ -> failed.countDown());
+      VStream<PriceTick> healthy =
+          new SimulatedExchangeFeed(Exchange.LSE, SYMBOLS, 150.0, 0.002, 99L)
+              .ticks()
+              .take(100)
+              .mapTask(
+                  tick ->
+                      VTask.of(
+                          () -> {
+                            assertThat(failed.await(5, TimeUnit.SECONDS)).isTrue();
+                            return tick;
+                          }));
+      MarketDataPipeline pipeline =
+          new MarketDataPipeline(
+              List.of(() -> failing, () -> healthy),
+              new TickEnricher(refData, fxService, 4),
+              new RiskPipeline(new RiskCalculator(), 4),
+              new AnomalyDetector(),
+              new AlertDispatcher(List.of(new AlertDispatcher.AlertChannel("test", _ -> {}))),
+              new PipelineConfig(
+                  4,
+                  4,
+                  Duration.ofSeconds(5),
+                  Watermark.boundedLateness(Duration.ofMillis(500)),
+                  200));
+
+      List<PriceTick> ticks = pipeline.mergedTicks().toList().run();
+
+      assertThat(ticks).filteredOn(t -> t.exchange().equals(Exchange.NYSE)).hasSize(5);
+      assertThat(ticks).filteredOn(t -> t.exchange().equals(Exchange.LSE)).hasSize(100);
     }
 
     @Test
