@@ -691,9 +691,27 @@ Empty 2xx body: a `Right` always holds a value, so `EitherPath`/`VTaskPath` refu
 
 ### Decoding errors: concrete vs sealed
 
-With the default decoder, a `Unit` error type reads no body: every error response gives `Left(Unit.INSTANCE)`, whatever its body. Declare `Unit`, never `Void`, for errors that carry nothing: a `Void` error type is a compile error, as is `@OnStatus(error = Void.class)` where the error type is `Object`. An `@OnStatus` type must still be assignable to the declared error type, so `Unit.class` fits there only on an `Object` error type; on a typed error, map the status to a subtype. A **concrete** error type binds with no extra annotations. A **sealed** `DomainError` needs `@JsonTypeInfo(use = Id.NAME, property = "type")` + `@JsonSubTypes` so Jackson can pick the subtype. **Never use `Id.CLASS` / `Id.MINIMAL_CLASS` or `ObjectMapper` default typing** on a mapper that decodes responses from a server you do not fully trust: those put a class name on the wire that Jackson loads and instantiates (the classic deserialisation-gadget vector). `Id.NAME` only resolves your registered subtype names.
+With the default decoder, a `Unit` error type reads no body: every error response gives `Left(Unit.INSTANCE)`, whatever its body. Declare `Unit`, never `Void`, for errors that carry nothing: a `Void` error type is a compile error, as is `@OnStatus(error = Void.class)` where the error type is `Object`. An `@OnStatus` type must still be assignable to the declared error type, so `Unit.class` fits there only on an `Object` error type; on a typed error, map the status to a subtype. A **concrete** error type binds with no extra annotations. A **sealed** `DomainError` needs `@JsonTypeInfo(use = Id.NAME, property = "type")` + `@JsonSubTypes` so Jackson can pick the subtype, or variants whose `@ErrorStatus` picks it (below). **Never use `Id.CLASS` / `Id.MINIMAL_CLASS` or `ObjectMapper` default typing** on a mapper that decodes responses from a server you do not fully trust: those put a class name on the wire that Jackson loads and instantiates (the classic deserialisation-gadget vector). `Id.NAME` only resolves your registered subtype names.
 
 An error record gets its HTTP status with `@JacksonInject(ClientErrorResponse.STATUS) int status`; the component may be an `int`, `Integer`, `long` or `HttpStatusCode`, and any other type fails the decode. Add `useInput = OptBoolean.FALSE` where the body has a property of that name: the response's status wins either way, but a body value that is not a number, as in `{"status":"error"}`, fails the decode without it. Only the client's decoder supplies the status, so a mapper that binds the record anywhere else, as in a `@JsonTest`, fails. Add `optional = OptBoolean.TRUE` with an `Integer` component, and that mapper reads the status from the JSON; or give it `injectableValues(new InjectableValues.Std().addValue(ClientErrorResponse.STATUS, 404))`.
+
+### Shared error types: `@ErrorStatus` picks the variant
+
+Where the client shares the server's sealed error type, do not restate its statuses in `@OnStatus`. A status that exactly one variant declares with `@ErrorStatus` decodes into that variant:
+
+<!-- verify -->
+```java
+public sealed interface SignUpError {
+    @ErrorStatus(409) record EmailTaken(String email) implements SignUpError {}      // a 409 decodes into this
+    @ErrorStatus(422) record WeakPassword(String reason) implements SignUpError {}   // a 422 into this
+}
+```
+
+- **It applies only where Jackson cannot read the declared type itself.** Type information, a registered deserialiser or a concrete declared class means the body decides.
+- **A status two variants declare decodes into the declared type**, one `@ErrorStatus` on a sealed sub-interface that permits two records included. Use `@OnStatus` or type information.
+- **A `non-sealed` abstract variant is never picked, but it counts** as declaring its status.
+- **An `HttpStatusCarrier` variant is left out**, since its status is in the value. Use `@OnStatus`.
+- **Only the default factory does this.** A `ResponseErrorDecoderFactory` bean of your own replaces it.
 
 ### Undecodable bodies: `@OnUndecodable`
 
@@ -722,12 +740,12 @@ public sealed interface AppError {
 - **Put it on the error type the client's method declares.** One on a supertype, on a subtype or on an `@OnStatus` class is not asked. It covers `@OnStatus` and global mappings too.
 - **It must be static and not private, take one `ClientErrorResponse`, return `AppError` or `Maybe<AppError>`, throw nothing checked and be visible to the client**, one per type. The processor reports another shape at the method, naming each rule it breaks. It must not return null.
 - **It may take the `ResponseErrorDecodeException` as a second parameter**, whose cause says why the body did not decode.
-- **It also hides a missing `@JsonTypeInfo`**, so test that each error the server sends decodes, and log that exception to see why one did not.
+- **It also hides a missing `@JsonTypeInfo` or `@ErrorStatus`**, so test that each error the server sends decodes, and log that exception to see why one did not.
 - **By hand:** `factory.create(AppError.class).onUndecodable(AppError::unread)`.
 
 ### Overriding status -> error type
 
-Precedence: **per-method `@OnStatus` > global `hkj.client.status-error-mappings` > the declared type.**
+Precedence: **per-method `@OnStatus` > global `hkj.client.status-error-mappings` > the one variant whose `@ErrorStatus` declares the status > the declared type.**
 
 ```java
 @GetExchange("/{id}")
@@ -800,7 +818,7 @@ Consume an SSE endpoint with `HkjClientExchange.vstream(source, ElementType.clas
 ### Gotchas
 
 - The starter without `hkj-spring-boot-client-processor`: the interface compiles, nothing is generated, and startup fails with `required a bean of type '...' that could not be found`. Add the processor.
-- A sealed error type with no `@JsonTypeInfo` cannot be decoded.
+- A sealed error type with no `@JsonTypeInfo` cannot be decoded, except for a status that one variant alone declares with `@ErrorStatus`, or that `@OnStatus` or a mapping names.
 - Client interfaces outside the component scan: the generated config is not picked up, so no proxy is created. Add `@ImportHttpServices(basePackages = "...")`.
 - A generic `@HkjHttpClient` interface is **codegen-only** (no bean, since a generic client cannot be a singleton): instantiate the facade for a concrete type yourself, or declare a non-generic `@HkjHttpClient` interface that extends it with concrete type arguments; that interface gets a bean.
 - A client that extends a generic base with concrete type arguments (`UserCrudApi extends CrudApi<ApiError, UserDto, String>`) is not generic itself: the processor generates it with those arguments in place of the base's type variables, bean included.

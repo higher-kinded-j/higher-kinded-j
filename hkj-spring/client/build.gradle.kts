@@ -8,6 +8,9 @@ dependencies {
   api(project(":hkj-core"))
   api(project(":hkj-api"))
 
+  // @ErrorStatus, which names the variant of a sealed error type a status selects
+  implementation(project(":hkj-spring:http"))
+
   // Spring Web (optional - provides RestClient, @HttpExchange, ResponseEntity,
   // RestClientResponseException). Supplied by the application/starter at runtime.
   compileOnly(platform(libs.spring.boot.bom))
