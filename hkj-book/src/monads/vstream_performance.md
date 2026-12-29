@@ -22,7 +22,7 @@ _Each element costs a call on your own thread, and threads start only where you 
 
 Each element reaches the consumer as a step. The public `pull()` returns a `VTask` that gives the step when it runs, and the library's own stages ask each other for the step directly, without building a task only to run it at once. A terminal operation run with `run()` or `runSafe()` makes every pull on that thread, and starts none. [What a pull gives](vstream.md#what-a-pull-gives) traces a small pipeline.
 
-List, single-value, range and iterator sources give their steps directly, and so do `map`, `filter`, `flatMap`, `concat`, `mapTask`, `windowByTime`, and the operators that take, drop, observe or recover elements. Each stage still adds a step and a call for every element: nanoseconds, where starting a thread takes microseconds. A run of `map` and `filter` calls is one stage, however long it is, and so is a run of `flatMap` calls. A stage you write yourself needs only `pull()`, and the stages around it call that as before.
+Most sources give their steps directly, and so do `map`, `filter`, `flatMap`, `concat`, `mapTask`, `windowByTime`, `zipWith`, `interleave`, `onFinalize`, and the operators that take, drop, observe or recover elements. Each stage still adds a step and a call for every element: nanoseconds, where starting a thread takes microseconds. A run of `map` and `filter` calls is one stage, however long it is, and so is a run of `flatMap` calls. A stage you write yourself needs only `pull()`, and the stages around it call that as before.
 
 Building a pipeline runs nothing. `map`, `filter`, `flatMap` and `mapTask` each wrap the stream they are given, and their functions run only when a terminal operation pulls.
 
@@ -87,7 +87,7 @@ The results go to `hkj-benchmarks/build/reports/jmh/`. Each score is operations 
 | Benchmarks | What they compare |
 |---|---|
 | `constructEmpty`, `constructSingle`, `constructFromList`, `constructRange`, and each `…Construction` | Building a stream or a pipeline, which runs nothing |
-| `mapExecution`, `filterExecution`, `flatMapExecution`, `takeExecution`, `concatExecution`, `toListExecution`, `foldLeftExecution`, `countExecution` | Running one operation |
+| `mapExecution`, `filterExecution`, `flatMapExecution`, `takeExecution`, `concatExecution`, `zipWithExecution`, `unfoldExecution`, `toListExecution`, `foldLeftExecution`, `countExecution` | Running one operation |
 | `pipelineFilterMap`, `pipelineMapFilterTake`, `pipelineMapFilterMap`, `pipelineWithCustomStage`, `deepMapChainExecution`, `deepFlatMapChainExecution`, `realWorldTransformPipeline`, `realWorldFlatMapFilter` | Running pipelines, including a stage written using only public pulls |
 | `baselineJavaStreamMap`, `baselineJavaStreamFilter`, `baselineJavaStreamPipeline`, `baselineJavaStreamFold` | The same work as a Java `Stream` |
 | `mapTaskExecution`, `recoverThroughOperators` | A task for each element, and recovering through operators |

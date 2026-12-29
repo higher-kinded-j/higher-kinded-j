@@ -19,7 +19,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param <A> The element type.
  */
-final class DeferredStream<A> implements VStream<A> {
+final class DeferredStream<A> extends SteppedStream<A> {
 
   private final VTask<VStream<A>> build;
   private final VStream<?>[] inputs;
@@ -56,22 +56,19 @@ final class DeferredStream<A> implements VStream<A> {
   }
 
   @Override
-  public VTask<Step<A>> pull() {
+  Step<A> step() throws Throwable {
     AtomicBoolean runs = started;
     if (runs == null) {
-      return build.flatMap(VStream::pull);
+      return Executing.pulled(Executing.executed(build));
     }
-    return () -> {
-      runs.set(true);
-      VStream<A> built = build.execute();
-      try {
-        return built.pull().execute();
-      } catch (Throwable t) {
-        // No tail of this run reaches anyone, so nothing else would close what it started
-        Closing.closeAfterFailure(built, t);
-        throw t;
-      }
-    };
+    runs.set(true);
+    VStream<A> built = Executing.executed(build);
+    try {
+      return Executing.pulled(built);
+    } catch (Throwable t) {
+      Closing.closeAfterFailure(built, t);
+      throw t;
+    }
   }
 
   @Override
