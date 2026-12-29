@@ -261,6 +261,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **A `VStreamPath` of Spring's `ServerSentEvent` sends each event's data, id and name** ([#2126](https://github.com/higher-kinded-j/higher-kinded-j/issues/2126)). By default, every such event was sent as `data: {}`, whatever it held. Its retry time and comment are sent too, and `hkj-spring-boot-openapi` documents its data. See [VStreamPath: SSE Streaming on Virtual Threads](../spring/spring_boot_integration.md#vstreampath-sse-streaming).
 - **`HkjClientExchange.vstream` keeps the white space in an event's name** ([#2167](https://github.com/higher-kinded-j/higher-kinded-j/issues/2167)). It trimmed the name, so an event named `"complete "` ended the stream, and one named `"error "` failed it.
 - **A `VStreamPath`, `VTaskPath` or `CompletableFuturePath` from a `@Controller` method without `@ResponseBody` is answered once** ([#2170](https://github.com/higher-kinded-j/higher-kinded-j/issues/2170)). Spring handled the request a second time as a view, which logged an error for every request and broke off a stream's response. It now answers as the same method on a `@RestController` does.
+- **A `VStreamPath` is answered in full when its metrics cannot be recorded** ([#2189](https://github.com/higher-kinded-j/higher-kinded-j/issues/2189)). A `MeterFilter` that threw left the request waiting for its timeout, and a stream that failed at once never sent its error status. The failure is now logged, and the stream ends as it would without metrics.
 
 ---
 
