@@ -684,6 +684,8 @@ public VStreamPath<User> streamUsers() {
 5. On error, an SSE error event is sent
 6. If the request times out, the client disconnects or an element fails to serialise, the stream is closed, so its finalisers run
 
+The stream serialises events on its virtual thread and hands them to a separate virtual thread for writing. The queue holds up to 32 frames, with a frame possibly being prepared and another being written. The writer flushes when the queue drains or after 32 frames, and writes the completion or error frame after the preceding events. A disconnect is detected on a write or flush, or when the container ends the request. Network buffering can allow arbitrarily many further pulls after the client leaves and before the disconnect is detected. Once stopped, the stream discards queued frames and interrupts a pull in progress. A write already in progress may finish after the request ends.
+
 A timeout interrupts a pull still waiting for the next element. Let that interrupt end the pull: one that catches it and waits on keeps the stream open. A client that leaves a quiet stream is noticed only when the stream next writes, so without a timeout the stream stays open until then.
 
 #### Parameterised Streams
