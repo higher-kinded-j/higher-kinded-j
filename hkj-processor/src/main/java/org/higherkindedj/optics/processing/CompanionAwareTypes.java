@@ -156,4 +156,9 @@ record CompanionAwareTypes(Types types, Predicate<TypeMirror> generated) impleme
   public TypeMirror asMemberOf(DeclaredType containing, Element element) {
     return types.asMemberOf(containing, element);
   }
+
+  @Override
+  public <T extends TypeMirror> T stripAnnotations(T type) {
+    return types.stripAnnotations(type);
+  }
 }
