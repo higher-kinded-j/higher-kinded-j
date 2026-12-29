@@ -55,6 +55,7 @@ dependencies {
   testImplementation(libs.jackson.databind)
   testImplementation(libs.spring.boot.jackson)
   testImplementation(libs.bundles.spring.actuator)
+  testImplementation(libs.spring.boot.micrometer.metrics)
   testImplementation(libs.bundles.spring.security)
   testImplementation(libs.spring.boot.starter.validation)
   testImplementation(libs.archunit)
