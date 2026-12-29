@@ -37,7 +37,7 @@ import org.higherkindedj.hkt.vstream.VStreamThrottle;
  * <ul>
  *   <li>{@link VStream#take} - Safety valve limiting total ticks processed
  *   <li>{@link VStream#recoverWith} - Ends a feed where its stream fails, before the merge, so the
- *       other feeds go on
+ *       other feeds go on (see {@link FeedMerger})
  *   <li>{@link VStreamThrottle#throttle} - Rate-limits feed ingestion to a sustainable burst
  * </ul>
  */
@@ -54,9 +54,12 @@ public class MarketDataPipeline {
   private final AnomalyDetector anomalyDetector;
   private final AlertDispatcher alertDispatcher;
   private final PipelineConfig config;
-  private final Consumer<MarketError> onLateTick;
+  private final Consumer<MarketError> onError;
 
-  /** Creates a pipeline that silently drops ticks that arrive after their window has closed. */
+  /**
+   * Creates a pipeline that reports nothing: it silently drops a feed from where it fails, and each
+   * tick that arrives after its window has closed.
+   */
   public MarketDataPipeline(
       List<ExchangeFeed> feeds,
       TickEnricher enricher,
@@ -68,7 +71,8 @@ public class MarketDataPipeline {
   }
 
   /**
-   * Creates a pipeline that reports ticks that arrive after their window has closed.
+   * Creates a pipeline that reports each feed that fails, and each tick that arrives after its
+   * window has closed.
    *
    * @param feeds the exchange feeds to merge
    * @param enricher the enrichment stage
@@ -76,9 +80,11 @@ public class MarketDataPipeline {
    * @param anomalyDetector the detection stage
    * @param alertDispatcher the dispatch stage
    * @param config the pipeline's settings
-   * @param onLateTick invoked with a {@link MarketError.StaleData} for each tick too late for its
-   *     window, as the stream reads that tick, so again each time a stream is run. If it throws,
-   *     the stream fails in that tick's place, as {@link WindowAggregator} describes
+   * @param onError invoked with a {@link MarketError.FeedDisconnected} for each feed that fails,
+   *     and with a {@link MarketError.StaleData} for each tick too late for its window, as the
+   *     stream reads that far, so again each time a stream is run. If it throws, the stream fails,
+   *     as {@link FeedMerger} and {@link WindowAggregator} describe. A tick whose lookup fails goes
+   *     to the enricher's own handler instead
    */
   public MarketDataPipeline(
       List<ExchangeFeed> feeds,
@@ -87,14 +93,14 @@ public class MarketDataPipeline {
       AnomalyDetector anomalyDetector,
       AlertDispatcher alertDispatcher,
       PipelineConfig config,
-      Consumer<MarketError> onLateTick) {
+      Consumer<MarketError> onError) {
     this.feeds = List.copyOf(Objects.requireNonNull(feeds));
     this.enricher = Objects.requireNonNull(enricher);
     this.riskPipeline = Objects.requireNonNull(riskPipeline);
     this.anomalyDetector = Objects.requireNonNull(anomalyDetector);
     this.alertDispatcher = Objects.requireNonNull(alertDispatcher);
     this.config = Objects.requireNonNull(config);
-    this.onLateTick = Objects.requireNonNull(onLateTick);
+    this.onError = Objects.requireNonNull(onError);
   }
 
   /**
@@ -102,19 +108,12 @@ public class MarketDataPipeline {
    * throttling applied on the live path.
    */
   public VStream<PriceTick> mergedTicks() {
-    // Resilience goes on each feed, before the merge: a feed that errors ends there, and the others
-    // go on. After the merge it would come too late, as a merge stops every source at a failure.
-    // Per-task protection (retry, circuit breaking, bulkheads) lives on the core path types —
-    // VTaskPath/VResultPath withRetry/withCircuitBreaker/withBulkhead — not on the stream layer.
-    List<ExchangeFeed> resilient = feeds.stream().map(MarketDataPipeline::endingAtError).toList();
-    VStream<PriceTick> merged = FeedMerger.merge(resilient).take(config.maxTicks());
+    // Resilience is part of the merge: a feed that fails is reported and ends there, and the others
+    // go on. Per-task protection (retry, circuit breaking, bulkheads) lives on the core path types,
+    // as VTaskPath/VResultPath withRetry/withCircuitBreaker/withBulkhead, not on the stream layer.
+    VStream<PriceTick> merged = FeedMerger.merge(feeds, onError).take(config.maxTicks());
     // Throttle ingestion to a sustainable burst.
     return VStreamThrottle.throttle(merged, FEED_THROTTLE_BURST, FEED_THROTTLE_WINDOW);
-  }
-
-  /** Returns the same feed, except that it ends where it would have failed. */
-  private static ExchangeFeed endingAtError(ExchangeFeed feed) {
-    return () -> feed.ticks().recoverWith(_ -> VStream.empty());
   }
 
   /** Returns the enriched tick stream. */
@@ -132,7 +131,7 @@ public class MarketDataPipeline {
    */
   public VStream<AggregatedView> aggregatedViews() {
     return WindowAggregator.aggregate(
-        assessedTicks(), config.windowSize(), config.watermark(), onLateTick);
+        assessedTicks(), config.windowSize(), config.watermark(), onError);
   }
 
   /** Returns the alert stream (anomaly detection applied). */

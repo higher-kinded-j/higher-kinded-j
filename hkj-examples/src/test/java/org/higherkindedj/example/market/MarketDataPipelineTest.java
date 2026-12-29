@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.awaitility.Awaitility.await;
 
 import java.math.BigDecimal;
+import java.nio.channels.ClosedChannelException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -23,6 +24,7 @@ import org.higherkindedj.example.market.enrichment.InMemoryFxRateService;
 import org.higherkindedj.example.market.enrichment.InMemoryReferenceDataService;
 import org.higherkindedj.example.market.enrichment.TickEnricher;
 import org.higherkindedj.example.market.error.MarketError;
+import org.higherkindedj.example.market.feed.ExchangeFeed;
 import org.higherkindedj.example.market.feed.FeedMerger;
 import org.higherkindedj.example.market.feed.SimulatedExchangeFeed;
 import org.higherkindedj.example.market.model.AggregatedView;
@@ -53,6 +55,9 @@ class MarketDataPipelineTest {
 
   private static final List<Symbol> SYMBOLS =
       List.of(new Symbol("AAPL"), new Symbol("GOOGL"), new Symbol("MSFT"));
+
+  /** A feed that gives the ticks of one stream. */
+  private record StreamFeed(Exchange exchange, VStream<PriceTick> ticks) implements ExchangeFeed {}
 
   private InMemoryReferenceDataService refData;
   private InMemoryFxRateService fxService;
@@ -192,6 +197,65 @@ class MarketDataPipelineTest {
                 assertThat(exchanges).contains("NYSE", "LSE", "TSE");
               });
     }
+
+    @Test
+    @DisplayName("reports every feed that fails, when they all do")
+    void reportsEveryFailedFeed() {
+      List<MarketError> errors = new ArrayList<>();
+
+      List<PriceTick> merged =
+          FeedMerger.merge(List.of(failing(Exchange.NYSE), failing(Exchange.LSE)), errors::add)
+              .toList()
+              .run();
+
+      assertThat(merged).isEmpty();
+      assertThat(errors)
+          .extracting(error -> error.context().exchange())
+          .containsExactlyInAnyOrder("NYSE", "LSE");
+    }
+
+    @Test
+    @DisplayName("says what failed, for a failure with no message")
+    void namesAFailureWithNoMessage() {
+      ExchangeFeed closed =
+          new StreamFeed(Exchange.NYSE, VStream.fail(new ClosedChannelException()));
+      List<MarketError> errors = new ArrayList<>();
+
+      FeedMerger.merge(List.of(closed), errors::add).toList().run();
+
+      assertThat(errors)
+          .extracting(MarketError::message)
+          .containsExactly("java.nio.channels.ClosedChannelException");
+    }
+
+    @Test
+    @DisplayName("fails with a feed's error when no handler is given")
+    void failsWithoutAHandler() {
+      VStream<PriceTick> merged =
+          FeedMerger.merge(List.of(failing(Exchange.NYSE), failing(Exchange.NYSE)));
+
+      assertThatThrownBy(() -> merged.toList().run()).hasMessage("NYSE");
+    }
+
+    @Test
+    @DisplayName("fails when the handler throws")
+    void failsWhenTheHandlerThrows() {
+      VStream<PriceTick> merged =
+          FeedMerger.merge(
+              List.of(failing(Exchange.NYSE)),
+              _ -> {
+                throw new IllegalStateException("no log");
+              });
+
+      assertThatThrownBy(() -> merged.toList().run())
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage("no log");
+    }
+
+    /** A feed that fails to connect, with the exchange's name as its message. */
+    private static ExchangeFeed failing(Exchange exchange) {
+      return new StreamFeed(exchange, VStream.fail(new RuntimeException(exchange.name())));
+    }
   }
 
   @Nested
@@ -245,6 +309,7 @@ class MarketDataPipelineTest {
           .allSatisfy(error -> assertThat(error).isInstanceOf(MarketError.EnrichmentFailed.class));
       assertThat(((MarketError.EnrichmentFailed) errors.getFirst()).symbol())
           .isEqualTo(new Symbol("ZZZZ"));
+      assertThat(errors.getFirst().message()).contains("Unknown instrument");
     }
   }
 
@@ -566,7 +631,7 @@ class MarketDataPipelineTest {
       List<MarketError> late = new ArrayList<>();
       MarketDataPipeline pipeline =
           new MarketDataPipeline(
-              List.of(() -> resending),
+              List.of(new StreamFeed(Exchange.NYSE, resending)),
               new TickEnricher(refData, fxService, 4),
               new RiskPipeline(new RiskCalculator(), 4),
               new AnomalyDetector(),
@@ -585,8 +650,9 @@ class MarketDataPipelineTest {
     }
 
     @Test
-    @DisplayName("goes on with the other feeds when one fails part-way")
+    @DisplayName("goes on with the other feeds when one fails part-way, and reports it")
     void goesOnWhenOneFeedFails() {
+      List<MarketError> errors = new ArrayList<>();
       // The healthy feed waits for the failure, so it still has every tick to give after it
       CountDownLatch failed = new CountDownLatch(1);
       VStream<PriceTick> failing =
@@ -608,7 +674,8 @@ class MarketDataPipelineTest {
                           }));
       MarketDataPipeline pipeline =
           new MarketDataPipeline(
-              List.of(() -> failing, () -> healthy),
+              List.of(
+                  new StreamFeed(Exchange.NYSE, failing), new StreamFeed(Exchange.LSE, healthy)),
               new TickEnricher(refData, fxService, 4),
               new RiskPipeline(new RiskCalculator(), 4),
               new AnomalyDetector(),
@@ -618,12 +685,22 @@ class MarketDataPipelineTest {
                   4,
                   Duration.ofSeconds(5),
                   Watermark.boundedLateness(Duration.ofMillis(500)),
-                  200));
+                  200),
+              errors::add);
 
       List<PriceTick> ticks = pipeline.mergedTicks().toList().run();
 
       assertThat(ticks).filteredOn(t -> t.exchange().equals(Exchange.NYSE)).hasSize(5);
       assertThat(ticks).filteredOn(t -> t.exchange().equals(Exchange.LSE)).hasSize(100);
+      assertThat(errors)
+          .singleElement()
+          .isInstanceOfSatisfying(
+              MarketError.FeedDisconnected.class,
+              error -> {
+                assertThat(error.exchangeName()).isEqualTo("NYSE");
+                assertThat(error.message()).endsWith("NYSE feed: Connection reset");
+                assertThat(error.context().exchange()).isEqualTo("NYSE");
+              });
     }
 
     @Test
