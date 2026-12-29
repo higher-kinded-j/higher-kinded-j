@@ -2352,7 +2352,11 @@ public class NavigatorClassGenerator {
   private Reach reach(TypeMirror type, String fromPackage) {
     Reach reach = published(type);
     if (reach instanceof Reach.Navigable(TypeElement record)) {
-      Optional<TypeMirror> missing = unseenByBounds(record);
+      // Asked of a record another build generated for. One this compilation generates for may be
+      // bounded by a type that reads as unresolved though it is written, as a companion or a type
+      // javac hides does, and javac reports a missing one where that record names it.
+      Optional<TypeMirror> missing =
+          navigable.contains(record) ? Optional.empty() : unseenByBounds(record);
       if (missing.isPresent()) {
         return new Reach.Unseen(record, ProcessorUtils.qualifiedTypeName(missing.get()));
       }

@@ -3302,6 +3302,26 @@ class ClassFileReprocessingTest {
               "com/example/LeafFocus.java",
               "FocusPath<Outer.Leaf, String> id()"),
           arguments(
+              "a navigator into a record whose type parameter it bounds",
+              List.of(first("LaterLine", "public interface LaterLine {}\n")),
+              List.of(
+                  declared(
+                      "Box",
+                      "@GenerateFocus\npublic record Box<T extends LaterLine>(String id) {}\n"),
+                  declared("Pair", "@GenerateFocus\npublic record Pair(Box<LaterLine> box) {}\n")),
+              "com/example/PairFocus.java",
+              "BoxNavigator<Pair, LaterLine> box()"),
+          arguments(
+              "a navigator into a record whose type parameter is bounded by a subtype of it",
+              List.of(first("LaterLine", "public interface LaterLine {}\n")),
+              List.of(
+                  declared("Tag", "public interface Tag extends LaterLine {}\n"),
+                  declared(
+                      "Box", "@GenerateFocus\npublic record Box<T extends Tag>(String id) {}\n"),
+                  declared("Pair", "@GenerateFocus\npublic record Pair(Box<Tag> box) {}\n")),
+              "com/example/PairFocus.java",
+              "BoxNavigator<Pair, Tag> box()"),
+          arguments(
               "@GenerateFocus on a record nested in a record that is it",
               List.of(
                   first(
