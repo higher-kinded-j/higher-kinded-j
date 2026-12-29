@@ -267,7 +267,7 @@ A builder adds one short-lived object to what the operation allocates anyway, wh
 - **Reading, then setting, when you mean `modify`.** `OpticOps.modify(lamp, LineItemLenses.quantity(), q -> q + 1)` names the path once, and keeps the read and the write in one expression.
 - **Recomposing an optic in a loop.** Hoist the composition, as [Performance](#performance) shows.
 - **Asking `querying` for the elements.** It answers questions; `getting(...).allThrough(...)` returns the values.
-- **Expecting `modify` on a bare `Traversal`.** Its reads and writes go through the `Traversals` utility or `OpticOps`, as [Using an optic directly](optics_intro.md#using-an-optic-directly) shows. A `TraversalPath` carries `getAll` and `modifyAll` itself.
+- **Expecting `getAll` on a bare `Traversal`.** It has `modify`, but its reads go through the `Traversals` utility, `OpticOps` or `asFold()`, as [Using an optic directly](optics_intro.md#using-an-optic-directly) shows. A `TraversalPath` carries `getAll` and `modifyAll` itself.
 
 ---
 

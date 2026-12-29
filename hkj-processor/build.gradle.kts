@@ -220,6 +220,8 @@ tasks.jacocoTestCoverageVerification {
                 "org.higherkindedj.optics.processing.external.LensFocus*",
                 "org.higherkindedj.optics.processing.external.SpecAnalysis*",
                 "org.higherkindedj.optics.processing.external.SpecInterfaceAnalyser*",
+                "org.higherkindedj.optics.processing.external.SpecHierarchy*",
+                "org.higherkindedj.optics.processing.external.InheritedOpticMessager*",
                 "org.higherkindedj.optics.processing.external.TypeKindAnalyser*",
                 "org.higherkindedj.optics.processing.external.CallBinding*",
                 "org.higherkindedj.optics.processing.external.ConstructorOrderChecks*",
@@ -228,6 +230,7 @@ tasks.jacocoTestCoverageVerification {
                 "org.higherkindedj.optics.processing.util.ProcessorUtils*",
                 "org.higherkindedj.optics.processing.internal.NamingConvention*",
                 "org.higherkindedj.optics.processing.internal.Reachability*",
+                "org.higherkindedj.optics.processing.internal.InterfaceMembers*",
                 "org.higherkindedj.optics.processing.internal.AccessorFunction*",
             )
             limit {

@@ -2,14 +2,16 @@
 
 # Path Types
 
-> *"It is not down on any map; true places never are."*
+<!-- source: Herman Melville, Moby-Dick (1851), Chapter XII, "Biographical"; text checked against Project Gutenberg eBook #2701 -->
+> *"It is not down in any map; true places never are."*
 >
 > — Herman Melville, *Moby-Dick*
 
-Melville was speaking of Queequeg's island home, but the observation applies
-to software: the territory you're navigating (nullable returns, network
-failures, validation errors, deferred effects) isn't marked on any class
-diagram. You need to choose your vessel before setting sail.
+Melville was speaking of Queequeg's island home. The ways a method can fail
+are not down in any map either: its signature seldom says that it may return
+null, lose its connection or reject the input. A Path type can say so. A
+`MaybePath<User>` may be empty, and an `EitherPath<OrderError, User>` may hold
+an `OrderError`.
 
 The pages in this group take one Path type each. This page answers the
 question that comes first: *which one do you need?*
@@ -57,31 +59,25 @@ The rows from `CompletableFuturePath` down are taught on the page of the type th
 
 For the everyday Paths, the same choice as a tree:
 
-```
-                             START HERE
-                                 │
-                      Can the operation fail?
-                           /          \
-                         No            Yes
-                         │              │
-                  Is the value      Do you need ALL
-                  optional?          errors at once?
-                   /     \            /          \
-                 Yes      No        Yes           No
-                  │        │         │             │
-              MaybePath  IdPath  ValidationPath    │
-                                              Is the error a
-                                              typed domain error
-                                              or an exception?
-                                               /            \
-                                            Typed        Exception
-                                             │              │
-                                      Is the work        TryPath
-                                      asynchronous?
-                                       /        \
-                                     Yes         No
-                                      │           │
-                                 VResultPath  EitherPath
+```mermaid
+flowchart TD
+    accTitle: Which everyday Path fits
+    accDescr: A value that cannot fail takes MaybePath if it can be empty, and IdPath if not. For one that can fail, collecting every error takes ValidationPath. If the first error is enough, a failure that is an exception takes TryPath. A failure that is an error type of your own takes VResultPath when the work is asynchronous, and EitherPath when it is not.
+    F{"Can the work<br/>fail?"} -->|no| M{"Can the value<br/>be empty?"}
+    M -->|yes| MP(["MaybePath"])
+    M -->|no| ID(["IdPath"])
+    F -->|yes| A{"Need every<br/>error at once?"}
+    A -->|yes| VP(["ValidationPath"])
+    A -->|no| T{"What is<br/>the error?"}
+    T -->|"a type of<br/>your own"| S{"Is the work<br/>asynchronous?"}
+    T -->|"an exception"| TP(["TryPath"])
+    S -->|yes| VR(["VResultPath"])
+    S -->|no| EP(["EitherPath"])
+
+    classDef decision fill:#e5c890,stroke:#df8e1d,color:#232634
+    classDef tier fill:#a6d189,stroke:#40a02b,color:#232634
+    class F,M,A,T,S decision
+    class MP,ID,VP,TP,VR,EP tier
 ```
 
 *The tree covers the everyday Paths that hold a result. [`IOPath`](path_io.md) and [`VTaskPath`](path_vtask.md) are the choice for work that should wait to be run.*
@@ -206,7 +202,7 @@ The choice is not final. `MaybePath` converts to `EitherPath` when a caller star
 ~~~admonish tip title="See Also"
 - [Composition Patterns](composition.md) - Combining and sequencing Path operations
 - [Type Conversions](conversions.md) - Converting between Path types
-- [Cookbook](patterns.md) - Common usage patterns
+- [Cookbook](patterns.md) - Recipes for a service that already returns Paths
 ~~~
 
 ---

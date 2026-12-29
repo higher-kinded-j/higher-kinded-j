@@ -109,7 +109,8 @@ public class ProfileService {
 
 A 2xx becomes `Right(body)`; a 4xx/5xx becomes `Left(decoded)`, decoded from the server's
 `{"success":false,"error":…}` envelope into `ApiError`. Transport failures and undecodable bodies
-propagate (they are not typed domain errors). A transport failure that reports an interrupt, such
+propagate (they are not typed domain errors), an undecodable body unless the error type's
+`@OnUndecodable` method gives an error for it, as SKILL.md shows. A transport failure that reports an interrupt, such
 as a cancelled call, fails a `VTaskPath` with an `InterruptedException` whose cause is the client's
 exception, so recoveries let it through; a timeout stays a failure.
 
@@ -128,6 +129,9 @@ so Jackson can pick the subtype (never `Id.CLASS`/default typing on untrusted re
 })
 public sealed interface DomainError permits UserNotFoundError, ConflictError {}
 ```
+
+Without type info, a status decodes into the variant that alone declares it with `@ErrorStatus`, so a
+sealed type shared with the server needs nothing more. SKILL.md gives the rules.
 
 Map specific statuses to subtypes, per method (highest precedence):
 
@@ -148,7 +152,8 @@ hkj:
       429: com.example.RateLimitError
 ```
 
-Precedence: `@OnStatus` (per method) beats the global mapping beats the declared type.
+Precedence: `@OnStatus` (per method) beats the global mapping beats a variant's `@ErrorStatus` beats the
+declared type.
 
 ---
 
@@ -205,5 +210,6 @@ resolves against it (see `UserClientApiBaseUrlTest` in the `hkj-spring/client-ex
   `MaybePath` (404 → `Nothing`).
 - Override status → error mapping per method (`@OnStatus`), globally
   (`hkj.client.status-error-mappings`), or wholesale (a `ResponseErrorDecoder` bean).
-- Use `Id.NAME` + `@JsonSubTypes` for sealed errors; never `Id.CLASS` / default typing on untrusted
+- A sealed error type shared with the server needs no override: a variant's `@ErrorStatus` picks it.
+- Otherwise use `Id.NAME` + `@JsonSubTypes` for sealed errors; never `Id.CLASS` / default typing on untrusted
   responses.

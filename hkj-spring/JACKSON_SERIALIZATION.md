@@ -250,7 +250,9 @@ public record ApiError(String code, String message) {}     // decodes directly
 ```
 
 **A sealed error hierarchy needs a closed discriminator** so the decoder knows which subtype to
-build (the deserialisation counterpart of the wrapped formats above):
+build (the deserialisation counterpart of the wrapped formats above). Without one, a status picks the
+variant that alone declares it with `@ErrorStatus` (see
+[Shared Error Statuses](HTTP_CLIENT.md#shared-error-statuses-errorstatus)):
 
 ```java
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
@@ -274,8 +276,14 @@ JsonMapper mapper = JsonMapper.builder().addModule(new HkjJacksonModule()).build
 
 A `Unit` error type needs nothing, since the default decoder reads no body for it.
 
+**An error that needs its HTTP status** asks Jackson for it, since the body rarely says. The decoder
+offers it as an injectable value: `@JacksonInject(ClientErrorResponse.STATUS) int status`. Add
+`optional = OptBoolean.TRUE`, with an `Integer` component, where another mapper reads the record
+too: only the client's decoder has the value. See the
+[HTTP Client Reference](HTTP_CLIENT.md#error-decoding).
+
 Which type the body decodes into is the method's declared error type, narrowed by any `@OnStatus`
-override or `hkj.client.status-error-mappings` entry. See the
+override, `hkj.client.status-error-mappings` entry or variant's `@ErrorStatus`. See the
 [HTTP Client Reference](HTTP_CLIENT.md#error-decoding) for the decoding pipeline.
 
 ## Configuration

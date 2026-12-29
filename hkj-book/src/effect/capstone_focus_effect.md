@@ -2,6 +2,7 @@
 
 # Worked Example: Effects Meet Optics
 
+<!-- source: John W. Tukey, Exploratory Data Analysis (1977), the preface; wording checked in books that quote it -->
 > *"The greatest value of a picture is when it forces us to notice what we never expected to see."*
 >
 > — John Tukey, *Exploratory Data Analysis*

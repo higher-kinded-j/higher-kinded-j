@@ -3,15 +3,22 @@
 package org.higherkindedj.hkt.vstream;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /** Checks the shared public-pull/direct-step contract and sources used by direct stages. */
 @DisplayName("Direct stream steps")
@@ -134,6 +141,52 @@ class VStreamDirectStepTest {
     assertThatThrownBy(() -> DerivedStream.unreached(nested).toList().run()).isSameAs(failure);
     assertThat(closed).hasValue(1);
     assertThat(unreached).hasValue(0);
+  }
+
+  static Stream<Arguments> recoveries() {
+    return Stream.of(
+        arguments("recover", (UnaryOperator<VStream<Integer>>) s -> s.recover(_ -> -1)),
+        arguments(
+            "recoverWith",
+            (UnaryOperator<VStream<Integer>>) s -> s.recoverWith(_ -> VStream.of(-1))),
+        arguments(
+            "mapError",
+            (UnaryOperator<VStream<Integer>>)
+                s -> s.mapError(_ -> new IllegalArgumentException("seen")).recover(_ -> -1)));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("recoveries")
+  @DisplayName("a recovery straight after a hand-written stream sees its pull throw")
+  void recoveriesSeeAPullThatThrows(String name, UnaryOperator<VStream<Integer>> recovery) {
+    VStream<Integer> broken =
+        () -> {
+          throw new IllegalStateException("build");
+        };
+
+    assertThat(recovery.apply(broken).toList().run()).containsExactly(-1);
+  }
+
+  @Test
+  @DisplayName("mapError and onError see a hand-written stream's pull throw")
+  void mapErrorAndOnErrorSeeAPullThatThrows() {
+    List<String> seen = new ArrayList<>();
+    VStream<Integer> broken =
+        () -> {
+          throw new IllegalStateException("build");
+        };
+
+    assertThatThrownBy(
+            () ->
+                broken
+                    .mapError(e -> new IllegalArgumentException("mapped " + e.getMessage()))
+                    .toList()
+                    .run())
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("mapped build");
+    assertThatThrownBy(() -> broken.onError(e -> seen.add(e.getMessage())).toList().run())
+        .hasMessage("build");
+    assertThat(seen).containsExactly("build");
   }
 
   @Test

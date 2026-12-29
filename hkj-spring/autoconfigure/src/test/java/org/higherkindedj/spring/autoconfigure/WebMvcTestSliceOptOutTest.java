@@ -41,7 +41,7 @@ class WebMvcTestSliceOptOutTest {
   @Test
   @DisplayName("excludeAutoConfiguration drops the return-value handlers, not the properties")
   void excludeDropsWebMvcOnly() {
-    assertThat(context.containsBean("hkjWebMvcRegistrations")).isFalse();
+    assertThat(context.containsBean("hkjReturnValueHandlers")).isFalse();
     assertThat(context.getBeanNamesForType(HkjProperties.class)).isNotEmpty();
   }
 

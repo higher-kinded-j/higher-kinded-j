@@ -316,7 +316,7 @@ book. The deliberate ones are pseudo-code (`hkts/draughts.md`, `glossary/type-sy
   service returns `Either`, or reach for `@Valid`/`BindingResult`, which the gate does not carry.
   The functional half of every one of them is gated.
 - **The library's own auto-configuration, quoted.** `spring_boot_integration.md` shows
-  `HkjWebMvcAutoConfiguration` with its `properties` field elided. It is the same case as a quoted
+  `HkjWebMvcAutoConfiguration` with its handlers elided. It is the same case as a quoted
   sealed type: the real class cannot be declared beside itself.
 - **A reference table written as bare calls.** `glossary/effect-paths.md` lists the `Path`
   factories one per line - `Path.maybe(nullableValue)`, `Path.right(value)` - as a table, not as
@@ -389,8 +389,8 @@ book. The deliberate ones are pseudo-code (`hkts/draughts.md`, `glossary/type-sy
   the shape of a comprehension, a `EitherPath<Error, User>` followed by the calls that would chain
   off it, a `HELPER.narrow(monad.operationName(HELPER.widen(input), ...))` template with the
   operation left blank, and generated classes shown with `{ ... }` bodies. The blocks on both pages
-  that are real code - running a context to its answer, the service the path bridge generates from,
-  the widen/narrow round trip, the composed optic paths - are gated.
+  that are real code - the service the path bridge generates from, the widen/narrow round trip, the
+  composed optic paths - are gated.
 - **The source of a library class.** A page about one, such as `effect/context_security.md`,
   describes its members in a table or in prose, and marks snippets that *use* it. Its fixture
   imports the real class, and declares neither the class nor an exception it throws: a stand-in

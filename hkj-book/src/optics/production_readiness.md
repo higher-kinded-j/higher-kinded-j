@@ -38,7 +38,7 @@ In short, with the method that decides each named in its own subsection:
 
 Every `set` or `modify` call on a `Lens` over a record allocates one new record per layer of nesting touched. A composed lens through three layers allocates three new records, plus any intermediate captures. There is no in-place mutation; that is the cost of immutability and not specific to optics. Everything off the path keeps its reference: a generated lens passes the record's other components to its constructor as they are.
 
-Compared to a hand-written `with*` cascade for the same nested update, generated optics typically incur the same allocation count. The difference is the two or three anonymous `Lens` and `FocusPath` objects the composition allocates.
+A stored path allocates exactly what a hand-written `with*` cascade does for the same update. Built where it is used, a path's read allocates nothing more, but a write does: for a path of three steps, as much again.
 
 For a single update on a small record, the cost is unlikely to matter. For tight inner loops, see [Caching optics](#caching-optics).
 
@@ -50,9 +50,9 @@ For a single update on a small record, the cost is unlikely to matter. For tight
 
 ### Traversal allocation {#traversal-allocation}
 
-`Traversals.modify(traversal, f, source)` over a `List<A>` allocates one new list, plus a small constant number of short-lived objects *per element*: the traversal threads each result through the `Id` applicative and an immutable cons-list before flattening. Budget O(n) allocations, not O(1). (Reads and writes on a bare `Traversal` go through the `Traversals` utility; the interface itself declares no plain read or write.) If the function returns the same value for every element (a no-op modify), the list is still rebuilt; optics do not compare references to skip rebuilding.
+`Traversal.modify(f, source)` (and `Traversals.modify`) over `forList()`, `forArray()`, `forSet()`, `forMapValues()`, `forCollection()`, `forOptional()` and `filtered()` maps directly into one new container with no applicative or cons-list per element. The eleven core composites preserve that direct path. `modifyF`, and traversals left on the default `modify`, still thread each result through the `Applicative` and an immutable cons-list before flattening. Budget O(n) allocations for the rebuilt container itself; even a no-op modify still rebuilds it, because optics do not compare references to skip rebuilding.
 
-A Focus path's `.each(EachInstances.listEach())` is `Traversals.forList()`, and `EachInstances.arrayEach()` is `Traversals.forArray()`, as `EachInstances.listEach` and `EachInstances.arrayEach` show. Both rebuild this way, in time linear in the length, into a new unmodifiable list or a new array.
+A Focus path's `.each(EachInstances.listEach())` is `Traversals.forList()`, and `EachInstances.arrayEach()` is `Traversals.forArray()`, as `EachInstances.listEach` and `EachInstances.arrayEach` show. Both rebuild in time linear in the length into a new unmodifiable list or a new array.
 
 ### What each collection optic builds {#collection-optics}
 
@@ -60,10 +60,10 @@ Each collection optic rebuilds its container in its own way, and several return 
 
 | Optic | What it builds | When nothing changes | Implemented in |
 |---|---|---|---|
-| `Traversals.forList()`, a Focus path's `.each(EachInstances.listEach())`, `EachInstances.arrayEach().each()` | Collects the results on an immutable cons list, then builds one new unmodifiable list, or one new array. | An empty list or array still gets a new, empty one. | `Traversals.forList`, `Traversals.forArray` |
-| `Traversals.forMapValues()` | Copies the keys and values into two lists, traverses the values, then builds one new `LinkedHashMap` in the source's order. An `IdentityHashMap` is cloned instead, once at the call and once for each map built, and its values replaced in place; a subclass of one is copied first. | An empty map still gets a new, empty map. | `Traversals.traverseMapValues` |
+| `Traversals.forList()`, a Focus path's `.each(EachInstances.listEach())`, `EachInstances.arrayEach().each()` | `modify` maps directly into one new unmodifiable list or one new array, with no applicative. `modifyF` collects the results on an immutable cons list first. | An empty list or array still gets a new, empty one. | `Traversals.forList`, `Traversals.forArray` |
+| `Traversals.forMapValues()` | `modify` copies the map once (cloning an `IdentityHashMap`) and replaces its values in place, with no applicative. `modifyF` copies the keys and values into two lists, traverses the values, then builds one new `LinkedHashMap` in the source's order (or clones an `IdentityHashMap`). | An empty map still gets a new, empty map. | `Traversals.forMapValues`, `Traversals.traverseMapValues` |
 | `Traversals.forMap(key)` | Copies the whole map to replace one value. | An absent key returns the source itself. | `Traversals.forMap` |
-| `filtered(p)`, `filterBy(query, p)` | Tests each element once, in the same pass as the update; `filterBy`'s test is a `Fold.exists`, which stops at the first queried focus that matches. | A rejected element passes through with `of`, keeping its reference. | `Traversal.filtered`, `Traversal.filterBy` |
+| `filtered(p)`, `filterBy(query, p)` | Tests each element once, in the same pass as the update; `filterBy`'s test is a `Fold.exists`, which stops at the first queried focus that matches. | A rejected element keeps its reference directly in `modify`, or passes through with `of` in `modifyF`. | `Traversal.filtered`, `Traversal.filterBy` |
 | `ListTraversals.taking(n)`, `slicing(from, to)` and the other limits | Run the function on the slice only, then copy the elements outside it by reference into one new unmodifiable list; `takingWhile` and `droppingWhile` first scan for the split point. | An empty slice returns the source itself, apart from `dropping` and `droppingLast` with `n <= 0`, which rebuild even an empty list. | `ListTraversals.slicing` |
 | `StringTraversals.chars()`, `worded()`, `lined()` | Split the string into a list, one boxed `Character` per character or a regular-expression split into words or lines, then join one new string. | A new string is joined anyway. | `StringTraversals.chars`, `StringTraversals.worded` |
 | `Traversals.partsOf(t)` | `get` collects the foci into one list through `getAll`, and `set` walks the traversal again, so a `modify` walks it twice. `sorted` and `reversed` copy that list once more, and `distinct` twice. | The traversal is still walked twice. | `Traversals.partsOf` |
@@ -98,13 +98,15 @@ A read through a traversal or a fold rebuilds nothing, and a query that looks fo
 
 `contramap`, `map` and `dimap` each return one optic that runs your conversion functions around the wrapped optic's `modifyF`, as `Optic.dimap` shows, and add nothing else. An adapter therefore costs what your functions cost, on every call.
 
-A Focus path holds the optic it was built from, and its reads and writes delegate to that optic. Each `via` composes the two optics with `andThen` into a new path. A `via` with another path also joins the two label lists, and a `via` with a bare optic keeps this path's list, as `FocusPath.via` shows. That is a building cost, which [Caching optics](#caching-optics) removes.
+A Focus path holds the optic it was built from, and its reads and writes delegate to that optic. Each `via` composes the two optics with `andThen` into a new path. A `via` with another path also joins the two label lists, without copying either, and a `via` with a bare optic keeps this path's list, as `FocusPath.via` shows. So building a path costs little, as [Caching optics](#caching-optics) says.
 
 ---
 
 ## Caching optics
 
-A lens or focus path is a value, not a function. Building the path has a one-off allocation cost, which caching removes; applying it still allocates the rebuilt structure, which nothing removes. For paths used repeatedly, store them as `static final`:
+A lens or focus path is a value, not a function, and building one costs little. In `FocusPathCostBenchmark`, a three-step path built where it is used reads as fast as a stored one and allocates nothing; a write through it allocates 144 bytes, twice what a stored path's does. Applying a path still allocates the rebuilt structure, which nothing removes.
+
+Storing a path in a constant is still worth it when more than one method uses it, because the path is then named and written once:
 
 <!-- verify -->
 ```java
@@ -115,9 +117,7 @@ private static final TraversalPath<Order, BigDecimal> ALL_PRICES =
     OrderFocus.lines().price();
 ```
 
-This matters most for paths constructed by `andThen` chains, where the whole composition is rebuilt on every call. The saving is smaller but real for a single accessor too, because a generated accessor is a factory rather than a constant: `CompanyLenses.name()` calls `Lens.of(...)` and allocates a fresh `Lens` every time, and `CompanyFocus.name()` allocates a `Lens` and a `FocusPath`.
-
-Both cases assume the path is used more than once. A path used once has no allocation to amortise, which is why [When to extract optics](#when-to-extract-optics) still says to inline it at the call site.
+A generated accessor is a factory rather than a constant: `CompanyLenses.name()` calls `Lens.of(...)` each time it is called. That is a reason to name a path you use in several places, not a cost to avoid. A path used once needs no constant, which is why [When to extract optics](#when-to-extract-optics) says to inline it at the call site.
 
 ---
 
@@ -144,6 +144,7 @@ A type-use annotation you write on a component, a bound or a type argument is co
 - **One package-private to another package is left off.** That is any package other than the one the file is written into.
 - **One that is deprecated, or sets a deprecated member, is left off.** It would draw a warning in the generated file that your own `@SuppressWarnings` cannot reach. A javadoc `@deprecated` tag alone deprecates it as `@Deprecated` does.
 - **One written against another version of its types is left off.** That holds where the compile classpath's version lacks a constant it names or a member it sets, types that member so its value no longer fits, or adds one with no default. So is one naming a class its member's bound no longer takes.
+- **One with a value holding `*/` is left off**, as a `@Pattern(regexp = "/api/*/items")` does. Generated Javadoc names the type with its annotations, and would end there.
 - **One whose `@Target` on the compile classpath leaves out type uses is left off.** So is one whose `@Target` names an `ElementType` constant the compiling JDK lacks. javac still warns of that constant where it reads the annotation, which `-Werror` makes fatal.
 - **One naming a type a later round brings may be left off.** `@ImportOptics` and a `@GenerateMapping` leaf read it before that round, when a class or constant it names cannot be written yet. Generators such as `@GenerateLenses` [wait for that round](../tooling/manual_setup.md#optics-over-types-other-processors-generate) and write it, bar a record an [incremental build](../tooling/manual_setup.md#incremental-compilation) reads from its class file, or recompiles beside one.
 

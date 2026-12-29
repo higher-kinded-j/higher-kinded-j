@@ -3,14 +3,17 @@
 package org.higherkindedj.example.market.runner;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import org.higherkindedj.example.market.aggregation.WindowAggregator;
 import org.higherkindedj.example.market.alert.AlertDispatcher;
 import org.higherkindedj.example.market.alert.AnomalyDetector;
 import org.higherkindedj.example.market.enrichment.InMemoryFxRateService;
 import org.higherkindedj.example.market.enrichment.InMemoryReferenceDataService;
 import org.higherkindedj.example.market.enrichment.TickEnricher;
+import org.higherkindedj.example.market.error.MarketError;
 import org.higherkindedj.example.market.feed.FeedMerger;
 import org.higherkindedj.example.market.feed.SimulatedExchangeFeed;
 import org.higherkindedj.example.market.model.AggregatedView;
@@ -27,6 +30,7 @@ import org.higherkindedj.example.market.risk.RiskPipeline;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vstream.VStreamPar;
 import org.higherkindedj.hkt.vstream.VStreamThrottle;
+import org.higherkindedj.hkt.vstream.Watermark;
 import org.higherkindedj.hkt.vtask.Par;
 
 /**
@@ -39,8 +43,8 @@ import org.higherkindedj.hkt.vtask.Par;
  *   <li><b>Step 1:</b> {@link VStream#unfold} — Generate simulated price ticks
  *   <li><b>Step 2:</b> {@link VStreamPar#merge} — Merge feeds from multiple exchanges
  *   <li><b>Step 3:</b> {@link Par#map2} + {@link VStreamPar#parEvalMap} — Concurrent enrichment
- *   <li><b>Step 4:</b> {@link VStreamPar#parEvalMapUnordered} — Parallel risk assessment
- *   <li><b>Step 5:</b> {@link VStream#chunk} — Windowed aggregation (VWAP)
+ *   <li><b>Step 4:</b> {@link VStreamPar#parEvalMap} — Parallel risk assessment
+ *   <li><b>Step 5:</b> {@link VStream#windowByTime} — Windowed aggregation (VWAP)
  *   <li><b>Step 6:</b> Anomaly detection + {@link org.higherkindedj.hkt.vtask.Scope#allSucceed} —
  *       Multi-channel alert dispatch
  *   <li><b>Step 7:</b> {@link VStreamThrottle#throttle} — Rate-limited publishing
@@ -185,21 +189,23 @@ public class MarketDataDemo {
   }
 
   // =========================================================================
-  // Step 4: VStreamPar.parEvalMapUnordered — Parallel Risk Assessment
+  // Step 4: VStreamPar.parEvalMap — Parallel Risk Assessment
   // =========================================================================
 
   /**
-   * Introduces unordered parallel processing for independent computations.
+   * Introduces parallel processing for independent computations whose order still matters.
    *
-   * <p>Risk assessments are independent of each other, so we use parEvalMapUnordered for maximum
-   * throughput — results emit in completion order rather than input order.
+   * <p>Risk assessments are independent of each other, so several run at once. The windows of step
+   * 5 allow for ticks out of order only up to a lateness, so we use parEvalMap, which keeps the
+   * order.
    */
   private static void step4_ParallelRiskAssessment() {
     System.out.println("┌─────────────────────────────────────────────────────────────────┐");
-    System.out.println("│ Step 4: parEvalMapUnordered — Parallel Risk Assessment         │");
+    System.out.println("│ Step 4: parEvalMap — Parallel Risk Assessment                  │");
     System.out.println("└─────────────────────────────────────────────────────────────────┘");
-    System.out.println("  parEvalMapUnordered emits in completion order for max throughput.");
-    System.out.println("  Risk assessments are independent — order doesn't matter.\n");
+    System.out.println("  parEvalMap runs up to 4 assessments at once.");
+    System.out.println(
+        "  It keeps the ticks' order, so few of them miss their window in step 5.\n");
 
     SimulatedExchangeFeed feed =
         new SimulatedExchangeFeed(Exchange.NYSE, SYMBOLS, 150.0, 0.002, 42L);
@@ -216,24 +222,25 @@ public class MarketDataDemo {
       System.out.printf(
           "    %-5s risk=%.2f flags=[%s]%n", ra.tick().tick().symbol(), ra.riskScore(), flagStr);
     }
-    System.out.println("  Key: Unordered processing maximises throughput for independent tasks.\n");
+    System.out.println("  Key: independent tasks run together, and their results stay in order.\n");
   }
 
   // =========================================================================
-  // Step 5: VStream.chunk — Windowed Aggregation (VWAP)
+  // Step 5: VStream.windowByTime — Windowed Aggregation (VWAP)
   // =========================================================================
 
   /**
-   * Introduces chunking for windowed aggregation.
+   * Introduces windows over time for aggregation.
    *
-   * <p>VStream.chunk(n) groups ticks into windows of n elements. Each window is then folded into an
-   * AggregatedView containing VWAP, best bid/ask, total volume, and risk summary.
+   * <p>VStream.windowByTime(size, timeOf, watermark) groups ticks by when each happened. Each
+   * window is then folded into an AggregatedView containing VWAP, best bid/ask, total volume, and
+   * risk summary. A tick that arrives after its window has closed is reported instead.
    */
   private static void step5_WindowedAggregation() {
     System.out.println("┌─────────────────────────────────────────────────────────────────┐");
-    System.out.println("│ Step 5: VStream.chunk — Windowed Aggregation (VWAP)            │");
+    System.out.println("│ Step 5: VStream.windowByTime — Windowed Aggregation (VWAP)     │");
     System.out.println("└─────────────────────────────────────────────────────────────────┘");
-    System.out.println("  VStream.chunk(5) groups ticks into windows of 5.");
+    System.out.println("  windowByTime(5 seconds) groups ticks by when each happened.");
     System.out.println("  Each window is folded into VWAP + best bid/ask + volume.\n");
 
     SimulatedExchangeFeed feed =
@@ -242,15 +249,24 @@ public class MarketDataDemo {
         new TickEnricher(new InMemoryReferenceDataService(0), new InMemoryFxRateService(0), 8);
     RiskPipeline riskPipeline = new RiskPipeline(new RiskCalculator(), 4);
 
+    // The first tick again, 20 seconds after it happened, as a feed that resends would give it
+    VStream<PriceTick> ticks = feed.ticks().take(20).concat(feed.ticks().take(1));
+    List<MarketError> lateTicks = new ArrayList<>();
+
     VStream<AggregatedView> views =
-        WindowAggregator.aggregate(riskPipeline.assess(enricher.enrich(feed.ticks().take(20))), 5);
+        WindowAggregator.aggregate(
+            riskPipeline.assess(enricher.enrich(ticks)),
+            Duration.ofSeconds(5),
+            Watermark.boundedLateness(Duration.ofMillis(500)),
+            lateTicks::add);
 
     List<AggregatedView> results = views.toList().run();
 
     System.out.println("  Produced " + results.size() + " aggregated views:");
     for (AggregatedView view : results) {
       System.out.printf(
-          "    %-5s vwap=%-10s spread=%-10s vol=%-6s ticks=%-2d maxRisk=%.2f%n",
+          "    %s %-5s vwap=%-10s spread=%-10s vol=%-6s ticks=%-2d maxRisk=%.2f%n",
+          view.windowStart(),
           view.symbol(),
           view.vwap(),
           view.spread(),
@@ -258,8 +274,9 @@ public class MarketDataDemo {
           view.tickCount(),
           view.maxRiskScore());
     }
+    System.out.println("  Left out as late: " + lateTicks.stream().map(MarketError::code).toList());
     System.out.println(
-        "  Key: chunk + fold gives windowed analytics without materialising all data.\n");
+        "  Key: a window holds the ticks of its five seconds, however many, in whatever order.\n");
   }
 
   // =========================================================================
@@ -306,7 +323,10 @@ public class MarketDataDemo {
                     })));
 
     VStream<AggregatedView> views =
-        WindowAggregator.aggregate(riskPipeline.assess(enricher.enrich(feed.ticks().take(30))), 5);
+        WindowAggregator.aggregate(
+            riskPipeline.assess(enricher.enrich(feed.ticks().take(30))),
+            Duration.ofSeconds(5),
+            Watermark.boundedLateness(Duration.ofMillis(500)));
 
     VStream<Alert> alertStream = dispatcher.dispatch(detector.detect(views));
 
@@ -420,10 +440,14 @@ public class MarketDataDemo {
     SimulatedExchangeFeed lse = new SimulatedExchangeFeed(Exchange.LSE, SYMBOLS, 150.0, 0.005, 99L);
     SimulatedExchangeFeed tse = new SimulatedExchangeFeed(Exchange.TSE, SYMBOLS, 150.0, 0.005, 7L);
 
+    // Count every feed that fails, and every tick whose lookup fails or whose window has closed
+    AtomicInteger errorsReported = new AtomicInteger();
+    Consumer<MarketError> onError = _ -> errorsReported.incrementAndGet();
+
     // Create services
     InMemoryReferenceDataService refData = new InMemoryReferenceDataService(0);
     InMemoryFxRateService fxService = new InMemoryFxRateService(0);
-    TickEnricher enricher = new TickEnricher(refData, fxService, 8);
+    TickEnricher enricher = new TickEnricher(refData, fxService, 8, onError);
     RiskPipeline riskPipeline = new RiskPipeline(new RiskCalculator(0.003, 4000), 4);
     AnomalyDetector detector = new AnomalyDetector(0.2, 0.005, 20000);
 
@@ -435,12 +459,15 @@ public class MarketDataDemo {
                 new AlertDispatcher.AlertChannel(
                     "webhook", a -> alertsDispatched.incrementAndGet())));
 
-    PipelineConfig config = new PipelineConfig(8, 4, 5, 30);
+    // Each feed runs as fast as it is read, so the lateness covers one that runs 30 ticks ahead
+    PipelineConfig config =
+        new PipelineConfig(
+            8, 4, Duration.ofSeconds(5), Watermark.boundedLateness(Duration.ofSeconds(30)), 30);
 
     // Build the pipeline
     MarketDataPipeline pipeline =
         new MarketDataPipeline(
-            List.of(nyse, lse, tse), enricher, riskPipeline, detector, dispatcher, config);
+            List.of(nyse, lse, tse), enricher, riskPipeline, detector, dispatcher, config, onError);
 
     // Everything is lazy until now — execute!
     long start = System.currentTimeMillis();
@@ -450,6 +477,7 @@ public class MarketDataDemo {
     System.out.println("  Pipeline completed in " + elapsed + "ms");
     System.out.println("  Alerts generated: " + alerts.size());
     System.out.println("  Alert dispatches: " + alertsDispatched.get());
+    System.out.println("  Errors reported: " + errorsReported.get());
 
     for (Alert alert : alerts) {
       System.out.printf("    [%s] %s — %s%n", alert.severity(), alert.symbol(), alert.message());
@@ -460,8 +488,8 @@ public class MarketDataDemo {
     System.out.println("    • VStreamPar.merge       — Concurrent feed merging");
     System.out.println("    • Par.map2               — Parallel ref-data + FX lookups");
     System.out.println("    • VStreamPar.parEvalMap  — Bounded concurrent enrichment");
-    System.out.println("    • parEvalMapUnordered    — Unordered parallel risk assessment");
-    System.out.println("    • VStream.chunk          — Fixed-size windowed aggregation");
+    System.out.println("    • VStreamPar.parEvalMap  — Parallel risk assessment, in order");
+    System.out.println("    • VStream.windowByTime   — Windowed aggregation by tick time");
     System.out.println("    • VStream.flatMap        — Zero-or-more alerts per view");
     System.out.println("    • Scope.allSucceed       — Multi-channel alert dispatch");
     System.out.println("    • VStream.recoverWith    — Fallback stream on failure");

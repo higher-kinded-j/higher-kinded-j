@@ -206,7 +206,7 @@ sealed interface CallBinding {
                         return (!strict
                                 || parameter.getKind().isPrimitive()
                                     == argument.getKind().isPrimitive())
-                            && types.isAssignable(argument, parameter);
+                            && ProcessorUtils.assignableAsWritten(types, argument, parameter);
                       });
             })
         .toList();
@@ -221,7 +221,7 @@ sealed interface CallBinding {
     List<TypeMirror> parameters = parametersOf(types, receiver, method);
     List<TypeMirror> others = parametersOf(types, receiver, other);
     return IntStream.range(0, parameters.size())
-        .allMatch(at -> types.isSubtype(parameters.get(at), others.get(at)));
+        .allMatch(at -> ProcessorUtils.subtypeAsWritten(types, parameters.get(at), others.get(at)));
   }
 
   /**

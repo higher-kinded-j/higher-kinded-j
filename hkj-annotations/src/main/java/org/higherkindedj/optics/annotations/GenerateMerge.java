@@ -30,8 +30,10 @@ import java.lang.annotation.Target;
  * ValidatedPrism<SourceComponent, TargetComponent>} (an explicit leaf wins even over a same-typed
  * match, so it can validate or normalise a copied value), or through a sibling
  * {@code @GenerateMapping} spec, in this compilation or in a dependency compiled with the processor
- * — nested failures locate as dotted paths. An ambiguous component (same name in two sources) or an
- * unfilled one is a compile error. With any fallible fill the declared return type must be {@code
+ * — nested failures locate as dotted paths. A generic spec fills as it nests in a mapping, an
+ * element-mapped one composed in place, with a leaf over the element pair supplying its prism where
+ * it has one abstract leaf. An ambiguous component (same name in two sources) or an unfilled one is
+ * a compile error. With any fallible fill the declared return type must be {@code
  * Validated<NonEmptyList<FieldError>, Target>} — the types never over- or under-claim fallibility.
  * On that fallible path every reference-typed source-component read is null-guarded: a null
  * component is a located, accumulated {@code FieldError} ({@code must not be null}), never an

@@ -9,7 +9,7 @@ import org.higherkindedj.hkt.maybe.Maybe;
 
 /**
  * A step, with the steps either side of it. The first step has no previous step and the last has no
- * next, so each is a {@code Maybe}, which the template reads with {@code #maybe}.
+ * next, so each is a {@code Maybe}, which the template renders with {@code hkj:just}.
  *
  * @param step the step shown
  * @param previous the step before it, if any

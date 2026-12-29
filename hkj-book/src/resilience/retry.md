@@ -98,15 +98,13 @@ The whole loop, drawn once:
 ```mermaid
 flowchart TD
     accTitle: What Retry does with each attempt's outcome
-    accDescr: Each attempt runs and has one of five outcomes. A Right is returned, and no retry is needed. A Left the predicate does not select is returned unchanged, as a business answer. An exception the policy does not match is rethrown at once, and so is an open circuit's rejection the policy reads no wait for. A Left the predicate selects, or a retryable exception, leads to a check for attempts left. If any are left, Retry waits as the failure's hint says, or else as the backoff strategy says, and runs the attempt again. If none are, Retry is exhausted, and gives the last Left or a RetryExhaustedException, or rethrows an open circuit's rejection as is.
+    accDescr: Each attempt runs, and its outcome leads one of three ways. A Right, or a Left the predicate does not select, is returned as it is. An exception the policy does not match is rethrown at once, and so is an open circuit's rejection that the policy reads no wait for. A Left the predicate selects, or an exception the policy matches, leads to a check for attempts left. If any are left, Retry waits as the failure's hint says, or else as the backoff strategy says, and runs the attempt again. If none are, Retry is exhausted, and gives the last Left or a RetryExhaustedException, or rethrows an open circuit's rejection as it is.
     A["run the attempt"] --> O{"outcome?"}
-    O -->|"Right"| RV(["returned:<br/>no retry needed"])
-    O -->|"Left: not selected<br/>by the predicate"| LV(["returned as-is:<br/>a business answer"])
-    O -->|"exception: not matched<br/>by the policy"| RX(["rethrown<br/>immediately"])
-    O -->|"open circuit,<br/>no wait read"| RX
-    O -->|"Left: selected, or a<br/>retryable exception"| N{"attempts<br/>left?"}
-    N -->|yes| W["wait: the failure's hint,<br/>else the backoff strategy"] --> A
-    N -->|no| X(["exhausted: the last Left, the rejection,<br/>or RetryExhaustedException"])
+    O -->|"Right, or a Left<br/>not selected"| RV(["returned<br/>as it is"])
+    O -->|"selected Left,<br/>or matched<br/>exception"| N{"attempts<br/>left?"}
+    O -->|"unmatched exception,<br/>or an open circuit<br/>with no wait read"| RX(["rethrown<br/>at once"])
+    N -->|yes| W["wait: as the failure<br/>asks, else backoff"] --> A
+    N -->|no| X(["exhausted:<br/>last Left, or<br/>an exception"])
 
     classDef process fill:#8caaee,stroke:#1e66f5,color:#232634
     classDef decision fill:#e5c890,stroke:#df8e1d,color:#232634
@@ -114,9 +112,11 @@ flowchart TD
     classDef error fill:#e78284,stroke:#d20f39,color:#232634
     class A,W process
     class O,N decision
-    class RV,LV tier
+    class RV tier
     class X,RX error
 ```
+
+In words: only a `Left` the predicate selects, or an exception the policy matches, is tried again. When a [circuit breaker](circuit_breaker.md) turns the attempt away by throwing `CircuitOpenException`, the policy must also read a wait from it, as the last row says:
 
 | Outcome of an attempt | Behaviour |
 |-----------------------|-----------|
@@ -136,7 +136,7 @@ Internally both typed carriers are backed by one shared railway-aware retry impl
 Retry re-invokes the whole step. Wrapping a step with side effects that must happen at most once (a payment, an email, an inventory *commit*) risks performing them twice: an attempt can succeed remotely and still throw on the way back. Confine retry to idempotent steps (reads, validations, reservations that can safely be re-issued) and give everything else a single attempt. See [Combined Patterns](combined.md#path-native-resilience-per-step-protection) for a worked per-step example. A generated HTTP client knows which of its calls are idempotent, and [repeats only those](../spring/declarative_http_clients.md#retrying-what-is-safe-to-repeat).
 ~~~
 
-## RetryPolicy
+## RetryPolicy {#retrypolicy}
 
 `RetryPolicy` is an immutable configuration object that describes how to retry: how many times, how long to wait, and which failures are worth retrying.
 
@@ -166,27 +166,18 @@ RetryPolicy linear = RetryPolicy.linear(5, Duration.ofMillis(200));
 RetryPolicy none = RetryPolicy.noRetry();
 ```
 
-### Choosing a Backoff Strategy
+### Choosing a Backoff Strategy {#choosing-a-backoff-strategy}
 
-```
-    Fixed           Exponential        Exponential         Linear
-    (predictable)   (aggressive)       + Jitter            (gentle)
-                                       (distributed)
+The table shows the waits between five attempts, for a first wait of 100 ms:
 
-    ──X──X──X──     ──X─X──X────X──    ──X─X───X──X────   ──X──X───X────X──
-      │  │  │         │ │  │    │        │ │   │  │         │  │   │    │
-    100 100 100     100 200 400 800    ~100 ~200 ~400 ~800  200 400 600 800
-    ms  ms  ms      ms  ms  ms  ms     ms   ms   ms   ms   ms  ms  ms  ms
-```
+| Strategy | Waits, in ms | Best for | Risk |
+|----------|--------------|----------|------|
+| Fixed | 100, 100, 100, 100 | Known recovery time (e.g., lock contention) | Can overwhelm a recovering service |
+| Exponential | 100, 200, 400, 800 | Unknown recovery time | Slow convergence for quick recoveries |
+| Exponential + Jitter | 100, then 0 to 200, 0 to 400, 0 to 800 | Multiple clients retrying the same service | Slightly less predictable |
+| Linear | 100, 200, 300, 400 | Gentle ramp-up, moderate recovery times | Slower backoff than exponential |
 
-| Strategy | Best for | Risk |
-|----------|----------|------|
-| Fixed | Known recovery time (e.g., lock contention) | Can overwhelm a recovering service |
-| Exponential | Unknown recovery time | Slow convergence for quick recoveries |
-| Exponential + Jitter | Multiple clients retrying the same service | Slightly less predictable |
-| Linear | Gentle ramp-up, moderate recovery times | Slower backoff than exponential |
-
-### Configuration
+### Configuration {#configuration}
 
 Policies are immutable. Configuration methods return new instances:
 
@@ -197,7 +188,7 @@ RetryPolicy policy = RetryPolicy.exponentialBackoff(5, Duration.ofMillis(100))
     .retryOn(IOException.class);             // Only retry I/O errors
 ```
 
-#### Custom Retry Predicates
+#### Custom Retry Predicates {#custom-retry-predicates}
 
 <!-- verify -->
 ```java
@@ -435,7 +426,7 @@ VTask<Data> robust = Retry.retryTask(
     });
 ```
 
-## Quick Reference
+## Quick Reference {#quick-reference}
 
 | Pattern | Code |
 |---------|------|
@@ -489,10 +480,14 @@ When `withTimeout` stops a retry during back-off, the `TimeoutException` keeps t
 * **Only idempotent steps earn retry**: an attempt can succeed remotely and still throw on the way back, so keep payments and other one-shot effects out of retry
 ~~~
 
+~~~admonish info title="Hands-On Learning"
+Practise retry policies in [Tutorial 03: Retry, Bulkhead, and Resilience Composition](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/resilience/Tutorial03_RetryBulkheadResilience.java) (5 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - [Circuit Breaker](circuit_breaker.md) - protecting against persistent failures
 - [Combined Patterns](combined.md) - composing retry with circuit breaker and bulkhead
-- [Effect Path API: Cookbook](../effect/patterns.md) - retry in the context of IOPath
+- [IOPath: Retry inside a resource](../effect/path_io.md#retry-inside-a-resource) - where the retry goes when a step opens a connection
 ~~~
 
 ---

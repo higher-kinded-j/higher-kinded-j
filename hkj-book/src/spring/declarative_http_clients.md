@@ -5,7 +5,8 @@
 - Why a typed error collapses into a raw status code at the client boundary, and how `@HkjHttpClient` preserves it
 - How to declare an HTTP client that returns `EitherPath`, `VTaskPath`, or `MaybePath`
 - How to wire a client by configuration (base URL, timeouts) and autowire it by its own interface
-- How a response decodes back into a typed error, and the three ways to override the mapping: `@OnStatus`, `hkj.client.status-error-mappings`, and a custom decoder
+- How a response decodes back into a typed error, from its body or its status, and what becomes of one that does not decode
+- The three ways to override the mapping: `@OnStatus`, `hkj.client.status-error-mappings`, and a custom decoder
 - How to retry only the calls that are safe to repeat, and wait as long as a server's `Retry-After` asks
 - How to add a circuit breaker and a timeout to a deferred call
 - How to consume Server-Sent Events into a `VStreamPath`
@@ -238,7 +239,7 @@ Each method picks how the call is run and what shape the result takes. (`Right`/
 ~~~
 
 ~~~admonish note title="Exception boundary"
-Only an HTTP **error response** (`RestClientResponseException`) is folded into the typed error arm. Transport failures (connection refused, timeout) and undecodable bodies are not typed domain errors, so they propagate: synchronously from the eager `EitherPath`/`MaybePath` translators, and as a failed task from the deferred `VTaskPath`/`VStreamPath` translators.
+Only an HTTP **error response** (`RestClientResponseException`) is folded into the typed error arm. Transport failures (connection refused, timeout) and undecodable bodies are not typed domain errors, so they propagate: synchronously from the eager `EitherPath`/`MaybePath` translators, and as a failed task from the deferred `VTaskPath`/`VStreamPath` translators. An error type can [say what an undecodable body becomes](#undecodable-bodies) instead.
 
 A transport failure that reports an interrupt, such as a cancelled call, is a stop rather than a failure. A `VTaskPath` method then fails with an `InterruptedException` whose cause is the client's exception, so `handleError` and the other recoveries let it through, as [An interrupt is a stop](../monads/vtask_monad.md#an-interrupt-is-a-stop) describes. `unsafeRun()` wraps that in a `VTaskExecutionException`; `runSafe()` holds the `InterruptedException` itself. A timeout's `InterruptedIOException` subclass reports no interrupt and stays an ordinary failure.
 ~~~
@@ -247,11 +248,11 @@ A transport failure that reports an interrupt, such as a cancelled call, is a st
 
 ## Decoding Errors {#decoding-errors}
 
-The default decoder reads the server's `{"success":false,"error":…}` envelope and binds the `error` node to your method's declared error type.
+The default decoder reads the server's `{"success":false,"error":…}` envelope and binds the `error` node to your method's declared error type. It binds a body with no `error` node whole.
 
 A `Unit` error type reads no body. Every error response decodes to `Unit.INSTANCE`, whatever its body, just as a `Unit` success ignores its body. Declare it where the caller needs to know only that the call failed. The processor refuses `Void` as a method's error type, and as an `@OnStatus` error type, because no `Left` can hold one; `Unit` is the type to declare.
 
-A **concrete** error type binds with no extra annotations. A **sealed** `DomainError` hierarchy needs Jackson polymorphic type information so the decoder can pick the subtype:
+A **concrete** error type binds with no extra annotations. For a **sealed** `DomainError` hierarchy, something has to pick the subtype. The body can name it, with Jackson polymorphic type information on the hierarchy:
 
 <!-- verify -->
 ```java
@@ -277,9 +278,139 @@ classic Jackson deserialisation-gadget vector. Always use `Id.NAME` with explici
 here; never `Id.CLASS`/`Id.MINIMAL_CLASS` or default typing.
 ~~~
 
+The JSON body rarely says which HTTP status it came with. An error record that needs it asks Jackson for it, with `@JacksonInject(ClientErrorResponse.STATUS) int status`, and the default decoder supplies it. The component can be an `int`, an `Integer`, a `long` or an `HttpStatusCode`.
+
+Two settings of the annotation matter:
+
+- **`useInput = OptBoolean.FALSE` where the body has a `status` of its own.** The response's status is used either way. Jackson still reads the body's property, though, so one that is not a number, as in `{"status":"error"}`, fails the decode. With this setting Jackson does not read it.
+- **`optional = OptBoolean.TRUE` where anything but the client reads the record.** Only the client's decoder supplies the status, so any other mapper, such as a test's or a cache's, fails for want of it. With this setting that mapper reads the status from the JSON the record wrote. Type the component `Integer`, which is null where the JSON has none.
+
+Without type information, the response's status can pick the subtype, as the next section shows.
+
+### When the status picks the variant {#status-picks-the-variant}
+
+**The problem:** the server declares each error's status once, with [`@ErrorStatus`](spring_boot_integration.md#error-status-mapping) on the variant. A client that shares the type would have to say every status again, in an `@OnStatus`, and the two copies drift apart.
+
+**The solution:** nothing more than the shared type. Where Jackson cannot read the declared type itself, the default decoder reads `@ErrorStatus` too:
+
+<!-- verify -->
+```java
+public sealed interface AccountError {
+
+  @ErrorStatus(409)
+  record EmailTaken(String email) implements AccountError {}
+
+  @ErrorStatus(404)
+  record NoSuchAccount(String id) implements AccountError {}
+}
+
+@HttpExchange("/accounts")
+@HkjHttpClient
+interface AccountClientApi {
+
+  @GetExchange("/{id}")
+  EitherPath<AccountError, UserDto> account(@PathVariable String id);
+}
+```
+
+A 404 from `account` decodes into `NoSuchAccount`, and a 409 into `EmailTaken`. A 500, which no variant declares, decodes into `AccountError` itself. Jackson cannot build an interface, so that call throws `ResponseErrorDecodeException`, or asks the type's [`@OnUndecodable`](#undecodable-bodies) method.
+
+A few rules decide which variant a status picks:
+
+- **The client finds the status the server finds.** It looks on the variant, then its interfaces, then its superclass, and through meta-annotations.
+- **One variant per status.** Where two variants declare the same one, or inherit it from one annotation on a sealed sub-interface, the status decodes into the declared type. Name a variant with [`@OnStatus`](#1-per-method-onstatus), or add type information.
+- **A `non-sealed` abstract variant is never picked**, since Jackson cannot build it. It still declares its status, so a record with the same one shares it.
+- **A variant that implements `HttpStatusCarrier` is left out.** The server reads its status from the value, not from the annotation. Use `@OnStatus` for it.
+- **A body that Jackson can read is left to Jackson.** That is so where the declared type carries type information, has a deserialiser of its own, or is a concrete class.
+
+### When a body cannot be decoded {#undecodable-bodies}
+
+**The problem:** an error response does not always come from the service you called. Spring Security refuses a token with a 401 and no body, and a load balancer answers a 502 with an HTML page. Spring Boot answers an unknown route with JSON of its own, whose `error` is a string such as `"Not Found"`. None of these binds to your error type, so the call throws `ResponseErrorDecodeException` where you expect a `Left`.
+
+**The solution:** let the error type say what such a response becomes, in a static method marked `@OnUndecodable`:
+
+<!-- verify -->
+```java
+@JsonTypeInfo(
+    use = JsonTypeInfo.Id.NAME,
+    property = "type",
+    visible = true,
+    defaultImpl = AppError.Other.class)
+@JsonSubTypes(@JsonSubTypes.Type(value = AppError.NotFound.class, name = "NotFound"))
+public sealed interface AppError {
+
+  record NotFound(@JacksonInject(ClientErrorResponse.STATUS) int status, String message)
+      implements AppError {}
+
+  record Other(@JacksonInject(ClientErrorResponse.STATUS) int status, String type, String message)
+      implements AppError {}
+
+  record Unread(int status) implements AppError {}
+
+  @OnUndecodable
+  static Maybe<AppError> unread(ClientErrorResponse response) {
+    return response.status().is4xxClientError()
+        ? Maybe.just(new Unread(response.statusValue()))
+        : Maybe.nothing();   // throws, as without the method
+  }
+}
+```
+
+The type information is the discriminator from [Decoding Errors](#decoding-errors), with two additions. `defaultImpl` names the record for a type this client does not know, and `visible = true` lets that record keep the type's name. `Unread` is not registered, because it never comes over the wire.
+
+For each method whose error type is `AppError`, the generated client asks `unread` about a body that does not decode, and about no other:
+
+| Response | Without the method | With it |
+|---|---|---|
+| 404, `{"error":{"type":"NotFound",…}}` | `Left(NotFound(404, "…"))` | the same: the body decodes |
+| 410, `{"error":{"type":"Archived",…}}`, a type this client does not know | `Left(Other(410, "Archived", "…"))` | the same: `defaultImpl` takes it |
+| 401, no body | throws `ResponseErrorDecodeException` | `Left(Unread(401))` |
+| 404, Spring Boot's own error body | throws `ResponseErrorDecodeException` | `Left(Unread(404))` |
+| 502, an HTML page | throws `ResponseErrorDecodeException` | the same: the method declines it |
+
+A few rules shape the method:
+
+- **It returns the error type, or a `Maybe` of it.** `Nothing` throws the exception the decoder threw, its `Retry-After` included. Return `AppError` itself where every such response should be a `Left`.
+- **It takes one `ClientErrorResponse`.** That holds the status, the headers and the raw body.
+- **It belongs on the error type the client's method declares.** One on a supertype, on a subtype, or on the class an [`@OnStatus`](#1-per-method-onstatus) names, is not asked.
+- **It is asked only where the body does not bind.** A gateway's `{"message":"…"}` usually binds, to a record or to a type with a `defaultImpl`, with nulls for what it lacks. That is a `Left`, even on a 502. A stricter type, with a `@JsonProperty(required = true)` component that body lacks, does not bind it, so the method is asked.
+- **An unreadable 429 is a 4xx too.** As a `Left` it no longer tells a path's own retry how long to wait. Return `Nothing` for it, with a policy given `delayFrom(RetryAfterHint::read)`, or copy `response.retryAfter()` into the error and read it with the typed `withRetry(retryOn, delayHint, policy)`. [`HkjHttpClients.withRetry`](#retrying-what-is-safe-to-repeat) reads the header before decoding, so it waits either way.
+- **The processor refuses any other shape.** It reports the method where it is declared, in a module with no client too, and names each rule it breaks. It also refuses a second marked method, and one that `is not visible to the generated client`.
+- **It can hide a mistake in the type's own annotations.** A sealed type with no `@JsonTypeInfo` decodes only a status that [picks a variant](#status-picks-the-variant), so the method answers for every other error. Test that each error the service sends still decodes.
+
+To see why a body did not decode, let the method take the decoder's exception after the response. Its cause is what Jackson reported:
+
+<!-- verify -->
+```java
+public sealed interface AppError {
+
+  record Unread(int status, String why) implements AppError {}
+
+  @OnUndecodable
+  static Maybe<AppError> unread(ClientErrorResponse response, ResponseErrorDecodeException why) {
+    return response.status().is4xxClientError()
+        ? Maybe.just(new Unread(response.statusValue(), String.valueOf(why.getCause())))
+        : Maybe.nothing();
+  }
+}
+```
+
+~~~admonish warning title="A Left never opens a circuit breaker"
+A `CircuitBreaker` counts a call that returned a value as a success, a `Left` included, as [A Breaker on a Path](../resilience/circuit_breaker.md#path-native-circuit-breakers) says. If every 502 page became a `Left`, an outage would never open the circuit, and one that answered an open circuit's trial call would help to close it. Return `Nothing` for a response that stands for an outage, as `unread` does for a 5xx. An empty 401 is the opposite case: the server has decided, so a `Left` is right.
+~~~
+
 ### Overriding the status → error mapping
 
-There are three ways to override how a status maps to an error type. They apply **in precedence order: a per-method `@OnStatus` beats the global `hkj.client.status-error-mappings`, which beats the method's declared type.**
+There are three ways to override how a status maps to an error type. They apply **in precedence order: a per-method `@OnStatus` beats the global `hkj.client.status-error-mappings`. That beats a variant's own [`@ErrorStatus`](#status-picks-the-variant), which beats the method's declared type.**
+
+The first two choose the type a body decodes into, so an empty 401 still throws under an `@OnStatus` for 401. An [`@OnUndecodable`](#undecodable-bodies) method on the error type the client's method declares covers it, with an `@OnStatus` or without.
+
+| You want | Use |
+|---|---|
+| One endpoint's 404 as its own subtype | `@OnStatus` on that method |
+| The same subtype for a status in every client | `hkj.client.status-error-mappings` |
+| A `Left` for the odd response that does not decode, such as an empty 401 | `@OnUndecodable` on the error type |
+| Typed errors from a server whose errors never fit your type | A custom decoder |
 
 #### 1. Per method: `@OnStatus`
 
@@ -313,13 +444,13 @@ hkj:
       429: com.example.RateLimitError
 ```
 
-For each method, a configured status whose type is **assignable** to that method's declared error type decodes into the subtype; non-assignable and unmapped statuses fall back to the declared type. An unresolvable class name, `java.lang.Void` or a primitive such as `int` fails fast at startup.
+For each method, a configured status whose type is **assignable** to that method's declared error type decodes into the subtype; a non-assignable or unmapped status decodes as it would with no mapping. An unresolvable class name, `java.lang.Void` or a primitive such as `int` fails fast at startup.
 
 #### 3. Wholesale: a custom decoder bean
 
 **The problem:** you call a non-HKJ server that does not emit the envelope.
 
-**The solution:** supply a `ResponseErrorDecoder` (or replace the `ResponseErrorDecoderFactory` bean) that maps the status and body to your error type however you like. Without one, a foreign or empty body raises `ResponseErrorDecodeException`, unless the error type is `Unit`. A custom decoder that throws for a body it cannot read keeps the `Retry-After` by building the exception from the response, `new ResponseErrorDecodeException(response, cause)`.
+**The solution:** supply a `ResponseErrorDecoder` (or replace the `ResponseErrorDecoderFactory` bean) that maps the status and body to your error type however you like. A factory of your own takes over the global mappings and `@ErrorStatus` as well: the default one is what reads them. Without a custom decoder, a body that does not bind raises `ResponseErrorDecodeException`, unless the error type is `Unit` or its [`@OnUndecodable`](#undecodable-bodies) method gives an error for it. A custom decoder that throws for a body it cannot read keeps the `Retry-After` by building the exception from the response, `new ResponseErrorDecodeException(response, cause)`.
 
 ---
 
@@ -422,10 +553,10 @@ The wait usually comes back in the error itself. A server error such as [`MfaThr
 - **An `EitherPath` method's call goes in the static form.** Write `EitherPath.withRetry(() -> call, retryOn, delayHint, policy)`.
 - **A `VTaskPath<Either<E, T>>` method's result becomes a `VResultPath` first.** Write `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)`.
 
-An error whose body leaves the wait out needs a custom decoder, which copies `ClientErrorResponse.retryAfter()` into it.
+An error whose body leaves the wait out needs a custom decoder, which copies `ClientErrorResponse.retryAfter()` into it. For a body that cannot be decoded, an [`@OnUndecodable`](#undecodable-bodies) method can copy it.
 
 ~~~admonish info title="Hands-On Learning"
-The runnable [end-to-end test](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/client-example/src/test/java/org/higherkindedj/spring/clientexample/UserClientApiEndToEndTest.java) drives the generated client against a `MockRestServiceServer`: a 200 becomes `Right`, a 404 envelope becomes `Left(ApiError)`, and the deferred `create` posts a body and yields `Right` when run. The [retry test](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/client-example/src/test/java/org/higherkindedj/spring/clientexample/UserClientApiWithRetryTest.java) gives the same client to `HkjHttpClients.withRetry`, and counts the requests: its GET is repeated after a 503, and its POST is sent once.
+The runnable [end-to-end test](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/client-example/src/test/java/org/higherkindedj/spring/clientexample/UserClientApiEndToEndTest.java) drives the generated client against a `MockRestServiceServer`: a 200 becomes `Right`, a 404 envelope becomes `Left(ApiError)`, and the deferred `create` posts a body and yields `Right` when run. An empty 401 becomes a `Left` too, and a 502 page still throws. The [retry test](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/client-example/src/test/java/org/higherkindedj/spring/clientexample/UserClientApiWithRetryTest.java) gives the same client to `HkjHttpClients.withRetry`, and counts the requests: its GET is repeated after a 503, and its POST is sent once.
 ~~~
 
 ---
@@ -542,7 +673,7 @@ interface AnyErrorApi<E> extends CrudApi<E, UserDto, String> {}
 
 ~~~admonish warning title="Common Mistakes"
 - **The starter without the processor.** The interface compiles, nothing is generated, and startup fails with `required a bean of type 'com.example.UserClientApi' that could not be found`. Add `hkj-spring-boot-client-processor` to the processor path, as [Step 1](#step-1-add-the-starter) shows.
-- **A sealed error type with no `@JsonTypeInfo`.** Jackson cannot pick the subtype, so decoding fails. Add the type info, or use a concrete error type.
+- **A sealed error type with no `@JsonTypeInfo`.** Jackson cannot pick the subtype, so decoding fails, unless [the status picks a variant](#status-picks-the-variant). Add the type info.
 - **Client interfaces outside the component scan.** If your `@HkjHttpClient` interfaces are not under your `@SpringBootApplication`'s scanned packages, the generated configuration is not picked up and Spring never creates the proxy. Add `@ImportHttpServices(basePackages = "...")`.
 - **Expecting a transport failure to become a `Left`.** Connection-refused and timeout are not domain errors; they propagate. Use the `VTaskPath` variant and `runSafe()` to capture them as the failure arm of `Try<Either<E, T>>`.
 - **A base read from a class file needs `-parameters`.** The processor names a bare `@PathVariable` after its parameter. Without the flag it refuses the binding: `cannot name the binding of`. Compile the base with it, write the name, as `@PathVariable("id")`, or redeclare the method. That covers a jar's interface, and a base your [incremental build](../tooling/manual_setup.md#incremental-compilation) did not recompile.

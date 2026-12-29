@@ -8,6 +8,7 @@ import static org.higherkindedj.hkt.assertions.VTaskAssert.assertThatVTask;
 import static org.higherkindedj.hkt.assertions.VTaskPathAssert.assertThatVTaskPath;
 
 import java.io.IOException;
+import java.sql.SQLTransientException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -960,6 +961,87 @@ class VTaskPathTest {
       assertThatThrownBy(ioPath::unsafeRun)
           .isInstanceOf(RuntimeException.class)
           .hasMessageContaining("vtask error");
+    }
+
+    @Test
+    @DisplayName("toIOPath() exposes the original checked exception")
+    void toIOPathPreservesCheckedFailure() {
+      var failure = new SQLTransientException("busy");
+      IOPath<String> path = Path.<String>vtaskFail(failure).toIOPath();
+
+      assertThatTry(path.runSafe())
+          .hasExceptionSatisfying(error -> assertThat(error).isSameAs(failure));
+      IOPath<String> recovered =
+          path.handleError(
+              error -> {
+                assertThat(error).isSameAs(failure);
+                return TEST_VALUE;
+              });
+      assertThat(recovered.unsafeRun()).isEqualTo(TEST_VALUE);
+    }
+
+    @Test
+    @DisplayName(
+        "toIOPath() reruns the task when the retry predicate matches its checked exception")
+    void toIOPathRetriesTheTask() {
+      AtomicInteger attempts = new AtomicInteger();
+      var failure = new SQLTransientException("busy");
+      IOPath<String> path =
+          Path.vtask(
+                  () -> {
+                    if (attempts.incrementAndGet() < 3) {
+                      throw failure;
+                    }
+                    return TEST_VALUE;
+                  })
+              .toIOPath();
+      RetryPolicy policy =
+          RetryPolicy.fixed(3, Duration.ZERO).retryIf(SQLTransientException.class::isInstance);
+
+      assertThat(path.withRetry(policy).unsafeRun()).isEqualTo(TEST_VALUE);
+      assertThat(attempts.get()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("toIOPath() preserves a task interrupt and skips recovery")
+    void toIOPathPreservesLocalInterrupt() {
+      var interrupt = new InterruptedException("stop");
+      IOPath<String> path = Path.<String>vtaskFail(interrupt).toIOPath();
+
+      try {
+        assertThatTry(path.runSafe())
+            .hasExceptionSatisfying(error -> assertThat(error).isSameAs(interrupt));
+        assertThat(Thread.interrupted()).isTrue();
+
+        IOPath<String> recovered = path.handleError(_ -> TEST_VALUE);
+        assertThatThrownBy(recovered::unsafeRun)
+            .isInstanceOf(VTaskExecutionException.class)
+            .hasCauseReference(interrupt);
+        assertThat(Thread.interrupted()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
+    }
+
+    @Test
+    @DisplayName("toIOPath() wraps a throwable outside Exception and Error")
+    void toIOPathWrapsBareThrowable() {
+      var failure = new Throwable("raw");
+      IOPath<String> path = Path.<String>vtaskFail(failure).toIOPath();
+
+      assertThatThrownBy(path::unsafeRun)
+          .isInstanceOf(VTaskExecutionException.class)
+          .hasCauseReference(failure);
+    }
+
+    @Test
+    @DisplayName("toIOPath() keeps the diagnostic for a task that returns null")
+    void toIOPathPreservesNullDiagnostic() {
+      IOPath<String> path = Path.<String>vtaskPath(() -> null).toIOPath();
+
+      assertThatNullPointerException()
+          .isThrownBy(path::unsafeRun)
+          .withMessage("the task returned null, and a VTask always gives a value");
     }
 
     @Test

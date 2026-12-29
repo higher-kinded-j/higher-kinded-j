@@ -20,7 +20,8 @@ public final class HeldTimer implements AutoCloseable {
   public static HeldTimer hold() throws InterruptedException {
     HeldTimer held = new HeldTimer();
     CountDownLatch holding = new CountDownLatch(1);
-    CallerTimeout.TIMER.execute(
+    CallerTimeout.TIMER.arm(
+        System.nanoTime(),
         () -> {
           holding.countDown();
           try {

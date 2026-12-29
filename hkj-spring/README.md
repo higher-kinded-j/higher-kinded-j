@@ -203,15 +203,23 @@ path.run().fold(this::handleError, this::renderUser);   // typed error, no statu
 
 Supported return types: `EitherPath<E, T>`, `VTaskPath<Either<E, T>>`, `MaybePath<T>`. A concrete
 error type decodes with no extra annotations; a sealed `DomainError` hierarchy needs
-`@JsonTypeInfo`/`@JsonSubTypes`. The decoder is a replaceable `ResponseErrorDecoderFactory` bean.
+`@JsonTypeInfo`/`@JsonSubTypes`, or variants that declare their statuses with `@ErrorStatus`. The decoder is a replaceable `ResponseErrorDecoderFactory` bean.
 
 **Talking to non-HKJ servers.** The default decoder expects the `{"success":false,"error":…}`
-envelope. Against a server that doesn't emit it (or an empty/foreign body) it raises
-`ResponseErrorDecodeException`; supply a custom `ResponseErrorDecoder` (or `ResponseErrorDecoderFactory`
-bean) that maps the status/body to your error type instead. A client-only app without the server-side
+envelope. For an empty body, or one that does not bind to your error type, it raises
+`ResponseErrorDecodeException`, unless the error type says what such a response becomes, in a static
+method marked `@OnUndecodable` (see the
+[HTTP Client Reference](HTTP_CLIENT.md#undecodable-bodies-onundecodable)). For a server whose errors
+never bind, supply a custom `ResponseErrorDecoder` (or `ResponseErrorDecoderFactory` bean) that maps
+the status/body to your error type instead. A client-only app without the server-side
 auto-configuration should register `HkjJacksonModule` on its `JsonMapper` so nested `Either`/`Validated`
 errors deserialise. A `Unit` error type reads no body, so it never raises this and needs no module.
 Declare `Unit`, not `Void`, for errors that carry nothing: a `Void` error type is a compile error.
+
+**Shared error statuses.** Where the client shares the server's sealed error type, a status that exactly
+one variant declares with `@ErrorStatus` decodes into that variant. It applies only where Jackson cannot
+read the declared type itself. See
+[Shared Error Statuses](HTTP_CLIENT.md#shared-error-statuses-errorstatus).
 
 **Per-status error types.** Map individual statuses to distinct error subtypes with `@OnStatus`
 (each subtype must be assignable to the method's declared error type):
@@ -236,8 +244,8 @@ hkj:
 ```
 
 For each method, a configured status whose type is **assignable** to that method's declared error
-type decodes into the subtype; non-assignable mappings and unmapped statuses fall back to the declared
-type. Precedence is **`@OnStatus` (per-method) → global config → declared type**, so a method's
+type decodes into the subtype; a non-assignable mapping or an unmapped status decodes as it would with no
+mapping. Precedence is **`@OnStatus` (per-method) → global config → a variant's `@ErrorStatus` → declared type**, so a method's
 explicit `@OnStatus` always wins. A configured class that can't be resolved, `java.lang.Void` or a
 primitive such as `int` fails fast at startup.
 
@@ -316,18 +324,22 @@ hkj-spring/
 │   ├── HkjHttpClient                   # The annotation
 │   ├── HkjClientExchange               # either / eitherVTask / maybe translators
 │   ├── ResponseErrorDecoder            # Pluggable status/body -> typed error
+│   ├── OnUndecodable                   # The error type's method for a body the decoder cannot read
 │   └── JsonResponseErrorDecoder…       # Default envelope decoder + factory
 ├── client-processor/  # @HkjHttpClient annotation processor (codegen)
 ├── openapi/           # Optional: teaches springdoc-openapi what the handlers write
 │   ├── HkjOperationCustomizer          # Success body + one response per error status
 │   ├── HkjModelConverter               # Jackson module wire shapes for nested HKJ types
 │   └── HkjOpenApiAutoConfiguration     # Registers both beside springdoc (hkj.openapi.enabled)
-├── thymeleaf/         # Optional: a Thymeleaf dialect for HKJ types in templates
-│   ├── HkjDialect                      # Gives every template the expression objects
+├── thymeleaf/         # Optional: HKJ types in Thymeleaf templates, and htmx fragments
+│   ├── HkjDialect                      # Gives every template the attributes and expression objects
+│   ├── BranchAttributeProcessor        # hkj:just, hkj:nothing, hkj:right, hkj:left
+│   ├── UnknownAttributeProcessor       # Refuses a misspelt one
 │   ├── MaybeExpressions                # #maybe: isJust, isNothing, orNull, orElse
 │   ├── TryExpressions                  # #try: isSuccess, isFailure, value, message
 │   ├── ValidatedExpressions            # #validated: isValid, isInvalid, value, error
-│   └── HkjThymeleafAutoConfiguration   # Registers the dialect (hkj.thymeleaf.enabled)
+│   ├── PageOrFragment                  # Whether a request wants the page or an htmx fragment
+│   └── HkjThymeleafAutoConfiguration   # Registers the dialect (hkj.thymeleaf.enabled) and PageOrFragment
 ├── starter/           # Dependency aggregator
 ├── example/           # Path handlers server example (Level 0)
 ├── client-example/    # @HkjHttpClient client that calls the example server
@@ -365,7 +377,7 @@ Composes multiple effect algebras into Free monad programs, interpreted at a cle
 
 ### [Thymeleaf and htmx Showcase](thymeleaf-example/) — Level 0 (pages)
 
-A short tour to open in a browser. Its pages read a `Maybe` with `#maybe`, htmx swaps the panel
+A short tour to open in a browser. Its links render with `hkj:just`, htmx swaps the panel
 between steps, and a step the tour does not have is a `Left` the starter renders at 404.
 
 ```bash
@@ -483,8 +495,9 @@ public VStreamPath<User> streamUsers() {
 The handler:
 1. Checks if return type is `VStreamPath`
 2. Runs the stream on a virtual thread, with the request's registered `ScopedValue` keys and thread-locals there
-3. Emits each element as an SSE `data:` event with JSON payload
+3. Emits each element as an SSE `data:` event with JSON payload, or a Spring `ServerSentEvent` with its own id, name, retry time and comment
 4. Sends a completion or error event when the stream ends
+5. If the request times out or ends first: interrupts a pull still waiting and closes the stream, so its finalisers run
 
 ### Structured Concurrency with Scope
 

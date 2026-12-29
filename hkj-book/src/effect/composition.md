@@ -2,6 +2,7 @@
 
 # Composition Patterns
 
+<!-- source: William Golding, Lord of the Flies (1954), Chapter 5, "Beast from Water" -->
 > *"The world, that understandable and lawful world, was slipping away."*
 >
 > — William Golding, *Lord of the Flies*
@@ -43,6 +44,7 @@ the mistakes a chain invites.
 | Make three or four at the same time | `PathOps.parZip3`, `parZip4` | [N-ary](#n-ary-parallel-composition) |
 | Make a list of calls at the same time | `PathOps.parSequenceIO` | [List Parallelism](#list-parallelism-with-parsequenceio) |
 | Take the first answer of two | `race` | [Racing](#racing-computations) |
+| Take the first answer of a list | `PathOps.raceIO` | [Racing More Than Two](#racing-more-than-two) |
 | Watch a value go by | `peek` | [Debugging with `peek`](#debugging-with-peek) |
 | Fall back from one source to the next | `recoverWith` | [Error Handling Strategies](#error-handling-strategies) |
 | Change to another Path type | `toEitherPath` and others | [Type Conversions](conversions.md) |
@@ -118,15 +120,15 @@ So on an eager Path, such as `EitherPath`, both sides of a `zipWith` have run be
 
 ## Parallel Composition {#parallel-composition}
 
-> *"The machine didn't think about one thing at a time. It thought about
-> many things, all at once, in parallel streams that only converged when
-> they had to."*
+<!-- source: Jorge Luis Borges, "The Garden of Forking Paths", trans. Donald A. Yates, in Labyrinths (New Directions, 1962); wording checked in Everything and Nothing (New Directions), which reprints the translation -->
+> *"He creates, in this way, diverse futures, diverse times which themselves
+> also proliferate and fork."*
 >
-> — Neal Stephenson, *Cryptonomicon*
+> — Jorge Luis Borges, "The Garden of Forking Paths", trans. Donald A. Yates
 
-`zipWith` says two steps are independent, and on an `IOPath` it still runs them one after the other. When the steps are calls to other services, running them at the same time takes as long as the slower one, not as long as both. The two meet only where the function joins their results.
+Borges's novelist follows every fork at once. `zipWith` only says that two steps are independent, and on an `IOPath` it still runs them one after the other. When the steps are calls to other services, running them at the same time takes as long as the slower one, not as long as both. The two meet only where the function joins their results.
 
-### Expressing Parallelism with parZipWith
+### Expressing Parallelism with parZipWith {#expressing-parallelism-with-parzipwith}
 
 `parZipWith` is `zipWith` that runs both sides at once. The order service prices delivery from an exchange rate and a courier's quote, which come from two services:
 
@@ -146,7 +148,7 @@ but no other plain `ThreadLocal`, and the first failure cancels the other.
 
 `VTaskPath` has the same method, as [VTaskPath](path_vtask.md) shows on this pair of calls, and `VResultPath` runs calls with typed errors at once through [`ForPath.par`](forpath_comprehension.md#forpath-parallel-composition).
 
-### N-ary Parallel Composition
+### N-ary Parallel Composition {#n-ary-parallel-composition}
 
 For three or four `IOPath`s, use `PathOps.parZip3` and `parZip4`:
 
@@ -154,7 +156,7 @@ For three or four `IOPath`s, use `PathOps.parZip3` and `parZip4`:
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:par_three}}
 ```
 
-### List Parallelism with parSequenceIO
+### List Parallelism with parSequenceIO {#list-parallelism-with-parsequenceio}
 
 For a number of calls known only when the code runs:
 
@@ -162,7 +164,16 @@ For a number of calls known only when the code runs:
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:par_list}}
 ```
 
-### Racing Computations
+`PathOps` has no sequential `sequenceIO`: an `IOPath` is a description, so running a list one after another is a fold over `via`.
+
+`PathOps.parSequenceFuture` gathers a list of `CompletableFuturePath`s into one. They are already running, so a failure cancels none of the others, and the result waits for every one of them before it fails:
+
+<!-- verify -->
+```java
+CompletableFuturePath<List<Data>> all = PathOps.parSequenceFuture(futures);
+```
+
+### Racing Computations {#racing-computations}
 
 `race` starts both and gives the first to succeed:
 
@@ -178,6 +189,17 @@ Here are all four, run:
 
 In the last line the first courier cannot be reached, and the race still has an answer.
 
+~~~admonish warning title="Race Caveats"
+A failure does not end the race, so a timer path that throws sets no time
+limit: the race waits for the other path. Use `withTimeout` for a limit. If both
+fail, the first failure is thrown. To take the first to finish, even a failure,
+use [`Scope.firstComplete()`](../monads/vtask_scope.md#choosing-a-joiner). The
+loser is interrupted, and the race returns once it has stopped, so a loser that
+ignores interrupts holds the race until it finishes. It holds up `withTimeout`
+in the same way, unless you put `detachOnCancel()` before it, as
+[Timeouts](path_vtask.md#timeouts) on the VTaskPath page explains.
+~~~
+
 ~~~admonish question title="Checkpoint: one side of a race fails first" id="check-composition-race-failure"
 To give a slow courier a time limit, a path that throws after a delay is raced against its quote. The timer throws first, and the courier answers later with 3.50. What does `unsafeRun()` give?
 ~~~
@@ -190,9 +212,41 @@ To give a slow courier a time limit, a path that throws after a delay is raced a
 ```
 ~~~
 
-[race: First to Succeed](advanced_topics.md#race-first-to-succeed) has the detail. For more than two competitors, with `PathOps.raceIO`, and for `CompletableFuturePath`, see [Parallel Execution](advanced_topics.md#parallel-execution).
 
-### Sequential vs Parallel: The Decision
+### Racing More Than Two with raceIO {#racing-more-than-two}
+
+`PathOps.raceIO` races a list of paths, and gives the first to succeed:
+
+<!-- verify -->
+```java
+List<IOPath<Response>> sources = List.of(
+    fetchFromRegionA(),
+    fetchFromRegionB(),
+    fetchFromRegionC()
+);
+
+IOPath<Response> fastest = PathOps.raceIO(sources);
+```
+
+Given an empty `List`, `raceIO` throws an `IllegalArgumentException`. When you
+name the competitors in the code, pass a
+[`NonEmptyList`](../monads/nonemptylist_monad.md) instead. It cannot be empty,
+so there is nothing to catch.
+
+<!-- verify -->
+```java
+NonEmptyList<IOPath<Response>> sources =
+    NonEmptyList.of(fetchFromRegionA(), List.of(fetchFromRegionB(), fetchFromRegionC()));
+
+IOPath<Response> fastest = PathOps.raceIO(sources);
+```
+
+The other race methods on `PathOps` take a `NonEmptyList` too: `firstSuccess`,
+`raceVTask`, `firstVTaskSuccess` and `firstCompletedSuccess`. For a list built
+when the code runs, `NonEmptyList.fromList(list).map(PathOps::raceIO)` races it
+only when it has an element.
+
+### Sequential vs Parallel: The Decision {#sequential-vs-parallel-the-decision}
 
 [Find your pattern](#summary) says which of these fits. In `parZipWith`, `parZip3`, `parZip4`
 and `parSequenceIO`, the first failure interrupts the others partway through and
@@ -223,7 +277,7 @@ Each of these is taught on the page of the Path it belongs to:
 | Change the error at a boundary | `mapError` | [EitherPath](path_either.md#in-use) |
 | Try one source after another | `recoverWith` | this page |
 | Collect every error | `zipWithAccum`, `Path.fields()` | [ValidationPath](path_validation.md) |
-| Add what the step was doing to the error | `mapError` | [EitherPath](path_either.md#error-handling) |
+| Add what the step was doing to the error | `mapError` | [Error enrichment](patterns.md#error-enrichment) |
 
 The fallback chain is the one that joins steps. The order service asks one courier, then another, and charges the standard rate if neither answers:
 
@@ -241,7 +295,7 @@ Each `recoverWith` runs only if everything before it failed, and the first succe
 
 A chain holds one kind of Path, so a step of another kind is converted first: `toEitherPath` names the error for a `MaybePath`'s nothing or a `TryPath`'s exception. [Type Conversions](conversions.md) lists every conversion, and says which of them run a deferred Path at the call.
 
-## Common Mistakes
+## Common mistakes {#common-mistakes}
 
 ### Mistake 1: _Side Effects in `map`_ {#mistake-2-side-effects-in-map}
 
@@ -332,6 +386,10 @@ var checked = validateName(input).map(name -> validateEmail(input));
 ```
 
 javac accepts this too, and `var` hides the type it gave: an `EitherPath` holding an `EitherPath`. The outer one is a success even when the check inside it failed. The HKJ checker reports "map() here nests the effect", as [map nests the effect](compiler_errors.md#map-nests-effect) explains. The step is a `via`.
+
+~~~admonish info title="Hands-On Learning"
+Practise `via`, `map`, `zipWith` and the recovery methods in [Tutorial 01: Effect Path Basics](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/effect/Tutorial01_EffectPathBasics.java) (9 exercises).
+~~~
 
 ~~~admonish tip title="See Also"
 - [The Railway](effect_path_overview.md): `map`, `via` and `recover`, taught in order

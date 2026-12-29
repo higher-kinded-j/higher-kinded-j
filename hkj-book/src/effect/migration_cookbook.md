@@ -1,367 +1,258 @@
 # Coming from `try`/`catch`, `Optional` and `CompletableFuture`
 
-You have imperative Java code that works. You want to make it more composable, more testable, and more explicit about failure modes. This page gives pattern-by-pattern translations from common imperative idioms to their Effect Path equivalents.
+_Find the Java you have, see the same method on a Path, and read what you gain._
 
-Each recipe shows the imperative code you have today, the Effect Path code you could write instead, and a one-sentence explanation of what you gain.
+## Which recipe do I need? {#quick-reference-which-recipe-do-i-need}
 
-~~~admonish info title="What You'll Learn"
-- How to translate `try/catch` blocks into `TryPath`
-- How to replace `Optional` chains with `MaybePath`
-- How to eliminate nested null checks with `MaybePath`
-- How to flatten `CompletableFuture` nesting with `CompletableFuturePath`
-- How to convert manual error accumulation into `ValidationPath`
-- How to simplify deeply nested record updates with `FocusPath` and lenses
-~~~
-
----
-
-## Recipe 1: try/catch to TryPath
-
-**The problem:** exception handling mixed into business logic, with `catch` blocks that obscure the recovery strategy.
-
-### Before
-
-<!-- verify -->
-```java
-String result;
-try {
-    String raw = readFile(path);
-    result = transform(raw);
-} catch (IOException e) {
-    log.warn("File read failed, using default", e);
-    result = DEFAULT_VALUE;
-}
-```
-
-### After
-
-<!-- verify -->
-```java
-String result = Path.tryPath(Try.attempt(() -> readFile(path)))
-    .map(this::transform)
-    .recover(e -> {
-        log.warn("File read failed, using default", e);
-        return DEFAULT_VALUE;
-    })
-    .getOrElse(DEFAULT_VALUE);
-```
-
-~~~admonish note title="Checked exceptions need `Try.attempt`"
-`Path.tryOf` takes a plain `Supplier`, so a call that throws a *checked* exception - which is most of what a `try/catch` exists for - cannot be passed to it directly. [`Try.attempt(CheckedSupplier)`](../monads/try_monad.md) declares `throws X` on the lambda and captures whatever it throws, and `Path.tryPath` lifts the result into the path.
-~~~
-
-**What you gain:** the happy path reads top-to-bottom without interruption. Recovery logic is clearly separated from business logic. The `TryPath` chain is composable; you can insert additional `map` or `via` steps without restructuring the error handling.
-
----
-
-## Recipe 2: Optional Chains to MaybePath
-
-**The problem:** `Optional.flatMap` chains that grow unwieldy, particularly when each step needs its own error handling or fallback logic.
-
-### Before
-
-<!-- verify -->
-```java
-String city = findUser(id)
-    .flatMap(user -> findAddress(user))
-    .map(Address::city)
-    .orElse("Unknown");
-```
-
-### After
-
-<!-- verify -->
-```java
-String city = Path.maybe(findUser(id))
-    .via(user -> Path.maybe(findAddress(user)))
-    .map(Address::city)
-    .run()
-    .orElse("Unknown");
-```
-
-**What you gain:** at first glance the two look similar, and for simple chains they are. The difference appears when the chain grows. `MaybePath` shares the same `via`, `map`, `peek`, and `recover` vocabulary as every other Path type. If you later need to switch from "absent" to "typed error", changing `Path.maybe(...)` to `Path.right(...)` and adding `.toEitherPath(...)` is a one-line change, not a rewrite.
-
-### When the chain needs a typed error
-
-<!-- verify -->
-```java
-// Seamless transition from MaybePath to EitherPath
-Either<AppError, String> city =
-    Path.maybe(findUser(id))
-        .<AppError>toEitherPath(new AppError.UserNotFound(id))
-        .via(user -> Path.maybe(findAddress(user))
-            .<AppError>toEitherPath(new AppError.NoAddress(user.id())))
-        .map(Address::city)
-        .run();
-```
-
-With `Optional`, this transition requires restructuring the entire chain.
-
----
-
-## Recipe 3: Nested Null Checks to MaybePath
-
-**The problem:** defensive null checking that creates deeply nested `if` blocks, obscuring the actual data access path.
-
-### Before
-
-<!-- verify -->
-```java
-String postcode = null;
-Order order = findOrder(id);
-if (order != null) {
-    Customer customer = order.customer();
-    if (customer != null) {
-        Address address = customer.shippingAddress();
-        if (address != null) {
-            postcode = address.postcode();
-        }
-    }
-}
-String city = postcode != null ? postcode : "N/A";
-```
-
-### After
-
-<!-- verify -->
-```java
-String postcode = Path.maybe(findOrder(id))
-    .map(Order::customer)
-    .map(Customer::shippingAddress)
-    .map(Address::postcode)
-    .run()
-    .orElse("N/A");
-```
-
-**What you gain:** the nested `if` pyramid collapses into a flat chain. If any step returns `null`, `MaybePath` short-circuits to `Nothing` and the remaining `map` calls are skipped.
-
-~~~admonish note title="When Intermediate Nulls Are Expected"
-`MaybePath.map` propagates `null` return values as `Nothing`. If `order.customer()` returns `null`, the chain stops. You do not need explicit null checks at each step.
-
-If the *initial* value might be `null`, use `Path.maybe(value)` which wraps `null` as `Nothing` and non-null as `Just`.
-~~~
-
----
-
-## Recipe 4: CompletableFuture Nesting to CompletableFuturePath
-
-**The problem:** `CompletableFuture` chains with `thenCompose` and `thenApply` that become difficult to read, particularly when error handling is involved.
-
-### Before
-
-<!-- verify -->
-```java
-CompletableFuture<OrderConfirmation> result =
-    userService.findUser(userId)
-        .thenCompose(user ->
-            inventoryService.checkStock(user.cartItems())
-                .thenCompose(stock ->
-                    paymentService.charge(user, stock.total())
-                        .thenApply(receipt ->
-                            new OrderConfirmation(user, stock, receipt))));
-```
-
-Error handling requires a separate `exceptionally` or `handle` call, often chained awkwardly at the end.
-
-### After
-
-<!-- verify -->
-```java
-CompletableFuturePath<OrderConfirmation> result =
-    CompletableFuturePath.fromFuture(userService.findUser(userId))
-        .via(user -> CompletableFuturePath.fromFuture(
-            inventoryService.checkStock(user.cartItems()))
-            .via(stock -> CompletableFuturePath.fromFuture(
-                paymentService.charge(user, stock.total()))
-                .map(receipt -> new OrderConfirmation(user, stock, receipt))))
-        .recover(ex -> OrderConfirmation.failed(ex.getMessage()));
-```
-
-**What you gain:** `recover` integrates directly into the chain instead of dangling at the end. `peek` lets you add logging at any step. And if you need to convert the result to a synchronous `EitherPath`, `.toEitherPath()` is one call away.
-
-### Alternative: parallel independent fetches
-
-When fetches are independent, use `parZipWith` instead of nested `via`:
-
-<!-- verify -->
-```java
-CompletableFuturePath<Dashboard> dashboard =
-    CompletableFuturePath.fromFuture(fetchMetrics())
-        .parZipWith(
-            CompletableFuturePath.fromFuture(fetchAlerts()),
-            Dashboard::new);
-```
-
-Both fetches run concurrently; the result is available when both complete.
-
----
-
-## Recipe 5: Accumulating Validation Errors to ValidationPath
-
-**The problem:** you need to report *all* validation failures at once, not just the first. Manual error accumulation is error-prone and mixes validation logic with error collection.
-
-### Before
-
-<!-- verify -->
-```java
-ResponseEntity<?> register(String name, String email, int age) {
-    List<String> errors = new ArrayList<>();
-
-    if (name == null || name.length() < 2) {
-        errors.add("Name must be at least 2 characters");
-    }
-    if (email == null || !email.contains("@")) {
-        errors.add("Invalid email format");
-    }
-    if (age < 0 || age > 150) {
-        errors.add("Age must be between 0 and 150");
-    }
-
-    if (!errors.isEmpty()) {
-        return ResponseEntity.badRequest().body(errors);
-    }
-    // proceed with validated data (but the types don't prove it's valid)
-    Registration reg = new Registration(name, email, age);
-    return ResponseEntity.ok(reg);
-}
-```
-
-### After
-
-<!-- verify -->
-```java
-static final Semigroup<List<String>> errors = Semigroups.list();
-
-ValidationPath<List<String>, String> checkName(String name) {
-    return name != null && name.length() >= 2
-        ? Path.valid(name, errors)
-        : Path.invalid(List.of("Name must be at least 2 characters"), errors);
-}
-
-ValidationPath<List<String>, String> checkEmail(String email) {
-    return email != null && email.contains("@")
-        ? Path.valid(email, errors)
-        : Path.invalid(List.of("Invalid email format"), errors);
-}
-
-ValidationPath<List<String>, Integer> checkAge(int age) {
-    return age >= 0 && age <= 150
-        ? Path.valid(age, errors)
-        : Path.invalid(List.of("Age must be between 0 and 150"), errors);
-}
-
-// All three run; errors accumulate
-ValidationPath<List<String>, Registration> result =
-    checkName(name)
-        .zipWith3Accum(
-            checkEmail(email),
-            checkAge(age),
-            Registration::new);
-```
-
-**What you gain:** each validator is independent, reusable, and testable. `zipWith3Accum` runs all three and accumulates every error, not just the first. The result is either a valid `Registration` or a complete list of all failures. The types prove that if you have a `Registration`, it passed all validations.
-
-### Switching to short-circuit after validation
-
-Once validation passes, switch to `EitherPath` for sequential processing:
-
-<!-- verify -->
-```java
-EitherPath<List<String>, Confirmation> pipeline =
-    result
-        .toEitherPath()
-        .via(reg -> processRegistration(reg));
-```
-
----
-
-## Recipe 6: Deeply Nested Record Updates to FocusPath
-
-**The problem:** updating a field buried three levels deep in immutable records requires manually reconstructing every intermediate record.
-
-### Before
-
-<!-- verify -->
-```java
-// Update the postcode of the shipping address of an order
-Order updatePostcode(Order order, String newPostcode) {
-    Address oldAddress = order.customer().shippingAddress();
-    Address newAddress = new Address(
-        oldAddress.street(),
-        oldAddress.city(),
-        newPostcode,
-        oldAddress.country()
-    );
-    Customer newCustomer = new Customer(
-        order.customer().id(),
-        order.customer().name(),
-        newAddress
-    );
-    return new Order(
-        order.id(),
-        newCustomer,
-        order.items(),
-        order.status()
-    );
-}
-```
-
-Every intermediate record must be reconstructed. Adding a field to any record means updating every reconstruction site.
-
-### After
-
-<!-- verify -->
-```java
-// With generated lenses (via @GenerateLenses annotation)
-Order updatePostcode(Order order, String newPostcode) {
-    return OrderLenses.customer()
-        .andThen(CustomerLenses.shippingAddress())
-        .andThen(AddressLenses.postcode())
-        .set(newPostcode, order);
-}
-```
-
-**What you gain:** the lens composition describes the *path* to the field; the library handles the reconstruction. When you add a field to `Address`, this code needs no change. The lens is type-safe; the compiler rejects mismatched types.
-
-### Combining with Effect Path
-
-When the update is part of an effectful pipeline, `focus()` integrates lenses directly:
-
-<!-- verify -->
-```java
-var postcodeLens = OrderLenses.customer()
-    .andThen(CustomerLenses.shippingAddress())
-    .andThen(AddressLenses.postcode());
-
-EitherPath<AppError, Order> result =
-    Path.<AppError, Order>right(order)
-        .via(currentOrder -> {
-            String postcode = postcodeLens.get(currentOrder);
-            return validatePostcodeE(postcode)
-                .map(valid -> postcodeLens.set(valid, currentOrder));
-        });
-```
-
-The lens extracts and updates the postcode within the same `via` block, so the update always applies to the current order in the pipeline, not a stale outer reference.
-
----
-
-## Quick Reference: Which Recipe Do I Need?
-
-| I have this... | I want this... | Recipe |
+| You have | You want | Recipe |
 |----------------|---------------|--------|
-| `try/catch` block | Composable error handling | [Recipe 1: TryPath](#recipe-1-trycatch-to-trypath) |
-| `Optional.flatMap` chain | Uniform composition vocabulary | [Recipe 2: MaybePath](#recipe-2-optional-chains-to-maybepath) |
-| Nested `if (x != null)` | Flat, null-safe chain | [Recipe 3: MaybePath](#recipe-3-nested-null-checks-to-maybepath) |
-| `CompletableFuture.thenCompose` nesting | Readable async composition | [Recipe 4: CompletableFuturePath](#recipe-4-completablefuture-nesting-to-completablefuturepath) |
-| Manual `List<String> errors` | Automatic error accumulation | [Recipe 5: ValidationPath](#recipe-5-accumulating-validation-errors-to-validationpath) |
-| Manual record reconstruction | Lens-based deep updates | [Recipe 6: FocusPath](#recipe-6-deeply-nested-record-updates-to-focuspath) |
+| A `try`/`catch` block | The failure as a value, and the fallback beside the call | [Recipe 1: TryPath](#recipe-1-trycatch-to-trypath) |
+| An `Optional.flatMap` chain | The same chain, ready to say why nothing was found | [Recipe 2: MaybePath](#recipe-2-optional-chains-to-maybepath) |
+| Nested `if (x != null)` | One flat chain | [Recipe 3: MaybePath](#recipe-3-nested-null-checks-to-maybepath) |
+| Nested `CompletableFuture.thenCompose` | The same chain, and a `recover` that is given the real exception | [Recipe 4: CompletableFuturePath](#recipe-4-completablefuture-nesting-to-completablefuturepath) |
+| A `List<String> errors` filled by hand | Every error collected for you | [Recipe 5: ValidationPath](#recipe-5-accumulating-validation-errors-to-validationpath) |
+| A record rebuilt to change one field | The field named, and the rebuilding done for you | [Recipe 6: FocusPath](#recipe-6-deeply-nested-record-updates-to-focuspath) |
+
+~~~admonish example title="See Example Code"
+**The code on this page is [MigrationBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java) and its [MigrationBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/effect/migration/MigrationBookTest.java).** The test runs every Before and After on the same inputs, and checks that they give the same answers.
+~~~
+
+Each recipe is one job from an order service, written both ways. The Afters use these imports:
+
+<!-- verify -->
+```java
+import org.higherkindedj.hkt.effect.CompletableFuturePath;
+import org.higherkindedj.hkt.effect.EitherPath;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.effect.TryPath;
+import org.higherkindedj.hkt.effect.VTaskPath;
+import org.higherkindedj.hkt.effect.ValidationPath;
+import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.expression.ForPath;
+import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.higherkindedj.hkt.trymonad.Try;
+```
+
+---
+
+## Recipe 1: `try`/`catch` to `TryPath` {#recipe-1-trycatch-to-trypath}
+
+Asking a courier for a quote may throw an `IOException`. When it does, the method uses the standard charge. `handling` works out a small extra charge, and throws on an order with no lines, which is a bug.
+
+### Before
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:try_before}}
+```
+
+### After
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:try_after}}
+```
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:try_outcomes}}
+```
+
+`courier.quote` throws a checked exception. A lambda passed to `Path.tryOf` cannot throw one. A lambda passed to [`Try.attempt`](../monads/try_monad.md) can, and `Path.tryPath` puts its result on a Path.
+
+**What you gain:** the method returns its failure as a value, so a caller can add a step, or another fallback, without a second `try`. The After is no shorter, so a `try` that nobody builds on can stay as it is. To give the caller an error of your own in place of the exception, see [TryPath → EitherPath](conversions.md#trypath--eitherpath).
+
+~~~admonish warning title="`recover` handles every exception"
+The Before catches an `IOException` and lets anything else through. `recover` is given every exception, a bug in a later step included:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/migration/MigrationBookTest.java:recover_hides}}
+```
+
+So the After uses `recoverWith`, and returns any other exception as a failure.
+~~~
+
+A caller that needs the plain number has to say what a bug does. `getOrElse` would hide it behind the default. `fold` can throw it again:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:try_leave}}
+```
+
+---
+
+## Recipe 2: `Optional` chains to `MaybePath` {#recipe-2-optional-chains-to-maybepath}
+
+This method finds the price of an item on an order. There may be no such order, and the order may have no such line.
+
+### Before
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:optional_before}}
+```
+
+### After
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:optional_after}}
+```
+
+**What you gain:** a chain this short gains little. `via` is `Optional.flatMap` under the name every Path uses. The gain comes when a caller asks which of the two was missing.
+
+### When the chain needs a typed error {#when-the-chain-needs-a-typed-error}
+
+An `Optional` has nowhere to put a reason. `toEitherPath` gives each empty step its own error, here a variant of the sealed `EditError`, and the steps stay where they are:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:optional_typed}}
+```
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:optional_outcomes}}
+```
+
+---
+
+## Recipe 3: nested null checks to `MaybePath` {#recipe-3-nested-null-checks-to-maybepath}
+
+An older client returns an object. It may be null, and so may the depot and the address inside it:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:null_types}}
+```
+
+### Before
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:null_before}}
+```
+
+### After
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:null_after}}
+```
+
+**What you gain:** the checks are gone, and so is the chance of missing one. `Path.maybe` makes a null into `Nothing`, a `map` whose function gives null does the same, and the steps after a `Nothing` are skipped. `Optional.ofNullable` and `Optional.map` do this too, so if the chain ends here, an `Optional` is enough. Use the Path when a later step needs [a typed error](#when-the-chain-needs-a-typed-error).
+
+---
+
+## Recipe 4: nested futures to `CompletableFuturePath` {#recipe-4-completablefuture-nesting-to-completablefuturepath}
+
+A client library returns a future from every call:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:future_types}}
+```
+
+The order's total needs the order and the courier's quote, and uses the standard charge if the courier fails. `goods` adds up the order's lines.
+
+### Before
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:future_before}}
+```
+
+### After
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:future_after}}
+```
+
+**What you gain:** the same method names as every other Path, and a `recover` that is given the exception itself. `exceptionally` is often given a `CompletionException` wrapped round it, depending on which stage failed. `run()` gives the `CompletableFuture` back to a caller that needs one. [CompletableFuture](../monads/cf_monad.md#on-a-completablefuturepath) shows `withTimeout`, `parZipWith` and `toEitherPath()`. To make two independent calls at the same time, see [Parallel Composition](composition.md#parallel-composition).
+
+One answer differs. A Path takes a `null` answer as a failure, so if the courier answers `null` the After uses the standard charge. The Before throws a `NullPointerException`.
+
+### When a later step needs two earlier answers {#when-a-later-step-needs-two-earlier-answers}
+
+The charge needs the order and the quote, so each step nests inside the one before, and a `CompletableFuturePath` would nest in the same way:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:future_three_before}}
+```
+
+A [`ForPath`](forpath_comprehension.md) keeps every earlier answer in reach, so the steps stay level. It takes no `CompletableFuturePath`, so a [`VTaskPath`](path_vtask.md) waits for each future:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:future_three_after}}
+```
+
+The caller chooses the thread that waits. `pay(calls, id).runAsync()` waits on a virtual thread, which is cheap to block, and gives a future back. `unsafeRun()` waits on the thread that calls it. A failed call arrives as it does in the Before, because `waitFor` takes what the call threw out of the `ExecutionException` that `get()` throws.
+
+A time limit then goes on the whole path:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:future_timeout}}
+```
+
+~~~admonish warning title="The limit ends the wait, not the call"
+At the limit the path fails with a `TimeoutException`, and the call behind the future goes on. If that call is the charge, the card may still be charged. So do not [retry](../resilience/combined.md) a payment that timed out, unless it carries an idempotency key.
+~~~
+
+A future with nothing to return, such as a `CompletableFuture<Void>`, completes with `null`, and a Path refuses that. Turn the `null` into a `Unit` first, with `future.thenApply(done -> Unit.INSTANCE)`.
+
+~~~admonish warning title="A future has already started, and a `VTaskPath` has not"
+A method that returns a future has already begun its work. A `VTaskPath` does nothing until it is run, and does it again on each run:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/migration/MigrationBookTest.java:future_eager}}
+```
+~~~
+
+---
+
+## Recipe 5: a list of errors to `ValidationPath` {#recipe-5-accumulating-validation-errors-to-validationpath}
+
+A form has three fields, and the customer should hear of every fault at once.
+
+### Before
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:errors_before}}
+```
+
+### After
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:errors_after}}
+```
+
+**What you gain:** each check is a method you can test and use again, and no `if` can forget to add its error. The After builds the `Buyer` only when all three checks have passed.
+
+The `Nel` in `validNel` and `invalidNel` is `NonEmptyList`, so a refused form always has a first error. The errors here are plain text, to match the Before. [ValidationPath](path_validation.md) puts each error under its field, for up to sixteen fields. To go on to steps that need the `Buyer`, [convert to an `EitherPath`](conversions.md#eitherpath--validationpath).
+
+---
+
+## Recipe 6: nested record updates to `FocusPath` {#recipe-6-deeply-nested-record-updates-to-focuspath}
+
+This method corrects the email address on an order. The address sits two records down, and records are immutable, so every record round it is rebuilt.
+
+### Before
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:record_before}}
+```
+
+### After
+
+`@GenerateFocus` on each record generates `OrderFocus` and its paths:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:record_after}}
+```
+
+**What you gain:** the code names the field, and the path rebuilds the records round it. A field added to `Order` or `Customer` changes nothing here. [Focus DSL](../optics/focus_dsl.md) has the rest.
+
+### Combining with an Effect Path {#combining-with-effect-path}
+
+Where the order may be missing and the new address may be refused, set the field in the step that has both:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:record_effect}}
+```
+
+[Effects with Optics](focus_integration.md) reaches into a value that is already inside a Path.
 
 ~~~admonish tip title="See Also"
-- [Cheat Sheet](../cheatsheet.md) - One-page operator reference for all Path types
-- [Path Types](path_types.md) - Detailed reference for when to use each Path type
-- [Cookbook](patterns.md) - More real-world patterns and composition strategies
-- [Stack Archetypes](../transformers/archetypes.md) - Named patterns for common enterprise problems
+- [Path Types Overview](path_types.md): Which Path fits the job in front of you
+- [Cookbook](patterns.md): Recipes for a service that already returns Paths
+- [Cheat Sheet](../cheatsheet.md): Every Path type's operators on one page
 ~~~
 
 ---

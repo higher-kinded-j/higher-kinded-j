@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.IntStream;
@@ -311,34 +312,38 @@ class FreeApplicativeBookTest {
       // Each price waits until both have started, so they finish only if they run together
       CountDownLatch bothStarted = new CountDownLatch(2);
       List<String> started = Collections.synchronizedList(new ArrayList<>());
-      OrderOpInterpreter<CompletableFutureKind.Witness> async =
-          new OrderOpInterpreter<>() {
-            @Override
-            protected <A> Kind<CompletableFutureKind.Witness, A> handlePriceOf(
-                OrderOp.PriceOf<A> op) {
-              return FUTURE.widen(
-                  CompletableFuture.supplyAsync(
-                      () -> {
-                        started.add(op.sku());
-                        bothStarted.countDown();
-                        await(bothStarted);
-                        return op.k().apply(CATALOGUE.get(op.sku()));
-                      }));
-            }
+      // Not the default pool: on two processors it has one thread, so they could never meet
+      try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        OrderOpInterpreter<CompletableFutureKind.Witness> async =
+            new OrderOpInterpreter<>() {
+              @Override
+              protected <A> Kind<CompletableFutureKind.Witness, A> handlePriceOf(
+                  OrderOp.PriceOf<A> op) {
+                return FUTURE.widen(
+                    CompletableFuture.supplyAsync(
+                        () -> {
+                          started.add(op.sku());
+                          bothStarted.countDown();
+                          await(bothStarted);
+                          return op.k().apply(CATALOGUE.get(op.sku()));
+                        },
+                        executor));
+              }
 
-            @Override
-            protected <A> Kind<CompletableFutureKind.Witness, A> handleCancel(
-                OrderOp.Cancel<A> op) {
-              return FUTURE.widen(CompletableFuture.completedFuture(op.k().apply(Unit.INSTANCE)));
-            }
-          };
+              @Override
+              protected <A> Kind<CompletableFutureKind.Witness, A> handleCancel(
+                  OrderOp.Cancel<A> op) {
+                return FUTURE.widen(CompletableFuture.completedFuture(op.k().apply(Unit.INSTANCE)));
+              }
+            };
 
-      CompletableFuture<BigDecimal> total =
-          FUTURE.narrow(
-              basketTotal(BASKET).foldMapKind(async, Instances.applicative(completableFuture())));
+        CompletableFuture<BigDecimal> total =
+            FUTURE.narrow(
+                basketTotal(BASKET).foldMapKind(async, Instances.applicative(completableFuture())));
 
-      assertThat(total.get(5, TimeUnit.SECONDS)).isEqualByComparingTo("50.00");
-      assertThat(started).containsExactlyInAnyOrder("LAMP", "BULB");
+        assertThat(total.get(5, TimeUnit.SECONDS)).isEqualByComparingTo("50.00");
+        assertThat(started).containsExactlyInAnyOrder("LAMP", "BULB");
+      }
     }
 
     private static void await(CountDownLatch latch) {

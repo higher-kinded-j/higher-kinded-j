@@ -6,10 +6,8 @@ import java.util.Objects;
 import org.higherkindedj.example.payment.effect.FraudCheckOp;
 import org.higherkindedj.example.payment.effect.FraudCheckOpInterpreter;
 import org.higherkindedj.example.payment.model.RiskScore;
-import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.io.IOKind;
-import org.higherkindedj.hkt.io.IOKindHelper;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -22,14 +20,12 @@ import org.jspecify.annotations.NullMarked;
 public final class ProductionFraudInterpreter extends FraudCheckOpInterpreter<IOKind.Witness> {
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleCheckTransaction(
-      FraudCheckOp.CheckTransaction<A> op) {
+  protected <A> IO<A> handleCheckTransaction(FraudCheckOp.CheckTransaction<A> op) {
     Objects.requireNonNull(op, "op cannot be null");
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(
-            () -> {
-              int score = op.amount().amount().intValue() > 1000 ? 45 : 15;
-              return op.k().apply(RiskScore.of(score));
-            }));
+    return IO.delay(
+        () -> {
+          int score = op.amount().amount().intValue() > 1000 ? 45 : 15;
+          return op.k().apply(RiskScore.of(score));
+        });
   }
 }

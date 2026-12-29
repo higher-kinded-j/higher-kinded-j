@@ -245,7 +245,7 @@ Run with `--spring.profiles.active=test` and the stub interpreter is used automa
 
 ## FreePathReturnValueHandler
 
-The ninth handler in the hkj-spring handler family, following the same pattern as the existing eight.
+The tenth handler in the hkj-spring handler family, following the same pattern as the other nine.
 
 ### How It Works
 
@@ -261,7 +261,7 @@ The ninth handler in the hkj-spring handler family, following the same pattern a
 - **Multiple beans:** Fails with a clear error listing available boundaries
 - **Escape hatch:** Use `@Qualifier` on the controller's constructor injection to specify which boundary to use
 
-The handler is registered via `HkjWebMvcAutoConfiguration` using `org.springframework.boot.webmvc.autoconfigure.WebMvcRegistrations`. It receives `JsonMapper`, status codes, and an optional `@Nullable HkjMetricsService` via constructor injection.
+`HkjWebMvcAutoConfiguration` registers the handler through its `hkjReturnValueHandlers` post-processor, which puts it in front of Spring's own handlers on the `requestMappingHandlerAdapter`. The handler receives the `JsonMapper`, the failure status, whether to include exception details, and the `ApplicationContext` in which it looks up the boundary.
 
 ## Testing
 

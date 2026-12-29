@@ -5,6 +5,7 @@ package org.higherkindedj.optics.processing;
 import static com.google.testing.compile.CompilationSubject.assertThat;
 import static com.google.testing.compile.Compiler.javac;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.assertGeneratedCodeContains;
+import static org.higherkindedj.optics.processing.GeneratorTestHelper.assertGeneratedCodeContainsRaw;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.assertGeneratedCodeDoesNotContain;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.classDirectory;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.classpathWith;
@@ -520,6 +521,7 @@ class TypeUseAnnotationSurvivalTest {
           javac()
               .withProcessors(new MappingProcessor())
               .compile(
+                  JsonNullableStub.SOURCE,
                   source(
                       "com.example.Nest",
                       """
@@ -527,12 +529,14 @@ class TypeUseAnnotationSurvivalTest {
 
                       import java.util.List;
                       import java.util.Map;
+                      import java.util.Optional;
                       import org.higherkindedj.optics.annotations.GenerateMapping;
                       import org.higherkindedj.optics.annotations.MappingSpec;
                       import org.higherkindedj.optics.annotations.Flatten;
                       import org.higherkindedj.optics.annotations.UpdateSpec;
                       import org.higherkindedj.optics.validated.ValidatedPrism;
                       import org.jspecify.annotations.Nullable;
+                      import org.openapitools.jackson.nullable.JsonNullable;
 
                       public interface Nest {
                         record Box<T>(T value) {}
@@ -559,11 +563,16 @@ class TypeUseAnnotationSurvivalTest {
                         record Outer<X>(
                             Box<@Nullable X> box,
                             List<Box<@Nullable X>> boxes,
+                            Optional<Box<@Nullable X>> held,
                             Bin<@Nullable X[]> bin,
                             Pair<@Nullable X, int[]> pair) {}
 
                         record OuterDto<X>(
-                            BoxDto<X> box, List<BoxDto<X>> boxes, BinDto<X[]> bin, PairDto<X, int[]> pair) {}
+                            BoxDto<X> box,
+                            List<BoxDto<X>> boxes,
+                            Optional<BoxDto<X>> held,
+                            BinDto<X[]> bin,
+                            PairDto<X, int[]> pair) {}
 
                         @GenerateMapping
                         interface OuterMapping extends MappingSpec<Outer<String>, OuterDto<String>> {}
@@ -599,6 +608,29 @@ class TypeUseAnnotationSurvivalTest {
                         @GenerateMapping
                         interface PatchedUpdate extends UpdateSpec<Patched, PatchedPatch> {}
 
+                        record Sent(Optional<Box<@Nullable String>> held) {}
+
+                        class SentPatch {
+                          private JsonNullable<BoxDto<@Nullable String>> held =
+                              JsonNullable.undefined();
+
+                          public JsonNullable<BoxDto<@Nullable String>> getHeld() {
+                            return held;
+                          }
+
+                          public void setHeld(JsonNullable<BoxDto<@Nullable String>> held) {
+                            this.held = held;
+                          }
+                        }
+
+                        @GenerateMapping
+                        interface SentUpdate extends UpdateSpec<Sent, SentPatch> {}
+
+                        record Plain(Box<@Nullable String> held) {}
+
+                        @GenerateMapping
+                        interface PlainUpdate extends UpdateSpec<Plain, SentPatch> {}
+
                         record Page<T>(List<T> items) {}
 
                         record PageDto<TDto>(List<TDto> items) {}
@@ -616,6 +648,14 @@ class TypeUseAnnotationSurvivalTest {
                         interface CatalogueMapping
                             extends MappingSpec<Catalogue<String>, CatalogueDto<String>> {}
 
+                        record Shelves<X>(Page<Page<Box<@Nullable X>>> shelves) {}
+
+                        record ShelvesDto<X>(PageDto<PageDto<BoxDto<@Nullable X>>> shelves) {}
+
+                        @GenerateMapping
+                        interface ShelvesMapping
+                            extends MappingSpec<Shelves<String>, ShelvesDto<String>> {}
+
                         record Inner(Box<@Nullable String> box) {}
 
                         record Flat(String id, Inner inner) {}
@@ -632,8 +672,9 @@ class TypeUseAnnotationSurvivalTest {
 
       assertThat(compilation).succeeded();
       // Read under Outer<String>, each component lost its @Nullable, and so did the binding; the
-      // witness is named from the component's declaration instead: the whole component, a List's
-      // element, and an array element of a spec whose domain names T[].
+      // witness is named from the component's declaration instead: the whole component, the
+      // element of a List and of an Optional, and an array element of a spec whose domain names
+      // T[].
       assertGeneratedCodeContains(
           compilation,
           "com.example.NestOuterMappingImpl",
@@ -671,19 +712,304 @@ class TypeUseAnnotationSurvivalTest {
           compilation,
           "com.example.NestPatchedUpdateImpl",
           "NestBoxMappingImpl.<@Nullable String>instance()");
+      // And a value sent through a JsonNullable is the component, or what its Optional holds.
+      for (String impl : List.of("Sent", "Plain")) {
+        assertGeneratedCodeContains(
+            compilation,
+            "com.example.Nest" + impl + "UpdateImpl",
+            "NestBoxMappingImpl.<@Nullable String>instance()");
+      }
       // A variable only the wire names, an element-mapped spec's wire element, is named from the
       // wire record's component, as the domain's are from the domain's.
       assertGeneratedCodeContains(
           compilation,
           "com.example.NestCatalogueMappingImpl",
           "NestCodecPageMappingImpl.<Nest.Box<@Nullable String>, Nest.BoxDto<@Nullable String>>of(");
-      // A flattened group's inner component is no component of the domain, so its variable keeps
-      // the binding, which is the inner record's declaration: the wire names only variables the
-      // registered spec's domain does not.
+      // So is what a composition nests in turn, at each depth.
+      assertGeneratedCodeContains(
+          compilation,
+          "com.example.NestShelvesMappingImpl",
+          "NestCodecPageMappingImpl.<Nest.Page<Nest.Box<@Nullable String>>,"
+              + " Nest.PageDto<Nest.BoxDto<@Nullable String>>>of("
+              + "NestCodecPageMappingImpl.<Nest.Box<@Nullable String>,"
+              + " Nest.BoxDto<@Nullable String>>of(");
+      // A flattened group's inner component is named from the inner record's declaration.
       assertGeneratedCodeContains(
           compilation,
           "com.example.NestFlatMappingImpl",
           "NestBoxMappingImpl.<@Nullable String>instance()");
+    }
+
+    @Test
+    @DisplayName(
+        "@GenerateMapping names a type witness from the pair's place, not from a like type")
+    void generateMappingNamesAWitnessFromThePairsPlace() {
+      Compilation compilation =
+          javac()
+              .withProcessors(new MappingProcessor())
+              .compile(
+                  source(
+                      "com.example.Place",
+                      """
+                      package com.example;
+
+                      import java.util.List;
+                      import java.util.Map;
+                      import java.util.Optional;
+                      import org.higherkindedj.optics.annotations.Flatten;
+                      import org.higherkindedj.optics.annotations.GenerateMapping;
+                      import org.higherkindedj.optics.annotations.MappingSpec;
+                      import org.higherkindedj.optics.annotations.OptionalBridge;
+                      import org.higherkindedj.optics.validated.ValidatedPrism;
+                      import org.jspecify.annotations.NonNull;
+                      import org.jspecify.annotations.Nullable;
+
+                      public interface Place {
+                        @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+                        @interface Mark {}
+
+                        record Box<T>(T value) {}
+
+                        record BoxDto<T>(T value) {}
+
+                        @GenerateMapping
+                        interface BoxMapping<T> extends MappingSpec<Box<T>, BoxDto<T>> {}
+
+                        record Slots<X>(Map<Box<X>, Box<@Nullable X>> slots) {}
+
+                        record SlotsDto<X>(Map<Box<X>, BoxDto<@Nullable X>> slots) {}
+
+                        @GenerateMapping
+                        interface SlotsMapping<X> extends MappingSpec<Slots<X>, SlotsDto<X>> {}
+
+                        record Bridged<X>(
+                            Optional<Map<Box<X>, Box<@Nullable X>>> slots,
+                            Optional<? extends Map<Box<X>, Box<@Nullable X>>> wild) {}
+
+                        record BridgedDto<X>(
+                            @Nullable Map<Box<X>, BoxDto<@Nullable X>> slots,
+                            @Nullable Map<Box<X>, BoxDto<@Nullable X>> wild) {}
+
+                        @GenerateMapping
+                        interface BridgedMapping<X> extends MappingSpec<Bridged<X>, BridgedDto<X>> {
+                          @OptionalBridge
+                          Optional<Map<Box<X>, Box<@Nullable X>>> slots();
+
+                          @OptionalBridge
+                          Optional<? extends Map<Box<X>, Box<@Nullable X>>> wild();
+                        }
+
+                        record Group<X>(Map<Box<X>, Box<@Nullable X>> slots) {}
+
+                        record Flat(String id, Group<String> group) {}
+
+                        record FlatDto(String id, Map<Box<String>, BoxDto<@Nullable String>> slots) {}
+
+                        @GenerateMapping
+                        interface FlatMapping extends MappingSpec<Flat, FlatDto> {
+                          @Flatten
+                          Group<String> group();
+                        }
+
+                        record Pair<A, B>(A first, B second) {}
+
+                        record PairDto<A, B>(A first, B second) {}
+
+                        @GenerateMapping
+                        interface PairMapping<A, B, C, D>
+                            extends MappingSpec<Pair<A, B>, PairDto<C, D>> {
+                          ValidatedPrism<C, A> first();
+
+                          ValidatedPrism<D, B> second();
+                        }
+
+                        record Two<X>(Pair<Box<X>, Box<@Nullable X>> pair) {}
+
+                        record TwoDto<X>(PairDto<BoxDto<X>, BoxDto<@Nullable X>> pair) {}
+
+                        @GenerateMapping
+                        interface TwoMapping<X> extends MappingSpec<Two<X>, TwoDto<X>> {}
+
+                        record Held(Pair<Box<String>, Box<@Nullable String>> pair) {}
+
+                        class HeldBean {
+                          private PairDto<BoxDto<String>, BoxDto<@Nullable String>> pair;
+
+                          public PairDto<BoxDto<String>, BoxDto<@Nullable String>> getPair() {
+                            return pair;
+                          }
+
+                          public void setPair(PairDto<BoxDto<String>, BoxDto<@Nullable String>> pair) {
+                            this.pair = pair;
+                          }
+                        }
+
+                        @GenerateMapping
+                        interface HeldMapping extends MappingSpec<Held, HeldBean> {}
+
+                        class Outer<O> {
+                          class In<I> {}
+
+                          class Plain {}
+                        }
+
+                        record Bag<A>(
+                            Box<@Nullable A> item,
+                            Box<@Nullable A[]> row,
+                            Box<Outer<@Nullable A>.In<A>> in,
+                            Box<Outer<@Nullable A>.Plain> plain,
+                            Box<@NonNull A> solid,
+                            Box<@Mark A> marked,
+                            Box<@Nullable List<A>> list,
+                            Box<Outer<? extends A>.Plain> below,
+                            Box<Outer<? super A>.Plain> above,
+                            Box<A @Nullable []> cells,
+                            Box<Outer<A>.@Nullable In<A>> inner) {}
+
+                        record BagDto<A>(
+                            BoxDto<@Nullable A> item,
+                            BoxDto<@Nullable A[]> row,
+                            BoxDto<Outer<@Nullable A>.In<A>> in,
+                            BoxDto<Outer<@Nullable A>.Plain> plain,
+                            BoxDto<@NonNull A> solid,
+                            BoxDto<@Mark A> marked,
+                            BoxDto<@Nullable List<A>> list,
+                            BoxDto<Outer<? extends A>.Plain> below,
+                            BoxDto<Outer<? super A>.Plain> above,
+                            BoxDto<A @Nullable []> cells,
+                            BoxDto<Outer<A>.@Nullable In<A>> inner) {}
+
+                        @GenerateMapping
+                        interface BagMapping<A> extends MappingSpec<Bag<A>, BagDto<A>> {
+                          ValidatedPrism<BoxDto<@Nullable A>, Box<@Nullable A>> item();
+
+                          ValidatedPrism<BoxDto<@Nullable A[]>, Box<@Nullable A[]>> row();
+
+                          ValidatedPrism<BoxDto<Outer<@Nullable A>.In<A>>, Box<Outer<@Nullable A>.In<A>>> in();
+
+                          ValidatedPrism<BoxDto<Outer<@Nullable A>.Plain>, Box<Outer<@Nullable A>.Plain>>
+                              plain();
+
+                          ValidatedPrism<BoxDto<@NonNull A>, Box<@NonNull A>> solid();
+
+                          ValidatedPrism<BoxDto<@Mark A>, Box<@Mark A>> marked();
+
+                          ValidatedPrism<BoxDto<@Nullable List<A>>, Box<@Nullable List<A>>> list();
+
+                          ValidatedPrism<
+                                  BoxDto<Outer<? extends A>.Plain>,
+                                  Box<Outer<? extends A>.Plain>>
+                              below();
+
+                          ValidatedPrism<BoxDto<Outer<? super A>.Plain>, Box<Outer<? super A>.Plain>>
+                              above();
+
+                          ValidatedPrism<BoxDto<A @Nullable []>, Box<A @Nullable []>> cells();
+
+                          ValidatedPrism<
+                                  BoxDto<Outer<A>.@Nullable In<A>>, Box<Outer<A>.@Nullable In<A>>>
+                              inner();
+                        }
+
+                        class Plate {
+                          class Rim {}
+
+                          class Dish<D> {}
+                        }
+
+                        record Bags<X>(
+                            Bag<X> bag,
+                            Bag<@Nullable X> holed,
+                            Bag<@Mark X> marks,
+                            Bag<@Mark Plate.Rim> rims,
+                            Bag<@Mark Plate.Dish<X>> dishes,
+                            Bag<@Mark String> texts,
+                            Bag<Outer<X>.Plain> plains) {}
+
+                        record BagsDto<X>(
+                            BagDto<X> bag,
+                            BagDto<@Nullable X> holed,
+                            BagDto<@Mark X> marks,
+                            BagDto<@Mark Plate.Rim> rims,
+                            BagDto<@Mark Plate.Dish<X>> dishes,
+                            BagDto<@Mark String> texts,
+                            BagDto<Outer<X>.Plain> plains) {}
+
+                        @GenerateMapping
+                        interface BagsMapping<X> extends MappingSpec<Bags<X>, BagsDto<X>> {}
+                      }
+                      """));
+
+      assertThat(compilation).succeeded();
+      // A Map's value, where the key is the same type but for its annotations: lifted, inside a
+      // bridged Optional, a wildcard's too, and in a flattened group.
+      for (String impl : List.of("Slots", "Bridged")) {
+        assertGeneratedCodeContains(
+            compilation,
+            "com.example.Place" + impl + "MappingImpl",
+            "PlaceBoxMappingImpl.<@Nullable X>instance()");
+        assertGeneratedCodeDoesNotContain(
+            compilation, "com.example.Place" + impl + "MappingImpl", "PlaceBoxMappingImpl.<X>");
+      }
+      assertGeneratedCodeContains(
+          compilation,
+          "com.example.PlaceFlatMappingImpl",
+          "PlaceBoxMappingImpl.<@Nullable String>instance()");
+      assertGeneratedCodeDoesNotContain(
+          compilation, "com.example.PlaceFlatMappingImpl", "PlaceBoxMappingImpl.<String>");
+      // Two element pairs of one type but for their annotations, each named from its own leaf.
+      assertGeneratedCodeContains(
+          compilation,
+          "com.example.PlaceTwoMappingImpl",
+          "of(PlaceBoxMappingImpl.<X>instance().asValidatedPrism(),"
+              + " PlaceBoxMappingImpl.<@Nullable X>instance().asValidatedPrism())");
+      // A bean's property is no record component, so what only the wire names keeps its binding.
+      assertGeneratedCodeContains(
+          compilation,
+          "com.example.PlaceHeldMappingImpl",
+          "PlacePairMappingImpl.<Place.Box<String>, Place.Box<@Nullable String>,"
+              + " Place.BoxDto<String>, Place.BoxDto<@Nullable String>>of("
+              + "PlaceBoxMappingImpl.<String>instance().asValidatedPrism(),"
+              + " PlaceBoxMappingImpl.<@Nullable String>instance().asValidatedPrism())");
+      // What a leaf writes on its spec's variable is kept beside what the variable stands for, in
+      // an array and an enclosing type too, and is written once where both write it.
+      assertGeneratedCodeContains(
+          compilation,
+          "com.example.PlaceBagsMappingImpl",
+          "PlaceBagMappingImpl.<X>of(PlaceBoxMappingImpl.<@Nullable X>instance().asValidatedPrism(),"
+              + " PlaceBoxMappingImpl.<@Nullable X[]>instance().asValidatedPrism(),"
+              + " PlaceBoxMappingImpl.<Place.Outer<@Nullable X>.In<X>>instance().asValidatedPrism(),"
+              + " PlaceBoxMappingImpl.<Place.Outer<@Nullable X>.Plain>instance().asValidatedPrism(),"
+              + " PlaceBoxMappingImpl.<@NonNull X>instance().asValidatedPrism(),"
+              + " PlaceBoxMappingImpl.<@Place.Mark X>instance().asValidatedPrism(),"
+              + " PlaceBoxMappingImpl.<@Nullable List<X>>instance().asValidatedPrism(),"
+              + " PlaceBoxMappingImpl.<Place.Outer<? extends X>.Plain>instance().asValidatedPrism(),"
+              + " PlaceBoxMappingImpl.<Place.Outer<? super X>.Plain>instance().asValidatedPrism(),"
+              + " PlaceBoxMappingImpl.<X @Nullable []>instance().asValidatedPrism(),"
+              + " PlaceBoxMappingImpl.<Place.Outer<X>.@Nullable In<X>>instance().asValidatedPrism())");
+      assertGeneratedCodeContains(
+          compilation,
+          "com.example.PlaceBagsMappingImpl",
+          "PlaceBagMappingImpl.<@Nullable X>of(PlaceBoxMappingImpl.<@Nullable X>instance()");
+      // The leaf's own word on null decides over the argument's, and any other annotation joins it.
+      assertGeneratedCodeContains(
+          compilation,
+          "com.example.PlaceBagsMappingImpl",
+          "PlaceBoxMappingImpl.<@NonNull X>instance().asValidatedPrism(),"
+              + " PlaceBoxMappingImpl.<@Nullable @Place.Mark X>instance().asValidatedPrism(),"
+              + " PlaceBoxMappingImpl.<@Nullable List<@Nullable X>>instance().asValidatedPrism()");
+      // What is written on a class the argument is nested in is no annotation of the argument's.
+      for (String argument :
+          List.of(
+              "Place.@Place.Mark Plate.@Nullable Rim",
+              "Place.@Place.Mark Plate.@Nullable Dish<X>",
+              "@Place.Mark @Nullable String",
+              "Place.Outer<X>.@Nullable Plain")) {
+        assertGeneratedCodeContains(
+            compilation,
+            "com.example.PlaceBagsMappingImpl",
+            "PlaceBoxMappingImpl.<" + argument + ">instance()");
+      }
     }
 
     @Test
@@ -907,6 +1233,53 @@ class TypeUseAnnotationSurvivalTest {
   @Nested
   @DisplayName("an annotation the generated file cannot name is left off")
   class UnnameableAnnotations {
+
+    @Test
+    @DisplayName("an annotation whose value would end the generated Javadoc is left off")
+    void anAnnotationWhoseValueWouldEndTheJavadocIsLeftOff() {
+      // Generated Javadoc names the type a method returns, so the value of 'closes' would end the
+      // comment there. The one beside it only looks alike, and stays.
+      Compilation compilation =
+          javac()
+              .withProcessors(new LensProcessor(), new FocusProcessor())
+              .compile(
+                  source(
+                      "com.example.Matches",
+                      """
+                         package com.example;
+
+                         import java.lang.annotation.ElementType;
+                         import java.lang.annotation.Target;
+
+                         @Target(ElementType.TYPE_USE)
+                         public @interface Matches {
+                           String[] value();
+                         }
+                         """),
+                  source(
+                      "com.example.Route",
+                      """
+                         package com.example;
+
+                         import org.higherkindedj.optics.annotations.GenerateFocus;
+                         import org.higherkindedj.optics.annotations.GenerateLenses;
+
+                         @GenerateLenses
+                         @GenerateFocus
+                         public record Route(
+                             @Matches({"a", "/api/*/items"}) String closes,
+                             @Matches("/api/*") String stays) {}
+                         """));
+
+      assertThat(compilation).succeeded();
+      assertGeneratedCodeContains(
+          compilation, "com.example.RouteLenses", "public static Lens<Route, String> closes()");
+      // Read raw: the other assertion strips comments, and "/api/*" looks like the start of one.
+      assertGeneratedCodeContainsRaw(
+          compilation,
+          "com.example.RouteLenses",
+          "public static Lens<Route, @Matches(\"/api/*\") String> stays()");
+    }
 
     @Test
     @DisplayName("a package-private annotation is kept at home and left off elsewhere")

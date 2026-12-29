@@ -11,12 +11,12 @@ import org.jspecify.annotations.Nullable;
  * in the controller first.
  *
  * <pre>{@code
- * <th:block th:with="prev=${#maybe.orNull(page.previous)}">
- *   <a th:if="${prev != null}" th:href="@{/steps/{n}(n=${prev.number})}"
- *      th:text="${prev.title}">Back</a>
- * </th:block>
  * <span th:text="${#maybe.orElse(page.subtitle, 'Untitled')}">Subtitle</span>
+ * <span th:text="${#maybe.orNull(page.previous)?.title}">The step before</span>
  * }</pre>
+ *
+ * <p>To render an element only for a {@code Maybe} that holds a value, use {@link HkjDialect}'s
+ * {@code hkj:just}, which binds the value too.
  *
  * <p>Thymeleaf evaluates expressions with SpEL under Spring, and SpEL has no lambda syntax, so a
  * template cannot pass a function to {@code map} or {@code fold}. {@link #orNull} with SpEL's

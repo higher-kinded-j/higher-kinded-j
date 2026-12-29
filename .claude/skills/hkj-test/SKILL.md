@@ -17,6 +17,17 @@ You are helping a developer write tests against Higher-Kinded-J types. The `hkj-
 
 ## Adding the Dependency
 
+With the HKJ Gradle plugin, one setting adds it on `testImplementation` at the plugin's version:
+
+```kotlin
+// build.gradle.kts
+hkj {
+    testAssertions = true
+}
+```
+
+Without the plugin, or with Maven, add it by hand:
+
 ```kotlin
 // build.gradle.kts
 dependencies {
@@ -350,7 +361,7 @@ class OrderOpticsLawsTest {
 - `assertAffineLaws(...)`: same distinctness rule on `a1`/`a2`, and the order of the two values does not matter; `presentSource` must have a target and `absentSource` must not. It checks the laws every lawful affine keeps: on the absent target, `modify` changes nothing, set-set holds, and `set` either changes nothing or writes a value that reads back, since an affine that can build the value (`Affines.some()`, `Lens.andThen(Prism)`) writes it. Add `assertSetNoOpWhenAbsent` for an affine that must leave an absent target alone.
 - `assertPrismLaws(...)` / `assertValidatedPrismLaws(...)`: the first source must match/parse, the second must not.
 
-The individual laws are also exposed if you want them as separate test methods: `LensLaws.assertGetSet` / `assertSetGet` / `assertSetSet`, `IsoLaws.assertGetReverseGet` / `assertReverseGetGet`, `PrismLaws.assertBuildMatch` / `assertMatchBuild` / `assertNoMatch`, `AffineLaws.assertGetSetWhenPresent` / `assertSetGetWhenPresent` / `assertSetSetWhenPresent` / `assertModifyNoOpWhenAbsent` / `assertSetWhenAbsentLeavesOrWrites` / `assertSetSetWhenAbsent` / `assertSetNoOpWhenAbsent` (opt-in), `TraversalLaws.assertIdentity` / `assertFusion`, `ValidatedPrismLaws.assertParseBuild` / `assertBuildParse` / `assertNoParse`.
+The individual laws are also exposed if you want them as separate test methods: `LensLaws.assertGetSet` / `assertSetGet` / `assertSetSet`, `IsoLaws.assertGetReverseGet` / `assertReverseGetGet`, `PrismLaws.assertBuildMatch` / `assertMatchBuild` / `assertNoMatch`, `AffineLaws.assertGetSetWhenPresent` / `assertSetGetWhenPresent` / `assertSetSetWhenPresent` / `assertModifyNoOpWhenAbsent` / `assertSetWhenAbsentLeavesOrWrites` / `assertSetSetWhenAbsent` / `assertSetNoOpWhenAbsent` (opt-in), `TraversalLaws.assertIdentity` / `assertFusion` / `assertModifyConsistentWithModifyF`, `ValidatedPrismLaws.assertParseBuild` / `assertBuildParse` / `assertNoParse`.
 
 ### MappingLaws (`@GenerateMapping`)
 

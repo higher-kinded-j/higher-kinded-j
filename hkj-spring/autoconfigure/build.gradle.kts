@@ -44,6 +44,8 @@ dependencies {
   testImplementation(libs.spring.boot.starter.test)
   // @WebMvcTest, for the slice tests that prove the starter's slice imports files
   testImplementation(libs.spring.boot.webmvc.test)
+  // A server, for the test that a path from a plain @Controller ends its response whole
+  testRuntimeOnly(libs.spring.boot.starter.tomcat)
   testImplementation(platform(libs.junit.bom))
   testImplementation(libs.junit.jupiter)
   testRuntimeOnly(libs.junit.platform.launcher)
@@ -53,6 +55,7 @@ dependencies {
   testImplementation(libs.jackson.databind)
   testImplementation(libs.spring.boot.jackson)
   testImplementation(libs.bundles.spring.actuator)
+  testImplementation(libs.spring.boot.micrometer.metrics)
   testImplementation(libs.bundles.spring.security)
   testImplementation(libs.spring.boot.starter.validation)
   testImplementation(libs.archunit)

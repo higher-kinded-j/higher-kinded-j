@@ -146,11 +146,13 @@ public class Tutorial07_GeneratedOptics {
    * Exercise 1: Using {@code @GenerateLenses}.
    *
    * <pre>
-   *   // Nudge:    Three generated calls: name() to read, age() to set, withEmail to use the helper.
-   *   // Strategy: PersonLenses.name().get(person)
+   *   // Nudge:    The generated class reads a field, sets a field, and has a shortcut for setting
+   *   //           one.
+   *   // Strategy: get, on the name lens, takes the person. set, on the age lens, takes the new age
+   *   //           and the person. withEmail, on PersonLenses, takes the person and the new email.
+   *   // Spoiler:  PersonLenses.name().get(person)
    *   //           PersonLenses.age().set(31, person)
    *   //           PersonLenses.withEmail(person, "new@example.com")
-   *   // Spoiler:  see hint above.
    * </pre>
    */
   @Test
@@ -180,16 +182,13 @@ public class Tutorial07_GeneratedOptics {
 
     Person person = new Person("Alice", 30, "alice@example.com");
 
-    // TODO: Replace null with generated lens access
-    // Hint: PersonLenses.name().get(person)
+    // TODO: Read the person's name with the generated lens
     String name = answerRequired();
 
-    // TODO: Replace null with generated lens modification
-    // Hint: PersonLenses.age().set(31, person)
+    // TODO: Set the person's age to 31 with the generated lens
     Person updated = answerRequired();
 
-    // TODO: Replace null with generated helper method
-    // Hint: PersonLenses.withEmail(person, "new@example.com")
+    // TODO: Change the email to "new@example.com" with the generated helper method
     Person updated2 = answerRequired();
 
     assertThat(name).isEqualTo("Alice");
@@ -201,10 +200,12 @@ public class Tutorial07_GeneratedOptics {
    * Exercise 2: Using {@code @GeneratePrisms}.
    *
    * <pre>
-   *   // Nudge:    Two generated prisms: success() and failure().
-   *   // Strategy: ResultPrisms.success().getOptional(result)
+   *   // Nudge:    Each variant has its own prism, which can take the variant out of a Result2 or
+   *   //           make a Result2 from it.
+   *   // Strategy: getOptional, on the success prism, takes the result. build, on the failure
+   *   //           prism, takes a new Failure2.
+   *   // Spoiler:  ResultPrisms.success().getOptional(result)
    *   //           ResultPrisms.failure().build(new Failure2("Error"))
-   *   // Spoiler:  exactly that.
    * </pre>
    */
   @Test
@@ -223,15 +224,13 @@ public class Tutorial07_GeneratedOptics {
 
     Result2 result = new Success2("Operation completed");
 
-    // TODO: Replace null with generated prism access
-    // Hint: ResultPrisms.success().getOptional(result)
+    // TODO: Extract the Success2 from result with the generated prism
     Optional<Success2> successOpt = answerRequired();
 
     assertThat(successOpt.isPresent()).isTrue();
     assertThat(successOpt.get().message()).isEqualTo("Operation completed");
 
-    // TODO: Replace null with generated prism construction
-    // Hint: ResultPrisms.failure().build(new Failure2("Error"))
+    // TODO: Construct a Result2 that failed with the error "Error", using the generated prism
     Result2 failure = answerRequired();
 
     assertThat(failure).isInstanceOf(Failure2.class);
@@ -242,8 +241,8 @@ public class Tutorial07_GeneratedOptics {
    *
    * <pre>
    *   // Nudge:    Generated traversal for the items field.
-   *   // Strategy: CartTraversals.items()
-   *   // Spoiler:  exactly that.
+   *   // Strategy: items, on CartTraversals, takes no arguments.
+   *   // Spoiler:  CartTraversals.items()
    * </pre>
    */
   @Test
@@ -264,8 +263,7 @@ public class Tutorial07_GeneratedOptics {
 
     Cart cart = new Cart(List.of(new Item("Widget", 10.0), new Item("Gadget", 20.0)));
 
-    // TODO: Replace null with generated traversal to access all items
-    // Hint: CartTraversals.items()
+    // TODO: Access all items with the generated traversal
     Traversal<Cart, Item> itemsTraversal = answerRequired();
 
     // Apply 10% discount to all items
@@ -280,10 +278,13 @@ public class Tutorial07_GeneratedOptics {
    * Exercise 4: Compose generated lenses across three records.
    *
    * <pre>
-   *   // Nudge:    Three andThen calls; all three are Lenses so the result is a Lens.
-   *   // Strategy: EmployeeLenses.company().andThen(CompanyLenses.address())
+   *   // Nudge:    One Lens for each step inwards: company, address, city. The result is still a
+   *   //           Lens.
+   *   // Strategy: andThen, on the company lens, takes the address lens. On the result, it takes
+   *   //           the city lens.
+   *   // Spoiler:  EmployeeLenses.company()
+   *   //               .andThen(CompanyLenses.address())
    *   //               .andThen(AddressLenses.city())
-   *   // Spoiler:  exactly that.
    * </pre>
    */
   @Test
@@ -332,9 +333,7 @@ public class Tutorial07_GeneratedOptics {
     Employee emp =
         new Employee("Alice", new Company("TechCorp", new Address("123 Main", "Springfield")));
 
-    // TODO: Replace null with a composition of generated lenses
-    // to access the employee's company's city
-    // Hint: EmployeeLenses.company().andThen(...).andThen(...)
+    // TODO: Compose the generated lenses to access the employee's company's city
     Lens<Employee, String> cityLens = answerRequired();
 
     assertThat(cityLens.get(emp)).isEqualTo("Springfield");
@@ -348,8 +347,8 @@ public class Tutorial07_GeneratedOptics {
    *
    * <pre>
    *   // Nudge:    Generated traversal traverses the map values.
-   *   // Strategy: InventoryTraversals.products()
-   *   // Spoiler:  exactly that.
+   *   // Strategy: products, on InventoryTraversals, takes no arguments.
+   *   // Spoiler:  InventoryTraversals.products()
    * </pre>
    */
   @Test
@@ -374,8 +373,7 @@ public class Tutorial07_GeneratedOptics {
                 "PROD-1", new Product("Widget", 10.0),
                 "PROD-2", new Product("Gadget", 20.0)));
 
-    // TODO: Replace null with generated map traversal
-    // Hint: InventoryTraversals.products()
+    // TODO: Access all products in the map with the generated traversal
     Traversal<Inventory, Product> productsTraversal = answerRequired();
 
     // Increase all prices by 10%
@@ -391,9 +389,9 @@ public class Tutorial07_GeneratedOptics {
    * Exercise 6: Using {@code with*} helpers for convenient updates.
    *
    * <pre>
-   *   // Nudge:    The generated companion exposes with* methods alongside the lens methods.
-   *   // Strategy: UserLenses.withName(user, "Bob")
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    The generated class has a shortcut for each field, beside its lenses.
+   *   // Strategy: withName, on UserLenses, takes the user and the new name.
+   *   // Spoiler:  UserLenses.withName(user, "Bob")
    * </pre>
    */
   @Test
@@ -433,8 +431,7 @@ public class Tutorial07_GeneratedOptics {
     // Using lens.set() (functional style)
     User updated1 = UserLenses.name().set("Bob", user);
 
-    // TODO: Replace null with equivalent using with* helper
-    // Hint: UserLenses.withName(user, "Bob")
+    // TODO: Make the same update with the generated with* helper
     User updated2 = answerRequired();
 
     assertThat(updated1.name()).isEqualTo("Bob");
@@ -448,12 +445,13 @@ public class Tutorial07_GeneratedOptics {
    * Exercise 7: All three generators in one realistic scenario.
    *
    * <pre>
-   *   // Nudge:    Browse the manual classes built below the placeholder; they tell us what
-   *   //           the generated companion would look like for this notification scheme.
-   *   //           Compose the right optics to read each variant's text and to flip 'sent'.
-   *   // Strategy: see the assertions for the exact field names and chains required.
-   *   // Spoiler:  the existing solution file (Tutorial07_GeneratedOptics_Solution) shows the
-   *   //           full pipeline.
+   *   // Nudge:    Go through every notification, keep the emails, and stop at the subject.
+   *   // Strategy: andThen, on the notifications traversal, takes the type lens, then the email
+   *   //           prism, then the subject lens, each lifted by asTraversal.
+   *   // Spoiler:  NotificationQueueTraversals.notifications()
+   *   //               .andThen(NotificationLenses.type().asTraversal())
+   *   //               .andThen(NotificationTypePrisms.email().asTraversal())
+   *   //               .andThen(EmailLenses.subject().asTraversal())
    * </pre>
    */
   @Test
@@ -531,15 +529,11 @@ public class Tutorial07_GeneratedOptics {
                 new Notification("2", new SMS7("555-1234", "Code: 1234"), false),
                 new Notification("3", new Email7("admin@example.com", "Alert"), false)));
 
-    // TODO: Replace null with a composition that:
+    // TODO: Build a composition that:
     // 1. Traverses all notifications
     // 2. Filters to Email types only
     // 3. Gets the email subject
-    var emailSubjectsTraversal =
-        NotificationQueueTraversals.notifications()
-            .andThen(NotificationLenses.type().asTraversal())
-            .andThen(NotificationTypePrisms.email().asTraversal())
-            .andThen(EmailLenses.subject().asTraversal());
+    Traversal<NotificationQueue, String> emailSubjectsTraversal = answerRequired();
 
     List<String> subjects = Traversals.getAll(emailSubjectsTraversal, queue);
     assertThat(subjects).containsExactly("Welcome", "Alert");

@@ -31,6 +31,7 @@ import org.higherkindedj.spring.http.ErrorStatus;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -230,6 +231,16 @@ public class ShopController {
    */
   @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   public VStreamPath<Item> stream() {
+    throw new UnsupportedOperationException("described, never called");
+  }
+
+  /**
+   * Streams the items as events with ids of their own.
+   *
+   * @return the events, one for each item
+   */
+  @GetMapping(value = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+  public VStreamPath<ServerSentEvent<Item>> events() {
     throw new UnsupportedOperationException("described, never called");
   }
 
@@ -477,6 +488,16 @@ public class ShopController {
    */
   @GetMapping("/report")
   public Report report() {
+    throw new UnsupportedOperationException("described, never called");
+  }
+
+  /**
+   * Returns a DTO that refers to itself through the Higher-Kinded-J types.
+   *
+   * @return the category
+   */
+  @GetMapping("/category")
+  public Category category() {
     throw new UnsupportedOperationException("described, never called");
   }
 

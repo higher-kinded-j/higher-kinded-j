@@ -49,7 +49,7 @@ Pricing an order in euros needs two lookups, each from a slow service, and `supp
 
 ## On a `CompletableFuturePath` {#on-a-completablefuturepath}
 
-`Path.future` puts a future on a `CompletableFuturePath`. `recover` gives a value in place of a failure, here `CACHED_RATE`, 1.15, the rate to use when the rate service cannot answer. `parZipWith` joins the result with another Path's, and `join()` waits for the answer. `via` chains a step that needs the previous result, as `thenCompose` does, and [Coming from CompletableFuture: Recipe 4](../effect/migration_cookbook.md#recipe-4-completablefuture-nesting-to-completablefuturepath) turns a nested chain into one. These are the extra imports:
+`Path.future` puts a future on a `CompletableFuturePath`. `recover` gives a value in place of a failure, here `CACHED_RATE`, 1.15, the rate to use when the rate service cannot answer. `parZipWith` joins the result with another Path's, and `join()` waits for the answer. `via` chains a step that needs the previous result, as `thenCompose` does, and [Coming from CompletableFuture: Recipe 4](../effect/migration_cookbook.md#recipe-4-completablefuture-nesting-to-completablefuturepath) turns nested futures into a level chain. These are the extra imports:
 
 <!-- verify -->
 ```java

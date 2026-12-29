@@ -10,6 +10,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -39,6 +40,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 @DisplayName("VStream close() forwarding and replay")
 class VStreamCloseAndReplayTest {
+
+  private static final Duration ONE_SECOND = Duration.ofSeconds(1);
+  private static final Watermark IN_ORDER = Watermark.boundedLateness(Duration.ZERO);
 
   /** A four-element stream that counts how often its finaliser runs. */
   private static VStream<Integer> finalised(AtomicInteger runs) {
@@ -301,6 +305,7 @@ class VStreamCloseAndReplayTest {
         operator("chunk", s -> s.chunk(2)),
         operator("chunkWhile", s -> s.chunkWhile((a, b) -> false)),
         operator("mapChunked", s -> s.mapChunked(2, NonEmptyList::toJavaList)),
+        operator("windowByTime", s -> s.windowByTime(ONE_SECOND, Instant::ofEpochSecond, IN_ORDER)),
         operator("concat", s -> s.concat(VStream.of(9))),
         operator("append", s -> s.append(9)),
         operator("zipWith", s -> s.zipWith(VStream.of(1, 2, 3, 4), Integer::sum)),
@@ -358,7 +363,8 @@ class VStreamCloseAndReplayTest {
         operator("peek", s -> s.peek(x -> boom())),
         operator("flatMap", s -> s.flatMap(x -> boom())),
         operator("zipWith", s -> s.zipWith(VStream.of(1, 2, 3, 4), (a, b) -> boom())),
-        operator("chunkWhile", s -> s.chunkWhile((a, b) -> boom())));
+        operator("chunkWhile", s -> s.chunkWhile((a, b) -> boom())),
+        operator("windowByTime", s -> s.windowByTime(ONE_SECOND, x -> boom(), IN_ORDER)));
   }
 
   static Stream<Arguments> checkedFailurePaths() {
@@ -543,6 +549,113 @@ class VStreamCloseAndReplayTest {
 
       assertThat(left).hasValue(1);
       assertThat(right).hasValue(0);
+    }
+
+    /** A stream written by hand, whose own {@code close()} nothing after its head repeats. */
+    private static VStream<Integer> handWritten(
+        AtomicInteger closes, VTask<VStream.Step<Integer>> pull) {
+      return new VStream<>() {
+        @Override
+        public VTask<Step<Integer>> pull() {
+          return pull;
+        }
+
+        @Override
+        public VTask<Unit> close() {
+          return VTask.exec(closes::incrementAndGet);
+        }
+      };
+    }
+
+    @Test
+    @DisplayName("zipWith closes the second stream when the first pair fails, after a skip too")
+    void zipWithClosesTheSecondStreamWhenTheFirstPairFails() {
+      AtomicInteger closes = new AtomicInteger();
+      VStream<Integer> second =
+          handWritten(closes, VTask.succeed(new VStream.Step.Emit<>(1, VStream.empty())));
+      // The filter gives a skip, so the zip has read only its first stream when it pairs
+      VStream<Integer> zipped =
+          VStream.of(1, 2).filter(x -> x > 1).zipWith(second, (a, b) -> boom());
+
+      assertThatThrownBy(() -> zipped.toList().run()).isInstanceOf(IllegalStateException.class);
+      assertThat(closes).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("zipWith closes the first stream when the second one's pull() throws")
+    void zipWithClosesTheFirstStreamWhenTheSecondThrows() {
+      AtomicInteger runs = new AtomicInteger();
+      VStream<Integer> broken =
+          () -> {
+            throw new IllegalStateException("build");
+          };
+
+      VStream<Integer> zipped = finalised(runs).zipWith(broken, Integer::sum);
+
+      assertThatThrownBy(() -> zipped.toList().run()).hasMessage("build");
+      assertThat(runs).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("interleave closes the second stream when its first pull fails")
+    void interleaveClosesTheSecondStreamWhenItsFirstPullFails() {
+      AtomicInteger closes = new AtomicInteger();
+      VStream<Integer> second =
+          handWritten(closes, VTask.fail(new IllegalStateException("second")));
+
+      assertThatThrownBy(() -> VStream.of(1, 2).interleave(second).toList().run())
+          .hasMessage("second");
+      assertThat(closes).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("interleave closes the first stream when the run stops at a failed second element")
+    void interleaveClosesTheFirstStreamAfterAFailedSecondElement() {
+      AtomicInteger runs = new AtomicInteger();
+      VStream<Integer> second =
+          VStream.of(9).mapTask(_ -> VTask.fail(new IllegalStateException("element")));
+
+      List<Integer> taken =
+          finalised(runs).interleave(second).take(2).recover(_ -> -1).toList().run();
+
+      assertThat(taken).containsExactly(1, -1);
+      assertThat(runs).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("interleave closes both streams after a later pull throws")
+    void interleaveClosesBothStreamsAfterALaterPullThrows() {
+      AtomicInteger runs = new AtomicInteger();
+      VStream<Integer> broken =
+          () -> {
+            throw new IllegalStateException("later");
+          };
+
+      assertThatThrownBy(
+              () -> finalised(runs).interleave(VStream.of(3).concat(broken)).toList().run())
+          .hasMessage("later");
+      assertThat(runs).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("interleave reports its pull's failure when closing that stream throws too")
+    void interleaveReportsThePullsFailureWhenCloseThrows() {
+      VStream<Integer> second =
+          new VStream<>() {
+            @Override
+            public VTask<Step<Integer>> pull() {
+              return VTask.fail(new IllegalStateException("pull"));
+            }
+
+            @Override
+            public VTask<Unit> close() {
+              throw new IllegalStateException("close");
+            }
+          };
+
+      assertThatThrownBy(() -> VStream.of(1, 2).interleave(second).toList().run())
+          .hasMessage("pull")
+          .hasSuppressedException(new IllegalStateException("close"));
     }
 
     @Test

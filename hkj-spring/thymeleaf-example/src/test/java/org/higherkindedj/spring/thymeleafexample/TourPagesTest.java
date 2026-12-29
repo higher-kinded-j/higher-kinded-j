@@ -8,6 +8,8 @@ import org.higherkindedj.spring.thymeleafexample.tour.Tour;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -21,6 +23,9 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 class TourPagesTest {
 
   private static final String REQUEST_TYPE = "HX-Request-Type";
+
+  private static final String VARY =
+      "HX-Request, HX-Request-Type, HX-Boosted, HX-History-Restore-Request";
 
   @Autowired private MockMvcTester mvc;
 
@@ -45,7 +50,7 @@ class TourPagesTest {
     void firstStep() {
       assertThat(mvc.get().uri("/steps/1"))
           .hasStatusOk()
-          .hasHeader(HttpHeaders.VARY, REQUEST_TYPE)
+          .hasHeader(HttpHeaders.VARY, VARY)
           .bodyText()
           .contains("<html lang=\"en\">", "Step 1" + of(), "A page that knows where it is")
           .contains("<h1>A tour in " + tour.size() + " steps</h1>")
@@ -96,6 +101,26 @@ class TourPagesTest {
     }
 
     @Test
+    @DisplayName("The step for the hkj: attributes renders one element of each pair")
+    void branchesStep() {
+      assertThat(mvc.get().uri("/steps/6"))
+          .hasStatusOk()
+          .bodyText()
+          .contains("Step 6" + of(), "Rendering one branch of a value")
+          .contains("<span>no nickname</span>", "<span>born in 1815</span>")
+          .contains("<span>not a year: 18x5</span>")
+          .containsOnlyOnce("born in")
+          .doesNotContain("<span>Ada</span>", "<span>not a year</span>");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/steps/1", "/steps/2", "/steps/6", "/steps/99"})
+    @DisplayName("No page carries an attribute or a namespace of the template's own")
+    void leavesNoAttributeBehind(String page) {
+      assertThat(mvc.get().uri(page)).bodyText().doesNotContain("hkj:just=", "th:", "xmlns");
+    }
+
+    @Test
     @DisplayName("The last step links back, and not on")
     void lastStep() {
       int last = tour.size();
@@ -132,11 +157,11 @@ class TourPagesTest {
   class Panel {
 
     @Test
-    @DisplayName("A partial request gets only the panel, which varies with the request type")
+    @DisplayName("A partial request gets only the panel, which varies with the htmx headers")
     void panelAlone() {
       assertThat(mvc.get().uri("/steps/2").header(REQUEST_TYPE, "partial"))
           .hasStatusOk()
-          .hasHeader(HttpHeaders.VARY, REQUEST_TYPE)
+          .hasHeader(HttpHeaders.VARY, VARY)
           .bodyText()
           .startsWith("<section id=\"panel\" class=\"panel\">")
           .contains("Step 2" + of(), "Reading a Maybe in a template", "<dd>Ada</dd>")
@@ -171,7 +196,7 @@ class TourPagesTest {
       int missing = tour.size() + 1;
       assertThat(mvc.get().uri("/steps/{n}", missing))
           .hasStatus(404)
-          .hasHeader(HttpHeaders.VARY, REQUEST_TYPE)
+          .hasHeader(HttpHeaders.VARY, VARY)
           .bodyText()
           .contains("<html lang=\"en\">", "404 Not Found", "There is no step " + missing);
     }

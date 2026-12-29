@@ -22,6 +22,21 @@ import java.lang.annotation.Target;
  *       — generated code rewrites it to {@code A}, the name those methods declare for themselves
  * </ul>
  *
+ * <p>When the interface declares {@code mapK}, the generated {@code Functor} delegates to it.
+ * Otherwise, the processor derives {@code map} from each record's components:
+ *
+ * <ul>
+ *   <li>Components that do not reference the result type parameter are copied unchanged.
+ *   <li>A component that is the result type parameter itself is mapped with {@code f.apply(...)}.
+ *   <li>A {@code Function<X, A>} continuation, where {@code X} does not reference {@code A}, is
+ *       mapped by composing {@code .andThen(f)} (for example {@code Function<String, A>}).
+ * </ul>
+ *
+ * <p>Any other component that references the result type parameter — such as {@code List<A>},
+ * {@code Function<A, String>}, an array ({@code A[]}), or a custom {@code Function} subtype — is
+ * refused at compile time. Declare {@code mapK} on the interface and implement it in each operation
+ * when an algebra uses those shapes or needs custom mapping logic.
+ *
  * <h2>Generated Classes</h2>
  *
  * <p>For an annotated interface {@code FooOp<A>}, the processor generates:
@@ -41,8 +56,9 @@ import java.lang.annotation.Target;
  * <pre>{@code
  * @EffectAlgebra
  * public sealed interface ConsoleOp<A> {
- *     record ReadLine<A>() implements ConsoleOp<A> {}
- *     record PrintLine<A>(String message) implements ConsoleOp<A> {}
+ *     record ReadLine<A>(Function<String, A> k) implements ConsoleOp<A> {}
+ *
+ *     record PrintLine<A>(String message, Function<Unit, A> k) implements ConsoleOp<A> {}
  * }
  * }</pre>
  *

@@ -28,6 +28,32 @@ public record ClientErrorResponse(
     HttpStatusCode status, @Nullable String body, @Nullable HttpHeaders headers) {
 
   /**
+   * The id under which {@link JsonResponseErrorDecoder} offers the response's status code to the
+   * error type it binds. The JSON body rarely says which status it came with; a record component
+   * that asks for it by this id is given it:
+   *
+   * <pre>{@code
+   * record NotFound(@JacksonInject(ClientErrorResponse.STATUS) int status, String message) {}
+   * }</pre>
+   *
+   * <p>The component is an {@code int}, an {@code Integer}, a {@code long} or an {@link
+   * HttpStatusCode}. An {@code HttpStatus} is given only a status that enum names, and any other
+   * fails the decode, as a component of another type does.
+   *
+   * <p>The response's status is used even where the body has a number under the component's name.
+   * Jackson still reads that property, so one that is not a number, as in {@code
+   * {"status":"error"}}, fails the decode. Add {@code useInput = OptBoolean.FALSE} so that Jackson
+   * does not read it.
+   *
+   * <p>Only that decoder offers it. A mapper that binds the record anywhere else, as a test or a
+   * cache does, fails for want of the value. Add {@code optional = OptBoolean.TRUE}, and such a
+   * mapper reads the status from the JSON, as the record wrote it there; type the component {@code
+   * Integer}, which is null where the JSON has none. Or give that mapper a value for the id, with
+   * {@code new InjectableValues.Std().addValue(ClientErrorResponse.STATUS, 404)}.
+   */
+  public static final String STATUS = "hkj.client.status";
+
+  /**
    * Canonical constructor; headers are snapshotted then wrapped read-only so the record is deeply
    * immutable and unaffected by later mutation of the caller's {@link HttpHeaders} instance.
    */

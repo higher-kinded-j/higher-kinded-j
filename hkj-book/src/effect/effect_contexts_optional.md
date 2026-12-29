@@ -1,10 +1,11 @@
 # Optional Contexts: Graceful Absence in Effects
 
-> *"Sum tyms theres mor in the emty than the ful."*
+<!-- source: Russell Hoban, Riddley Walker (1980); wording checked in the novel -->
+> *"Some times theres mor in the emty paper nor there is when you get the writing down on it."*
 >
 > — Russell Hoban, *Riddley Walker*
 
-Hoban's riddler knew that absence can be as meaningful as presence. A database query that returns nothing isn't always an error; sometimes the record genuinely doesn't exist, and that's valuable information. `OptionalContext` and `JavaOptionalContext` model this graceful absence within effectful computations, giving you the compositional power of transformers without forcing non-existence into an error mould.
+Riddley finds more in the blank page than in the writing, and an empty result can say as much as a full one. A database query that returns nothing isn't always an error; sometimes the record genuinely doesn't exist, and that's valuable information. `OptionalContext` and `JavaOptionalContext` model this graceful absence within effectful computations, giving you the compositional power of transformers without forcing non-existence into an error mould.
 
 ~~~admonish info title="What You'll Learn"
 - The difference between `OptionalContext` (Maybe) and `JavaOptionalContext` (java.util.Optional)
@@ -435,7 +436,7 @@ OptionalT<IOKind.Witness, User> optionalTransformer = jCtx.toOptionalT();
 | `toErrorContext(error)` | Convert absence to typed error |
 | `runIO()` | Extract IOPath for execution |
 
-Optional contexts embrace the wisdom that emptiness can be meaningful. Not every missing value is a bug. Sometimes there's more in the empty than the full.
+An empty result is not always a bug. An optional context carries it along the chain, until you give a fallback or turn it into a typed error.
 
 ~~~admonish tip title="See Also"
 - [MaybeT Transformer](../transformers/maybet_transformer.md) - The transformer behind OptionalContext

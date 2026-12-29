@@ -1,0 +1,28 @@
+<!-- Written by BookPathCapabilityTest from hkj-core's class files. Do not edit: the test prints the replacement. -->
+<!-- ANCHOR: paths -->
+| Path | [Recoverable](#recoverable-monaderror) | [Effectful](#effectful-io) | [Accumulating](#accumulating-validated) | [Deferred](#deferred) |
+|------|:---:|:---:|:---:|:---:|
+| [`MaybePath`](path_maybe.md) | ✓ | · | · | · |
+| [`EitherPath`](path_either.md) | ✓ | · | · | · |
+| [`TryPath`](path_try.md) | ✓ | · | · | · |
+| [`ValidationPath`](path_validation.md) | ✓ | · | ✓ | · |
+| [`EitherOrBothPath`](path_either_or_both.md) | ✓ | · | ✓ | · |
+| [`IOPath`](path_io.md) | · | ✓ | · | ✓ |
+| [`VTaskPath`](path_vtask.md) | · | ✓ | · | ✓ |
+| [`VResultPath`](path_vresult.md) | ✓ | · | · | ✓ |
+| [`CompletableFuturePath`](../monads/cf_monad.md#on-a-completablefuturepath) | ✓ | · | · | · |
+| [`IdPath`](../monads/identity.md) | · | · | · | · |
+| [`OptionalPath`](path_maybe.md#optionalpath) | · | · | · | · |
+| [`LazyPath`](../monads/lazy_monad.md#on-a-lazypath) | · | · | · | ✓ |
+| [`ReaderPath`](../monads/reader_monad.md#on-a-readerpath) | · | · | · | ✓ |
+| [`WithStatePath`](../monads/state_monad.md#on-a-withstatepath) | · | · | · | ✓ |
+| [`WriterPath`](../monads/writer_monad.md#on-a-writerpath) | · | · | · | · |
+| [`ListPath`](../monads/list_monad.md#every-combination-or-position-by-position) | · | · | · | · |
+| [`NonDetPath`](../monads/list_monad.md#every-way-to-ship-an-order) | · | · | · | · |
+| [`StreamPath`](../monads/stream_monad.md#on-a-streampath) | · | · | · | ✓ |
+| [`VStreamPath`](path_vstream.md) | · | · | · | ✓ |
+| [`TrampolinePath`](../monads/trampoline_monad.md) | · | · | · | ✓ |
+| [`FreePath`](path_free.md) | · | · | · | ✓ |
+| [`FreeApPath`](path_freeap.md) | · | · | · | ✓ |
+| [`GenericPath`](path_source.md#genericpath) | · | · | · | · |
+<!-- ANCHOR_END: paths -->

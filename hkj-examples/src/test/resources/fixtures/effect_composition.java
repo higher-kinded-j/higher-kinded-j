@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.higherkindedj.hkt.Semigroups;
+import org.higherkindedj.hkt.effect.CompletableFuturePath;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.IOPath;
 import org.higherkindedj.hkt.effect.MaybePath;
@@ -21,6 +22,7 @@ import org.higherkindedj.hkt.effect.PathOps;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.expression.ForPath;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.jspecify.annotations.Nullable;
 
 record User(String name) {
@@ -103,6 +105,8 @@ record Payment(String id) {
     return id;
   }
 }
+
+record Response(int status) {}
 
 record Signup(String name, String email, int age) {}
 
@@ -326,6 +330,21 @@ class Fixture {
 
   static Config fetchFromBackup() {
     return new Config("backup");
+  }
+
+  static final List<CompletableFuturePath<Data>> futures =
+      List.of(Path.futureCompleted(new Data("a")));
+
+  static IOPath<Response> fetchFromRegionA() {
+    return Path.io(() -> new Response(200));
+  }
+
+  static IOPath<Response> fetchFromRegionB() {
+    return Path.io(() -> new Response(200));
+  }
+
+  static IOPath<Response> fetchFromRegionC() {
+    return Path.io(() -> new Response(200));
   }
 
   // ---- accumulating validation ----------------------------------------------------------------

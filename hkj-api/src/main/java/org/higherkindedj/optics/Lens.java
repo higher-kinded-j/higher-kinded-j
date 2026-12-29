@@ -348,6 +348,11 @@ public interface Lens<S extends @Nullable Object, A extends @Nullable Object>
         Kind<F, A> modifiedA = traversal.modifyF(f, a, app);
         return app.map(newA -> self.set(newA, source), modifiedA);
       }
+
+      @Override
+      public S modify(Function<B, B> f, S source) {
+        return self.set(traversal.modify(f, self.get(source)), source);
+      }
     };
   }
 

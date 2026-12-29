@@ -11,7 +11,7 @@ The optic types and most operation names carry over from Haskell's `lens` and Sc
 | In `lens` | In Monocle | Here |
 |---|---|---|
 | `view l s`, `s ^. l` | `lens.get(s)` | `lens.get(s)`, or `path.get(s)` |
-| `over l f s`, `s & l %~ f` | `lens.modify(f)(s)` | `lens.modify(f, s)`; a traversal has no method of its own, so `Traversals.modify(t, f, s)`, or a traversal path's `modifyAll(f, s)` |
+| `over l f s`, `s & l %~ f` | `lens.modify(f)(s)` | `lens.modify(f, s)`, `traversal.modify(f, s)`, or a traversal path's `modifyAll(f, s)` |
 | `set l b s`, `s & l .~ b` | `lens.replace(b)(s)`, which Monocle 2 called `set` | `lens.set(b, s)`, `path.set(b, s)`, or a traversal path's `setAll(b, s)` |
 | `preview l s`, `s ^? l` | `optional.getOption(s)` | `getOptional(s)` on a prism or an affine, `preview(s)` on a fold or a traversal path |
 | `review p b`, `p # b` | `prism.reverseGet(b)` | `prism.build(b)`, and `iso.reverseGet(b)` |
@@ -55,7 +55,7 @@ Monocle's `Optional` is this library's `Affine`, a name chosen so it never reads
 | `filtered p` | `Traversals.filtered(p)`, `traversal.filtered(p)`, or `.filter(p)` on a path |
 | `partsOf t` | `Traversals.partsOf(t)` |
 | `taking n`, `dropping n` | `ListTraversals.taking(n)`, `ListTraversals.dropping(n)`, on a list only; `taking n t` in `lens` limits any traversal |
-| `universe`, from `Plated` | `TreeTraversals.nested(children)`, given the lens onto a node's children. It is a traversal, where `universe` gives a list. There is no `Plated` type class. `transform` is `TreeTraversals.transform(children, f, root)`, a function and not an optic, and `rewrite` has no equivalent |
+| `universe`, from `Plated` | `TreeTraversals.nested(children)`, given the lens onto a node's children. It is a traversal, where `universe` gives a list. There is no `Plated` type class. `transform`, `transformM` and `rewrite` are [functions on `TreeTraversals`](tree_traversals.md#rewriting-bottom-up), not optics. `rewrite` refuses a rule that returns the node it was given |
 | `itraversed`, `iover`, `itoListOf` | `IndexedTraversals.forList()`, `IndexedTraversals.imodify(t, f, s)`, `IndexedTraversals.toIndexedList(t, s)` |
 
 [Filtered Optics](filtered_optics.md), [Limiting Traversals](limiting_traversals.md), [Tree Traversals](tree_traversals.md) and [Indexed Optics](indexed_optics.md) cover each family.

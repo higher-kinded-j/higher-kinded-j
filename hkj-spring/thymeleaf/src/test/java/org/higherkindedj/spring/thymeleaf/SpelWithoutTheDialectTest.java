@@ -48,4 +48,21 @@ class SpelWithoutTheDialectTest {
             "Method call: Attempted to call method isJust(org.higherkindedj.hkt.maybe.Nothing) on"
                 + " null context object");
   }
+
+  @Test
+  @DisplayName("Without the dialect, hkj:just guards nothing, and reaches the page as written")
+  void attributesGuardNothing() {
+    assertThat(render("<b hkj:just=\"${link}\">next</b>", Maybe.nothing()))
+        .isEqualTo("<b hkj:just=\"${link}\">next</b>");
+  }
+
+  @Test
+  @DisplayName("Without the dialect, hkj:just binds nothing, and SpEL says the name is null")
+  void attributesBindNothing() {
+    String template = "<b hkj:just=\"next : ${link}\" th:text=\"${next.title}\">x</b>";
+
+    assertThatThrownBy(() -> render(template, Maybe.just(new Link("Intro"))))
+        .rootCause()
+        .hasMessage("EL1007E: Property or field 'title' cannot be found on null");
+  }
 }

@@ -682,7 +682,11 @@ public VStreamPath<User> streamUsers() {
 3. Each element is written as an SSE `data:` event with JSON payload
 4. A completion event is sent when the stream ends
 5. On error, an SSE error event is sent
-6. If the client disconnects, the request times out or an element fails to serialise, the stream is closed, so its finalisers run
+6. If the request times out, the client disconnects or an element fails to serialise, the stream is closed, so its finalisers run
+
+The stream serialises events on its virtual thread and hands them to a separate virtual thread for writing. The queue holds up to 32 frames, with a frame possibly being prepared and another being written. The writer flushes when the queue drains or after 32 frames, and writes the completion or error frame after the preceding events. A disconnect is detected on a write or flush, or when the container ends the request. Network buffering can allow arbitrarily many further pulls after the client leaves and before the disconnect is detected. Once stopped, the stream discards queued frames and interrupts a pull in progress. A write already in progress may finish after the request ends.
+
+A timeout interrupts a pull still waiting for the next element. Let that interrupt end the pull: one that catches it and waits on keeps the stream open. A client that leaves a quiet stream is noticed only when the stream next writes, so without a timeout the stream stays open until then.
 
 #### Parameterised Streams
 
@@ -694,6 +698,25 @@ public VStreamPath<TickEvent> streamTicks(@RequestParam(defaultValue = "10") int
     // Infinite stream limited by take(count)
 }
 ```
+
+#### Events with an Id or a Name
+
+An element that is Spring's `ServerSentEvent` gives its event an id, a name, a retry time or a comment. Its data is the JSON payload, so a `String` arrives in quotes:
+
+<!-- verify -->
+```java
+@GetMapping(value = "/users/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+public VStreamPath<ServerSentEvent<User>> streamUserEvents() {
+    return vtUserService.streamAllUsers()
+        .map(user -> ServerSentEvent.builder(user).id(user.id()).event("user").build());
+}
+```
+
+A browser's `EventSource` gives a named event to `addEventListener("user", …)`, not to `onmessage`, and drops an event that has no data.
+
+It also connects again when a stream ends, and is sent the whole stream again. If the stream has finished, have the page call the `EventSource`'s `close()` when the starter's `complete` event arrives. If there is more to come, have the controller method read the `Last-Event-ID` header, which holds the last id the browser saw. The retry time is how long the browser waits before it connects again.
+
+Leave the names `complete` and `error` to the starter, which ends a stream with them. Its [own client](declarative_http_clients.md#streaming-with-vstreampath) completes at the first and fails at the second, and takes only the data of any other event.
 
 **Key advantages:**
 - No WebFlux, no Reactor, no Flux: just imperative code that streams
@@ -734,6 +757,8 @@ X-Hkj-Warnings: [{"row":17,"message":"duplicate SKU skipped"}]
 
 {"imported": 240, "skipped": 1}
 ```
+
+A server limits the size of its response headers, so `X-Hkj-Warnings` holds at most 4096 bytes. Past that it keeps the leading warnings that fit, and a second header, `X-Hkj-Warnings-Omitted`, says how many were left out. Change the limit with `hkj.web.warnings-header-max-bytes`. If a caller needs every warning, put them in the body.
 
 Disable the handler with `hkj.web.either-or-both-path-enabled: false` (default: `true`).
 
@@ -791,7 +816,7 @@ All ten Effect Path handlers honour `@ResponseStatus` consistently. A success ho
 Every `Left` value emitted by an `EitherPath` (or raw `Either`) or `EitherOrBothPath` handler gets its status from the first rule that answers, in the order [Error Type to HTTP Status Mapping](#error-type-http-status-mapping) lists. The error can declare its status itself, an `ErrorStatusResolver` bean can place it, or the `ErrorStatusCodeStrategy` bean decides from the class name.
 
 ~~~admonish tip title="The other side of this mapping"
-This encodes a typed error into a status code. A service that calls this endpoint can decode it straight back into a typed error with [`@HkjHttpClient`](declarative_http_clients.md). Its `hkj.client.status-error-mappings` is the client-side analogue of the [property-driven mappings](#property-driven-mappings). The client does not read `@ErrorStatus`, so map those statuses on the client with `@OnStatus` or that table.
+This encodes a typed error into a status code. A service that calls this endpoint can decode it straight back into a typed error with [`@HkjHttpClient`](declarative_http_clients.md). Its `hkj.client.status-error-mappings` is the client-side analogue of the [property-driven mappings](#property-driven-mappings). A client that shares a sealed error type reads its `@ErrorStatus` too, and [decodes that status into the variant](declarative_http_clients.md#status-picks-the-variant). A status that a resolver or a mapping decides needs `@OnStatus` or that table on the client.
 ~~~
 
 #### Declared on the error type
@@ -901,7 +926,7 @@ You do not need a strategy that changes one answer and delegates the rest to a `
 
 #### Logging a failure
 
-Each handler logs a failure once, at a level that matches the status it writes. A failure written with a 4xx status is one line at WARN, naming the failure's type, its message and the status, with no stack trace. Such a failure is an expected client error, as a `Left` is, and these handlers never log a `Left`. An ERROR with a stack trace would alert whoever watches the error log and bury the real server failures among them. The rule reads the status written on the response, so a handler configured with a 4xx status, such as `hkj.web.try-failure-status: 400`, logs the same way. Any other status, a 5xx in particular, stays at ERROR with its stack trace, and each failure is still counted in the metrics.
+Each handler logs a failure once, at a level that matches the status it writes. A failure written with a 4xx status is one line at WARN, naming the failure's type, its message and the status, with no stack trace. Such a failure is an expected client error, as a `Left` is, and these handlers never log a `Left`. An ERROR with a stack trace would alert whoever watches the error log and bury the real server failures among them. The rule reads the status written on the response, so a handler configured with a 4xx status, such as `hkj.web.try-failure-status: 400`, logs the same way. Any other status, a 5xx in particular, stays at ERROR with its stack trace. The metrics count a failed `VTaskPath` or `VStreamPath` whatever its status, but not a failure of another path logged here.
 
 A `VStreamPath` keeps ERROR and its stack trace for a failure after its first element: the status was sent with that first event, so the response can no longer change.
 
@@ -1284,6 +1309,8 @@ management:
       enabled: true                     # Async executor health indicator (default: true)
     hkj-circuit-breakers:
       enabled: true                     # Circuit breaker health indicator (default: true)
+    hkj-virtual-threads:
+      enabled: true                     # VTaskPath and VStreamPath error rates (default: true)
   endpoints:
     web:
       exposure:
@@ -1293,6 +1320,8 @@ management:
 The `hkj-async` health indicator only registers when your application defines an `Executor` bean named `hkjAsyncExecutor` (see [Async Executor Configuration](#async-executor-configuration)); without that bean there is nothing to monitor. Any `Executor` is accepted: a `ThreadPoolTaskExecutor` reports full pool statistics, while other types (e.g. a virtual-thread executor) report `UP` with a `type` detail (or `DOWN` if shut down).
 
 The `hkj-circuit-breakers` indicator registers when your application defines a `CircuitBreaker` bean. It lists each breaker under its bean name, with its status and its call counts. An open breaker leaves the indicator `UP`. The breaker is guarding against a dependency that is failing, and Spring Boot answers both `DOWN` and `OUT_OF_SERVICE` with a 503, which would take this instance out of service too. To report an open breaker as another status, set `hkj.actuator.circuit-breaker-open-status`.
+
+The `hkj-virtual-threads` indicator reports `DOWN` when more than half of the `VTaskPath` responses, or of the `VStreamPath` ones, failed. Set `hkj.virtual-threads.health-error-threshold` to change that share.
 
 ### Available Metrics
 
@@ -1366,7 +1395,8 @@ Response (metric keys are `either`, `validated`, `eitherT`, `vtask`, and `vstrea
       "successCount": 120,
       "errorCount": 5,
       "totalCount": 125,
-      "successRate": 0.960
+      "successRate": 0.960,
+      "abortedCount": 2
     }
   }
 }
@@ -1374,19 +1404,27 @@ Response (metric keys are `either`, `validated`, `eitherT`, `vtask`, and `vstrea
 
 (The `eitherT` key and its `hkj.either_t.*` Micrometer meters are a legacy async-metrics surface retained for dashboard compatibility; the actively recorded handler metrics are `either`, `validated`, `vtask`, and `vstream`.)
 
+The handlers count each `Either`, `EitherPath`, `Validated`, `ValidationPath`, `VTaskPath` and `VStreamPath` a controller returns, so do not record the same value in `HkjMetricsService` as well. Some are not counted, such as one inside a `ResponseEntity`, so keep your own call for those: [the Actuator guide lists them](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/ACTUATOR.md#usage). A `Left` counts as an error whatever its status, a 404 included. To leave one out of a rate, filter `hkj.either.errors` by its `error_type`. That is the simple name of its class, except that an enum constant takes its enum's name and an anonymous class its full name, as the [guide's Either Metrics](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/ACTUATOR.md#either-metrics) shows.
+
 ### Prometheus Integration
 
 Export metrics to Prometheus for monitoring and alerting:
 
 ```yaml
 management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        hkj.vtask.duration: true
   prometheus:
     metrics:
       export:
         enabled: true
 ```
 
-The Micrometer meter names are `hkj.either.invocations`, `hkj.validated.invocations`, `hkj.either_t.invocations`, `hkj.either_t.async.duration`, `hkj.vtask.invocations`, `hkj.vtask.duration`, and `hkj.vstream.invocations` (Prometheus renders the dots as underscores):
+The p95 query needs histogram buckets, which a timer publishes only where `percentiles-histogram` is on for it.
+
+The main Micrometer meters are `hkj.either.invocations`, `hkj.validated.invocations`, `hkj.vtask.invocations`, `hkj.vtask.duration` and `hkj.vstream.invocations` for the handlers, and `hkj.retry.retries` and `hkj.retry.exhausted` for retries. Prometheus renders the dots as underscores:
 
 ```promql
 # EitherPath error rate
@@ -1589,19 +1627,19 @@ See the [Migration Guide](./migrating_to_functional_errors.md) for a complete st
 The starter uses Spring Boot 4.x auto-configuration:
 
 ```java
-@AutoConfiguration
+@AutoConfiguration(after = HkjAutoConfiguration.class)
 @ConditionalOnClass({DispatcherServlet.class, Kind.class})
 @ConditionalOnWebApplication(type = SERVLET)
-public class HkjWebMvcAutoConfiguration implements WebMvcConfigurer {
+public class HkjWebMvcAutoConfiguration {
 
-    @Override
-    public void addReturnValueHandlers(List<HandlerMethodReturnValueHandler> handlers) {
-        handlers.add(new EitherPathReturnValueHandler(properties));
-        handlers.add(new ValidationPathReturnValueHandler(properties));
-        handlers.add(new CompletableFuturePathReturnValueHandler(properties));
+    @Bean
+    static HandlersFirst hkjReturnValueHandlers(...) {
+        // a BeanPostProcessor that puts the handlers in front of Spring's own
     }
 }
 ```
+
+The handlers go in front of Spring's own, whoever sets up Spring MVC: Spring Boot, a library such as `htmx-spring-boot`, or `@EnableWebMvc`. Turn one off with its `hkj.web.*-path-enabled` property. Do that too when a `WebMvcConfigurer` of yours adds a handler for the same type, because the starter's answers first.
 
 Auto-configuration activates when:
 - `hkj-core` is on the classpath

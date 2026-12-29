@@ -4,7 +4,8 @@
 
 _Effect Path Overview: one model for every Path, with a success track and a failure track._
 
-> *"There is no real direction here, neither lines of power nor cooperation.
+<!-- source: Thomas Pynchon, Gravity's Rainbow (1973); the novel has a dash where this has a semicolon -->
+> *"There's no real direction here, neither lines of power nor cooperation.
 > Decisions are never really made; at best they manage to emerge, from a chaos
 > of peeves, whims, hallucinations and all-round assholery."*
 >
@@ -212,7 +213,7 @@ You are never locked in. `MaybePath`, `EitherPath` and `TryPath` each hand back 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/railway/RailwayBook.java:leaving}}
 ```
 
-`recover` and `getOrElse` both supply a fallback, and differ in what they return. `recover` gives a Path, for a method that goes on chaining or returns the Path to its caller. `getOrElse` gives the value, and the railway ends there.
+`recover` and `getOrElse` both supply a fallback, and differ in what they return. `recover` gives a Path, for a method that goes on chaining or returns the Path to its caller. `getOrElse` gives the value, and the railway ends there. `getOrElseGet` takes a supplier, for a fallback that costs something to make.
 
 Those three Paths run each step as its line is reached, so the result is ready when you ask. `IOPath`, `VTaskPath` and `VResultPath` only describe their steps, and wait to be run. On `IOPath` and `VTaskPath`, `run()` hands back the `IO` or `VTask` without running it; `unsafeRun()` runs it and may throw; `runSafe()` runs it and holds a throw as a `Failure`:
 

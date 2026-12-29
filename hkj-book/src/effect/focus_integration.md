@@ -4,15 +4,17 @@
 
 _Reaching into the value an effect holds, and starting an effect from a value you hold._
 
-> *"The knife had two edges: one was tempered for common use, but the other was keener than any blade that had ever existed before. It could cut through anything, even the fabric of the universe itself... With the right touch, you could open a window to another world."*
+<!-- source: Philip Pullman, The Subtle Knife (1997); Giacomo Paradisi explains the knife to Will; wording checked in two editions -->
+> *"'The other edge,' the old man went on, 'is more subtle still. With it you can cut an opening out of this world altogether.'"*
 >
 > — Philip Pullman, *The Subtle Knife*
 
-The Focus DSL and Effect Paths inhabit different worlds. One navigates the structure of data, drilling into records, unwrapping optionals, traversing collections. The other navigates the shape of computation, handling absence, failure, side effects, accumulated errors. Both worlds have their own grammar, their own rules, their own power.
+The Focus DSL and Effect Paths are two worlds with an opening between them. A Focus path says where a value sits inside a record. An Effect Path says whether there is a value at all, and what went wrong if there is not.
 
-But like the subtle knife, the bridge API lets you cut cleanly between them.
+The opening is one call, from either side:
 
-When you hold structured data and need the railway semantics of effects, the `toXxxPath` methods open a window from optics into effects. When you're deep in an effect pipeline and need to navigate the contained structure, `focus()` opens a window back. The passage is one call. The types guide you. Each world remains itself, but now they connect.
+- **From an Effect Path**, `focus()` goes to a part of the value it holds.
+- **From a value you hold**, a Focus path's `toXxxPath` methods start an Effect Path.
 
 ~~~admonish info title="In this section"
 These two pages show how the Effect Path API and the [Optics chapter](../optics/ch_intro.md) meet:

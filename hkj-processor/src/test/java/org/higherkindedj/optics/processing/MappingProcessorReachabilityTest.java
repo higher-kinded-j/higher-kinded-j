@@ -525,6 +525,58 @@ class MappingProcessorReachabilityTest {
     }
 
     @Test
+    @DisplayName("a type that only a leaf of the spec filling a merge's component names")
+    void fillingSpecsLeaf() {
+      Compilation compilation =
+          compile(
+              "-Xlint:none",
+              source(
+                  "shop.Shelves",
+                  """
+                  package shop;
+
+                  import org.higherkindedj.optics.annotations.GenerateMapping;
+                  import org.higherkindedj.optics.annotations.MappingSpec;
+                  import org.higherkindedj.optics.validated.ValidatedPrism;
+
+                  public final class Shelves {
+                    record Tag(String code) {}
+                    public record Slot<T>(T content, int depth) {}
+                    public record SlotDto<T>(T content, int depth) {}
+                    public record Shelf<T>(Slot<Tag> slot, T owner) {}
+                    public record ShelfDto<T>(SlotDto<Tag> slot, T owner) {}
+                    @GenerateMapping public interface SlotMapping<T>
+                        extends MappingSpec<Slot<T>, SlotDto<T>> {}
+                    @GenerateMapping public interface ShelfMapping<T, D>
+                        extends MappingSpec<Shelf<T>, ShelfDto<D>> {
+                      ValidatedPrism<SlotDto<Tag>, Slot<Tag>> slot();
+                      ValidatedPrism<D, T> owner();
+                    }
+                  }
+                  """),
+              holder(
+                  "Stocktake",
+                  """
+                  record Owner(String name) {}
+                  record OwnerDto(String name) {}
+                  @GenerateMapping interface OwnerMapping extends MappingSpec<Owner, OwnerDto> {}
+                  record Head(String id) {}
+                  record Feed(shop.Shelves.ShelfDto<OwnerDto> shelf) {}
+                  record Count(String id, shop.Shelves.Shelf<Owner> shelf) {}
+                  @GenerateMerge interface CountMerge {
+                    Validated<NonEmptyList<FieldError>, Count> merge(Head head, Feed feed);
+                  }
+                  """));
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@GenerateMerge: the mapping filling target component 'Count.shelf' names 'Tag', which"
+                  + " cannot be reached from 'com.example'."
+                  + WHY
+                  + "Make 'Tag' public, or declare the spec in 'shop'.");
+      assertThat(compilation).hadErrorCount(1);
+    }
+
+    @Test
     @DisplayName("a hidden component a leaf or spec would convert, before either is asked for")
     void beforeClassification() {
       // Asked first, so the processor never offers a leaf over a type the Impl cannot name.

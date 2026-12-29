@@ -4,12 +4,16 @@ package org.higherkindedj.spring.autoconfigure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.validation.ConstraintViolationException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
+import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.web.returnvalue.DefaultErrorStatusCodeStrategy;
 import org.higherkindedj.spring.web.returnvalue.EitherOrBothPathReturnValueHandler;
@@ -21,32 +25,46 @@ import org.higherkindedj.spring.web.validation.BeanValidationExceptionResolver;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
+import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.LazyInitializationBeanFactoryPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
+import org.springframework.boot.webmvc.autoconfigure.WebMvcRegistrations;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.MethodParameter;
+import org.springframework.core.PriorityOrdered;
 import org.springframework.core.annotation.Order;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.method.annotation.ModelMethodProcessor;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.handler.HandlerExceptionResolverComposite;
 import org.springframework.web.servlet.mvc.annotation.ResponseStatusExceptionResolver;
 import org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 import org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Tests for {@link HkjWebMvcAutoConfiguration}.
@@ -54,6 +72,7 @@ import org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolv
  * <p>Uses Spring Boot's WebApplicationContextRunner to test web MVC auto-configuration behaviour
  * with different property combinations.
  */
+@ExtendWith(OutputCaptureExtension.class)
 @DisplayName("HkjWebMvcAutoConfiguration Tests")
 class HkjWebMvcAutoConfigurationTest {
 
@@ -66,6 +85,260 @@ class HkjWebMvcAutoConfigurationTest {
                   JacksonAutoConfiguration.class,
                   HkjAutoConfiguration.class,
                   HkjWebMvcAutoConfiguration.class));
+
+  @Nested
+  @DisplayName("Beside other Spring MVC setup")
+  class BesideOtherSetupTests {
+
+    @Test
+    @DisplayName("puts its handlers first in the adapter another WebMvcRegistrations bean supplies")
+    void besideAnotherRegistrationsBean() {
+      RequestMappingHandlerAdapter theirs = new RequestMappingHandlerAdapter();
+      contextRunner
+          .withBean(
+              "theirRegistrations",
+              WebMvcRegistrations.class,
+              () ->
+                  new WebMvcRegistrations() {
+                    @Override
+                    public RequestMappingHandlerAdapter getRequestMappingHandlerAdapter() {
+                      return theirs;
+                    }
+                  })
+          .run(
+              context -> {
+                RequestMappingHandlerAdapter adapter =
+                    context.getBean(RequestMappingHandlerAdapter.class);
+                assertThat(adapter).isSameAs(theirs);
+                assertThat(adapter.getReturnValueHandlers())
+                    .first()
+                    .isInstanceOf(EitherPathReturnValueHandler.class);
+              });
+    }
+
+    @Test
+    @DisplayName("puts its handlers first in the adapter @EnableWebMvc supplies")
+    void besideEnableWebMvc() {
+      contextRunner
+          .withUserConfiguration(OwnWebMvcConfig.class)
+          .run(
+              context -> {
+                assertThat(context).doesNotHaveBean(WebMvcAutoConfiguration.class);
+                assertThat(
+                        context
+                            .getBean(RequestMappingHandlerAdapter.class)
+                            .getReturnValueHandlers())
+                    .first()
+                    .isInstanceOf(EitherPathReturnValueHandler.class);
+              });
+    }
+
+    @Test
+    @DisplayName("leaves a second adapter, such as Spring Data REST's, alone")
+    void leavesASecondAdapterAlone() {
+      contextRunner
+          .withBean("secondAdapter", RequestMappingHandlerAdapter.class)
+          .run(
+              context -> {
+                assertThat(
+                        context
+                            .getBean("secondAdapter", RequestMappingHandlerAdapter.class)
+                            .getReturnValueHandlers())
+                    .isNotEmpty()
+                    .noneMatch(EitherPathReturnValueHandler.class::isInstance);
+                assertThat(
+                        context
+                            .getBean(
+                                "requestMappingHandlerAdapter", RequestMappingHandlerAdapter.class)
+                            .getReturnValueHandlers())
+                    .first()
+                    .isInstanceOf(EitherPathReturnValueHandler.class);
+              });
+    }
+
+    @Test
+    @DisplayName("lets a handler that an application's BeanPostProcessor puts in front stay there")
+    void anApplicationsPostProcessorGoesInFront() {
+      HandlerMethodReturnValueHandler theirs = new ModelMethodProcessor();
+      contextRunner
+          .withBean("theirsFirst", TheirsFirst.class, () -> new TheirsFirst(theirs))
+          .run(
+              context -> {
+                List<HandlerMethodReturnValueHandler> handlers =
+                    context.getBean(RequestMappingHandlerAdapter.class).getReturnValueHandlers();
+                assertThat(handlers).first().isSameAs(theirs);
+                assertThat(handlers).element(1).isInstanceOf(EitherPathReturnValueHandler.class);
+              });
+    }
+
+    @ParameterizedTest(name = "hkj.web.either-path-enabled = {0}")
+    @CsvSource({"true, false", "false, true"})
+    @DisplayName("answers ahead of an application's own handler, until its property is false")
+    void anApplicationsOwnHandlerAnswersOnceOursIsOff(String enabled, boolean theirsAnswers) {
+      HandlerMethodReturnValueHandler theirs = new OwnEitherPathHandler();
+      contextRunner
+          .withUserConfiguration(OwnWebMvcConfig.class)
+          .withBean(
+              "theirConfigurer",
+              WebMvcConfigurer.class,
+              () ->
+                  new WebMvcConfigurer() {
+                    @Override
+                    public void addReturnValueHandlers(
+                        List<HandlerMethodReturnValueHandler> handlers) {
+                      handlers.add(theirs);
+                    }
+                  })
+          .withPropertyValues("hkj.web.either-path-enabled=" + enabled)
+          .run(
+              context -> {
+                MethodParameter eitherPath =
+                    new MethodParameter(OwnEitherPathHandler.class.getMethod("eitherPath"), -1);
+                assertThat(
+                        context
+                            .getBean(RequestMappingHandlerAdapter.class)
+                            .getReturnValueHandlers())
+                    .filteredOn(handler -> handler.supportsReturnType(eitherPath))
+                    .first()
+                    .matches(handler -> (handler == theirs) == theirsAnswers);
+              });
+    }
+
+    @Test
+    @DisplayName("puts its handlers in an adapter another BeanPostProcessor asks for early")
+    void adapterCreatedEarly() {
+      contextRunner
+          .withUserConfiguration(AsksForTheAdapterConfig.class)
+          .run(
+              context ->
+                  assertThat(
+                          context
+                              .getBean(RequestMappingHandlerAdapter.class)
+                              .getReturnValueHandlers())
+                      .first()
+                      .isInstanceOf(EitherPathReturnValueHandler.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = {PriorityOrderedAsksConfig.class, FactoryAsksConfig.class})
+    @DisplayName("warns when the adapter was created before the starter's post-processor")
+    void warnsOfAnAdapterCreatedTooEarly(Class<?> configuration, CapturedOutput output) {
+      contextRunner
+          .withUserConfiguration(OwnWebMvcConfig.class, configuration)
+          .run(
+              context -> {
+                assertThat(
+                        context
+                            .getBean(RequestMappingHandlerAdapter.class)
+                            .getReturnValueHandlers())
+                    .noneMatch(EitherPathReturnValueHandler.class::isInstance);
+                assertThat(output.getAll())
+                    .containsOnlyOnce("created before hkjReturnValueHandlers");
+              });
+    }
+
+    @Test
+    @DisplayName("does not warn when the adapter has the starter's handlers")
+    void doesNotWarnOfAnAdapterWithHandlers(CapturedOutput output) {
+      contextRunner.run(
+          context -> {
+            assertThat(context.getBean(RequestMappingHandlerAdapter.class).getReturnValueHandlers())
+                .anyMatch(EitherPathReturnValueHandler.class::isInstance);
+            assertThat(output.getAll()).doesNotContain("created before hkjReturnValueHandlers");
+          });
+      contextRunner
+          .withUserConfiguration(OwnWebMvcConfig.class, AsksForTheAdapterConfig.class)
+          .run(
+              context -> {
+                assertThat(
+                        context
+                            .getBean(RequestMappingHandlerAdapter.class)
+                            .getReturnValueHandlers())
+                    .anyMatch(EitherPathReturnValueHandler.class::isInstance);
+                assertThat(output.getAll()).doesNotContain("created before hkjReturnValueHandlers");
+              });
+    }
+
+    @Test
+    @DisplayName("does not warn when all the starter's handlers are disabled")
+    void doesNotWarnWhenAllHandlersAreOff(CapturedOutput output) {
+      contextRunner
+          .withUserConfiguration(OwnWebMvcConfig.class, PriorityOrderedAsksConfig.class)
+          .withPropertyValues(
+              "hkj.web.either-path-enabled=false",
+              "hkj.web.maybe-path-enabled=false",
+              "hkj.web.try-path-enabled=false",
+              "hkj.web.validation-path-enabled=false",
+              "hkj.web.either-or-both-path-enabled=false",
+              "hkj.web.io-path-enabled=false",
+              "hkj.web.completable-future-path-enabled=false",
+              "hkj.web.vtask-path-enabled=false",
+              "hkj.web.vstream-path-enabled=false",
+              "hkj.web.free-path-enabled=false")
+          .run(
+              context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(output.getAll()).doesNotContain("created before hkjReturnValueHandlers");
+              });
+    }
+
+    @Test
+    @DisplayName("leaves the adapter uncreated under lazy initialisation")
+    void leavesTheAdapterUncreatedWhenLazy(CapturedOutput output) {
+      contextRunner
+          .withUserConfiguration(OwnWebMvcConfig.class)
+          .withInitializer(
+              context ->
+                  context.addBeanFactoryPostProcessor(
+                      new LazyInitializationBeanFactoryPostProcessor()))
+          .run(
+              context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(
+                        context
+                            .getSourceApplicationContext()
+                            .getBeanFactory()
+                            .containsSingleton("requestMappingHandlerAdapter"))
+                    .isFalse();
+                assertThat(output.getAll()).doesNotContain("created before hkjReturnValueHandlers");
+              });
+    }
+
+    @Test
+    @DisplayName(
+        "creates nothing early, so every BeanPostProcessor sees the beans its handlers need")
+    void createsNothingEarly() {
+      List<String> processed = new ArrayList<>();
+      contextRunner
+          .withBean("registry", MeterRegistry.class, SimpleMeterRegistry::new)
+          .withBean(HkjMetricsService.class)
+          .withBean(
+              "recordEveryBean",
+              BeanPostProcessor.class,
+              () ->
+                  new BeanPostProcessor() {
+                    @Override
+                    public Object postProcessAfterInitialization(Object bean, String name) {
+                      processed.add(name);
+                      return bean;
+                    }
+                  })
+          .run(
+              context ->
+                  assertThat(
+                          List.of(
+                              HkjWebMvcAutoConfiguration.class,
+                              HkjProperties.class,
+                              JsonMapper.class,
+                              MeterRegistry.class,
+                              HkjMetricsService.class,
+                              ErrorStatusCodeStrategy.class))
+                      .flatExtracting(type -> List.of(context.getBeanNamesForType(type)))
+                      .filteredOn(name -> !processed.contains(name))
+                      .as("made before an application's BeanPostProcessor could see them")
+                      .isEmpty());
+    }
+  }
 
   @Nested
   @DisplayName("Return Value Handler Registration Tests")
@@ -522,6 +795,22 @@ class HkjWebMvcAutoConfigurationTest {
     }
 
     @Test
+    @DisplayName("hkj.web.warnings-header-max-bytes reaches the EitherOrBothPath handler")
+    void warningsLimitReachesTheEitherOrBothHandler() {
+      contextRunner
+          .withPropertyValues("hkj.web.warnings-header-max-bytes=5")
+          .run(
+              context ->
+                  assertThat(
+                          written(
+                                  context,
+                                  EitherOrBothPathReturnValueHandler.class,
+                                  EitherOrBoth.both("abcd", 7))
+                              .getHeader("X-Hkj-Warnings-Omitted"))
+                      .isEqualTo("1"));
+    }
+
+    @Test
     @DisplayName("A status the Left declares for itself wins over every resolver")
     void declaredStatusWinsOverResolvers() {
       contextRunner
@@ -532,7 +821,7 @@ class HkjWebMvcAutoConfigurationTest {
 
   /** Writes {@code Left(error)} through the registered Either handler and returns its status. */
   private static int statusWritten(ApplicationContext context, Object error) throws Exception {
-    return statusWritten(context, EitherPathReturnValueHandler.class, Path.left(error));
+    return written(context, EitherPathReturnValueHandler.class, Path.left(error)).getStatus();
   }
 
   /**
@@ -540,8 +829,8 @@ class HkjWebMvcAutoConfigurationTest {
    */
   private static int eitherOrBothStatusWritten(ApplicationContext context, Object error)
       throws Exception {
-    return statusWritten(
-        context, EitherOrBothPathReturnValueHandler.class, EitherOrBoth.left(error));
+    return written(context, EitherOrBothPathReturnValueHandler.class, EitherOrBoth.left(error))
+        .getStatus();
   }
 
   /** Returns the resolvers Spring MVC consults for an exception, in order. */
@@ -552,7 +841,7 @@ class HkjWebMvcAutoConfigurationTest {
   }
 
   /** Writes {@code returnValue} through the registered handler of type {@code handlerType}. */
-  private static int statusWritten(
+  private static MockHttpServletResponse written(
       ApplicationContext context,
       Class<? extends HandlerMethodReturnValueHandler> handlerType,
       Object returnValue)
@@ -568,7 +857,7 @@ class HkjWebMvcAutoConfigurationTest {
         new MethodParameter(Endpoints.class.getMethod("left"), -1),
         new ModelAndViewContainer(),
         new ServletWebRequest(new MockHttpServletRequest(), response));
-    return response.getStatus();
+    return response;
   }
 
   record MissingError(String id) {}
@@ -640,6 +929,47 @@ class HkjWebMvcAutoConfigurationTest {
                               + " is a three-digit number from 100 to 999"));
     }
 
+    @ParameterizedTest(name = "{0} = {1}")
+    @CsvSource({
+      "hkj.web.try-failure-status, 4000",
+      "hkj.web.error-status-mappings.CardDeclined, 4220",
+      "hkj.web.either.error-view, ' '"
+    })
+    @DisplayName("fails the context at startup under lazy initialisation too, naming the key")
+    void failsAtStartUpWhenLazy(String key, String value) {
+      contextRunner
+          .withInitializer(
+              context ->
+                  context.addBeanFactoryPostProcessor(
+                      new LazyInitializationBeanFactoryPostProcessor()))
+          .withPropertyValues(key + "=" + value)
+          .run(context -> assertThat(context).getFailure().hasStackTraceContaining(key + " is "));
+    }
+
+    @Test
+    @DisplayName("fails the context at startup under lazy initialisation with no JsonMapper")
+    void failsAtStartUpWhenLazyWithNoJsonMapper() {
+      // Without Bean Validation, whose bridge would ask for the JsonMapper at startup itself
+      new WebApplicationContextRunner()
+          .withConfiguration(
+              AutoConfigurations.of(
+                  DispatcherServletAutoConfiguration.class,
+                  WebMvcAutoConfiguration.class,
+                  HkjAutoConfiguration.class,
+                  HkjWebMvcAutoConfiguration.class))
+          .withClassLoader(new FilteredClassLoader(ConstraintViolationException.class))
+          .withInitializer(
+              context ->
+                  context.addBeanFactoryPostProcessor(
+                      new LazyInitializationBeanFactoryPostProcessor()))
+          .run(
+              context ->
+                  assertThat(context)
+                      .getFailure()
+                      .isInstanceOf(NoSuchBeanDefinitionException.class)
+                      .hasMessageContaining(JsonMapper.class.getName()));
+    }
+
     @Test
     @DisplayName("the ends of the range start cleanly")
     void endsOfTheRangeStartCleanly() {
@@ -705,7 +1035,7 @@ class HkjWebMvcAutoConfigurationTest {
               context ->
                   assertThat(context)
                       .hasNotFailed()
-                      .hasBean("hkjWebMvcRegistrations")
+                      .hasBean("hkjReturnValueHandlers")
                       .doesNotHaveBean("hkjBeanValidationBridge"));
     }
 
@@ -773,6 +1103,79 @@ class HkjWebMvcAutoConfigurationTest {
   static class Endpoints {
     public EitherPath<Object, String> left() {
       return Path.left("unused");
+    }
+  }
+
+  @Configuration
+  @EnableWebMvc
+  static class OwnWebMvcConfig {}
+
+  /** An application's own answer for an {@link EitherPath}. */
+  static class OwnEitherPathHandler implements HandlerMethodReturnValueHandler {
+    public EitherPath<String, String> eitherPath() {
+      return Path.right("order");
+    }
+
+    @Override
+    public boolean supportsReturnType(MethodParameter returnType) {
+      return EitherPath.class.isAssignableFrom(returnType.getParameterType());
+    }
+
+    @Override
+    public void handleReturnValue(
+        Object value, MethodParameter type, ModelAndViewContainer model, NativeWebRequest request) {
+      throw new UnsupportedOperationException("only asked which types it supports");
+    }
+  }
+
+  /** Puts a handler in front, as early as an application's post-processor usually can. */
+  record TheirsFirst(HandlerMethodReturnValueHandler theirs)
+      implements BeanPostProcessor, PriorityOrdered {
+    @Override
+    public int getOrder() {
+      return 0;
+    }
+
+    @Override
+    public Object postProcessAfterInitialization(Object bean, String name) {
+      if (bean instanceof RequestMappingHandlerAdapter adapter) {
+        List<HandlerMethodReturnValueHandler> handlers =
+            new ArrayList<>(adapter.getReturnValueHandlers());
+        handlers.addFirst(theirs);
+        adapter.setReturnValueHandlers(handlers);
+      }
+      return bean;
+    }
+  }
+
+  @Configuration
+  static class AsksForTheAdapterConfig {
+    @Bean
+    static BeanPostProcessor asksForTheAdapter(RequestMappingHandlerAdapter adapter) {
+      return new BeanPostProcessor() {};
+    }
+  }
+
+  @Configuration
+  static class PriorityOrderedAsksConfig {
+    @Bean
+    static PriorityOrderedAsks priorityOrderedAsks(RequestMappingHandlerAdapter adapter) {
+      return new PriorityOrderedAsks();
+    }
+  }
+
+  static class PriorityOrderedAsks implements BeanPostProcessor, PriorityOrdered {
+    @Override
+    public int getOrder() {
+      return 0;
+    }
+  }
+
+  @Configuration
+  static class FactoryAsksConfig {
+    @Bean
+    static BeanFactoryPostProcessor factoryAsks() {
+      return factory -> factory.getBean("requestMappingHandlerAdapter");
     }
   }
 

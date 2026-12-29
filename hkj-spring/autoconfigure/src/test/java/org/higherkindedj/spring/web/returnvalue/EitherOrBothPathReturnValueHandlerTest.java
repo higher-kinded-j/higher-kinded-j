@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.lang.reflect.Method;
+import java.util.List;
 import java.util.Map;
 import org.higherkindedj.hkt.Semigroup;
 import org.higherkindedj.hkt.Semigroups;
@@ -19,11 +20,14 @@ import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.http.HttpHeaderCarrier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -42,6 +46,7 @@ class EitherOrBothPathReturnValueHandlerTest {
 
   private static final Semigroup<String> SG = Semigroups.string();
   private static final String WARN = EitherOrBothPathReturnValueHandler.WARNINGS_HEADER;
+  private static final String OMITTED = EitherOrBothPathReturnValueHandler.WARNINGS_OMITTED_HEADER;
 
   @Mock private HttpServletResponse response;
   @Mock private NativeWebRequest webRequest;
@@ -156,6 +161,53 @@ class EitherOrBothPathReturnValueHandlerTest {
       assertThat(jsonMapper.readValue(header.getValue(), String.class)).isEqualTo(warning);
       // The body is UTF-8, so it keeps the character.
       assertThat(body()).contains("\u20ac");
+    }
+
+    @ParameterizedTest(name = "{0} bytes")
+    @CsvSource(
+        textBlock =
+            """
+            12, '["ab",[1,2]]',
+            11, '["ab"]',       1
+            6,  '["ab"]',       1
+            5,  ,               2
+            """)
+    @DisplayName("warnings past the limit are left out whole, and counted")
+    void warningsPastTheLimitAreCounted(int maxBytes, String warnings, String omitted) {
+      limitedTo(maxBytes)
+          .handleReturnValue(
+              EitherOrBoth.both(List.of("ab", List.of(1, 2)), 7),
+              returnType,
+              mavContainer,
+              webRequest);
+
+      verifyHeader(WARN, warnings);
+      verifyHeader(OMITTED, omitted);
+      assertThat(body()).isEqualTo("7");
+    }
+
+    @Test
+    @DisplayName("a warning that is not an array counts as one when it does not fit")
+    void singleWarningPastTheLimitIsCounted() {
+      limitedTo(5)
+          .handleReturnValue(EitherOrBoth.both("abcd", 7), returnType, mavContainer, webRequest);
+
+      verifyHeader(WARN, null);
+      verifyHeader(OMITTED, "1");
+      assertThat(body()).isEqualTo("7");
+    }
+
+    private EitherOrBothPathReturnValueHandler limitedTo(int maxBytes) {
+      return new EitherOrBothPathReturnValueHandler(
+          jsonMapper, 400, (error, defaultStatus) -> defaultStatus, maxBytes);
+    }
+
+    private void verifyHeader(String name, @Nullable String value) {
+      if (value == null) {
+        verify(response, never()).setHeader(eq(name), anyString());
+      } else {
+        verify(response).setHeader(name, value);
+      }
     }
 
     @Test

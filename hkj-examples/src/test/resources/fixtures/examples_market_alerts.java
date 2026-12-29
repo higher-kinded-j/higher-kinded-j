@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.higherkindedj.example.market.alert.AlertDispatcher;
 import org.higherkindedj.example.market.alert.AlertDispatcher.AlertChannel;
 import org.higherkindedj.example.market.alert.AnomalyDetector;
@@ -28,6 +29,7 @@ import org.higherkindedj.example.market.aggregation.WindowAggregator;
 import org.higherkindedj.example.market.enrichment.InMemoryFxRateService;
 import org.higherkindedj.example.market.enrichment.InMemoryReferenceDataService;
 import org.higherkindedj.example.market.enrichment.TickEnricher;
+import org.higherkindedj.example.market.error.MarketError;
 import org.higherkindedj.example.market.feed.ExchangeFeed;
 import org.higherkindedj.example.market.feed.FeedMerger;
 import org.higherkindedj.example.market.feed.SimulatedExchangeFeed;
@@ -43,8 +45,11 @@ import org.higherkindedj.example.market.pipeline.PipelineConfig;
 import org.higherkindedj.example.market.risk.RiskCalculator;
 import org.higherkindedj.example.market.risk.RiskPipeline;
 import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.vstream.VStream;
+import org.higherkindedj.hkt.vstream.VStreamPar;
 import org.higherkindedj.hkt.vstream.VStreamThrottle;
+import org.higherkindedj.hkt.vstream.Watermark;
 import org.higherkindedj.hkt.vtask.Scope;
 import org.higherkindedj.hkt.vtask.VTask;
 
@@ -69,8 +74,11 @@ class Fixture {
 
   static final VStream<PriceTick> fallbackFeed = lse.ticks();
 
-  static final TickEnricher enricher =
-      new TickEnricher(new InMemoryReferenceDataService(), new InMemoryFxRateService(), 8);
+  static final InMemoryReferenceDataService refData = new InMemoryReferenceDataService();
+
+  static final InMemoryFxRateService fxService = new InMemoryFxRateService();
+
+  static final TickEnricher enricher = new TickEnricher(refData, fxService, 8);
 
   static final RiskPipeline riskPipeline = new RiskPipeline(new RiskCalculator(), 4);
 
@@ -84,6 +92,8 @@ class Fixture {
   static final List<Alert> dispatchedAlerts = new CopyOnWriteArrayList<>();
 
   static final PipelineConfig config = PipelineConfig.defaults();
+
+  static final Consumer<MarketError> onError = _ -> {};
 
   static final Alert alert =
       new Alert(new Symbol("AAPL"), Alert.Severity.INFO, "quiet", Instant.now());

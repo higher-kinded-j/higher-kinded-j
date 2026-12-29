@@ -24,6 +24,17 @@ proved. This file adds the order to work in and the traps the chapter has met.
 5. **Removed a heading?** Add its old `page.html#id` to `hkj-book/theme/legacy-anchors.js`. Take
    the new id from the anchor check's `slug()`, never by hand.
 
+## Adding a Path type, a capability or a conversion
+
+1. Add a new Path to `PATHS` in `BookPathCapabilityTest`, with the page its row links to. Add a new
+   capability to `BOXES`, and to `COLUMNS` with the page section its heading links to.
+2. Run `./gradlew :hkj-examples:bookVerify --tests '*BookPath*'`. A failure prints the new text.
+   Copy the table into `golden/effect-capabilities.md.golden`, and the hierarchy into the mermaid
+   fence on `capabilities.md`.
+3. Give a deferred Path a row in the "Runs with" table on `capabilities.md`.
+4. The conversion test names each conversion that `conversions.md` lacks. Write its row by hand. For
+   a conversion from one deferred Path to another, also add a source to `deferredConversions()`.
+
 ## Traps the chapter has met
 
 Where a trap names a page, the book states and proves it there. Check that page before repeating
@@ -40,7 +51,7 @@ the claim, since the library can change under it.
   to the table and the test together.
 - **Every `race` takes the first success.** `IOPath.race`, `VTaskPath.race`, `PathOps.raceIO` and
   `raceVTask` all wait past a failure, so a timer path that throws sets no time limit:
-  `withTimeout` does. (`advanced_topics.md#race-first-to-succeed`)
+  `withTimeout` does. (`composition.md#racing-computations`)
 - **`IOPath`'s parallel operators wait for the paths they cancel.** A path that ignores interrupts
   holds the result back, even under `withTimeout`; `detachOnCancel()` lets the caller go on.
 - **On `IOPath`, `VTaskPath` and `VResultPath`, a recovery does not see an interrupt.** `recover`,
@@ -61,10 +72,10 @@ the claim, since the library can change under it.
   Path.** Mark that fence `verify:reports "map() here nests the effect"`. The check does not read a
   method reference, nor a lambda returning another kind of Path, so a fence showing either stays a
   plain `verify`. (`compiler_errors.md#map-nests-effect`)
-- **The diagram check does not cover this chapter, so nothing stops a drawing outside an
-  accessible `<pre>`.** Draw to the Style Guide's Diagram Law regardless: a railway goes in
-  `<pre class="hkj-railway-diagram" role="img" aria-label="...">`, with its tracks coloured by the
-  `hkj-rail-*` classes.
+- **No check measures a diagram's width.** Render the page and look: a mermaid diagram over 750px is
+  scaled down until its labels are too small to read. Use `TD`, shorten the labels, and in a
+  subgraph with no edge to the rest write `direction TB`, or its nodes are laid out sideways. A
+  railway is at most 44 columns.
 - **`OrderError` is shared with Foundations, and its switches are exhaustive.** A new case fails to
   compile in `EitherBook`, `BifunctorBook` and the Core Types capstone tutorial until each handles
   it, and two Foundations pages include those switches. A case that only this chapter's steps

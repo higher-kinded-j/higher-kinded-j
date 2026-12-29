@@ -72,6 +72,8 @@ A list has no label for each element, so `lines` gives each line its position, c
 
 `sku` and `quantity` are checks like `name`. A line is itself an assembly of two fields, so labels nest: `quantity` inside line `1` inside `lines` reads `lines.1.quantity`. [Accumulating Assembly](../monads/validated_assembly.md) has the rest of the builder, including a record whose constructor can refuse its fields.
 
+If a missing line should report `must not be null` instead of `is required`, [checking a list](../monads/validated_assembly.md#checking-a-list) shows the shorter `Validated.traverse` form.
+
 ### Joining the railway {#joining-the-railway}
 
 The steps after validation each need the one before, so they belong on an `EitherPath`. `toEitherPath()` moves the result across, with every error kept as the `Left`:
@@ -129,7 +131,7 @@ A request arrives with a blank SKU in the second of its two lines, an email addr
 | `Path.validNel`, `Path.invalidNel`, `Path.valid`, `Path.invalid`, `Path.validated` | make a `ValidationPath` from a value, an error or a `Validated` | [Creation](#creation) |
 | `map`, `via` | change the value, chain a step that needs it | [Core operations](#core-operations) |
 | `zipWithAccum`, `zipWith3Accum`, `zipWith`, `zipWith3` | join independent checks, keeping every error or the first | [Error accumulation](#error-accumulation-the-point-of-it-all) |
-| `Path.fields()`, `Path.accumulate()` | join any number of checks, keeping every error | [Open-arity assembly](#open-arity-assembly-fields-and-accumulate) |
+| `Path.fields()`, `Path.accumulate()` | join up to sixteen checks, keeping every error | [Open-arity assembly](#open-arity-assembly-fields-and-accumulate) |
 | `PathOps.traverseValidated` | run one check on every element of a list, keeping every error | [Locating a line](#locating-a-line) |
 | `andAlso` | run a second rule on the same value | [Combining validations](#combining-validations) |
 | `run`, `fold`, `toEitherPath` | take the result out, or move it to another railway | [Extraction](#extraction) |
@@ -203,6 +205,10 @@ Changing the error type leaves the path without a way to join two errors of the 
 ```
 
 To change the errors once, at the end, `toEitherPath().mapError(...)` needs no `Semigroup`, because an `EitherPath` never joins two errors.
+
+~~~admonish info title="Hands-On Learning"
+Practise reporting every fault in a request, in Exercise 1 of [Tutorial 02: Effect Path Advanced](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/effect/Tutorial02_EffectPathAdvanced.java) (8 exercises).
+~~~
 
 ~~~admonish tip title="See Also"
 - [Validated](../monads/validated_monad.md): the type a `ValidationPath` holds

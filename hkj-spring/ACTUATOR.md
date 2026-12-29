@@ -13,6 +13,7 @@ This guide covers the Spring Boot Actuator integration for higher-kinded-j, prov
   - [HkjMetricsEndpoint](#hkjmetricsendpoint)
   - [HkjAsyncHealthIndicator](#hkjasynchealthindicator)
   - [HkjCircuitBreakerHealthIndicator](#hkjcircuitbreakerhealthindicator)
+  - [HkjVirtualThreadHealthIndicator](#hkjvirtualthreadhealthindicator)
 - [Configuration](#configuration)
 - [Metrics Details](#metrics-details)
 - [Health Checks](#health-checks)
@@ -46,7 +47,7 @@ The Actuator integration is included in `hkj-spring-boot-starter`:
 
 ```xml
 <dependency>
-    <groupId>org.higherkindedj</groupId>
+    <groupId>io.github.higher-kinded-j</groupId>
     <artifactId>hkj-spring-boot-starter</artifactId>
     <version>${hkj.version}</version>
 </dependency>
@@ -96,6 +97,8 @@ Start your application and access:
 
 The `HkjMetricsService` tracks metrics for all functional constructs using Micrometer.
 
+It needs a `MeterRegistry` bean, which Spring Boot's metrics starter, `spring-boot-starter-micrometer-metrics`, configures; `spring-boot-starter-actuator` brings that starter in. An application without the bean starts, and records no HKJ metrics.
+
 #### Tracked Metrics
 
 | Metric Name | Type | Description |
@@ -113,33 +116,35 @@ The `HkjMetricsService` tracks metrics for all functional constructs using Micro
 | `hkj.vtask.duration` | Timer | VTask virtual thread operation duration |
 | `hkj.vstream.invocations` | Counter | VStream invocations (tagged: success/error) |
 | `hkj.vstream.errors` | Counter | VStream errors (tagged: error_type) |
+| `hkj.vstream.aborted` | Counter | VStream errors where the request ended and the stream did not fail |
 | `hkj.vstream.elements` | Summary | Number of elements emitted per VStream |
 
 #### Usage
 
-Metrics are automatically recorded by the return value handlers. You can also use the service directly:
+Metrics are automatically recorded by the return value handlers. Each `Either`, `EitherPath`, `Validated`, `ValidationPath`, `VTaskPath` or `VStreamPath` a controller returns is counted once. The other types a controller can return, such as `MaybePath` or `CompletableFuturePath`, are not counted.
+
+One that Spring's own async types complete with is counted too, once it is answered: a `CompletableFuture<Either<E, A>>`, a `Callable` or a `DeferredResult`.
+
+An `Either` or a `Validated` that its handler does not answer is not counted:
+
+- One inside a `ResponseEntity` or a `VTaskPath`.
+- One that an `@ExceptionHandler` method returns.
+- Any, once its handler is turned off, as `hkj.web.either-path-enabled=false` does.
+
+Do not record a value that a handler counts, or it is counted twice. Use the service directly for one that no handler counts, such as the result of a scheduled job:
 
 ```java
-@Service
-public class UserService {
+@Component
+public class UserImportJob {
     private final HkjMetricsService metricsService;
 
-    public Either<UserError, User> findUser(String id) {
-        Either<UserError, User> result = // ... your logic
+    @Scheduled(cron = "0 0 3 * * *")
+    public void importUsers() {
+        Either<ImportError, Integer> result = // ... your logic
 
-        // Metrics are auto-recorded by handlers, but you can also record manually:
-        result.fold(
-            error -> {
-                metricsService.recordEitherError(error.getClass().getSimpleName());
-                return null;
-            },
-            user -> {
-                metricsService.recordEitherSuccess();
-                return user;
-            }
-        );
-
-        return result;
+        // No controller returns this one, so no handler counts it
+        result.ifLeft(error -> metricsService.recordEitherError(error.getClass().getSimpleName()));
+        result.ifRight(_ -> metricsService.recordEitherSuccess());
     }
 }
 ```
@@ -167,9 +172,9 @@ Counts the retries of every `RetryPolicy`, whether it is a bean or built in code
 | `hkj.retry.retries` | Counter | Attempts that failed and were to be tried again (tagged: error_type) |
 | `hkj.retry.exhausted` | Counter | Retries that ran out of attempts (tagged: error_type) |
 
-`error_type` is the simple class name of the failure. For a retry that selects typed errors it is the error's class, and for an HTTP error response the class of the exception that carries it, such as `ServiceUnavailable`. A failure wrapped in a `CompletionException`, an `ExecutionException` or a `VTaskExecutionException` is tagged as the failure inside. An anonymous class has no simple name, so its full class name is used. An enum constant is tagged with its enum's name, even when the constant has a body. A counter appears once it has something to count.
+`error_type` is the simple class name of the failure. For a retry that selects typed errors it is the error's class, and for an HTTP error response the class of the exception that carries it, such as `ServiceUnavailable`. A failure, or a typed error, wrapped in a `CompletionException`, an `ExecutionException` or a `VTaskExecutionException` is tagged as the failure inside. An anonymous class has no simple name, so its full class name is used. An enum constant is tagged with its enum's name, even when the constant has a body. A counter appears once it has something to count.
 
-`hkj.retry.exhausted` counts whatever the caller then received, a fallback value or a `Left` included. A policy of one attempt, such as `RetryPolicy.fixed(1, delay)`, counts too, though nothing was retried. A failure the policy does not retry is not counted, so an exception under `RetryPolicy.noRetry()` never is. A typed error or HTTP error response that `retryOn` selects is counted even then, since `retryOn` decides it, not the policy. A retry stopped with attempts left, by an interrupt or an open circuit, is not counted, but an open circuit's rejection on the last attempt is. For the rejections of a `CircuitBreaker` bean, read `hkj.circuit_breaker.calls`.
+`hkj.retry.exhausted` counts whatever the caller then received, a fallback value or a `Left` included. A policy of one attempt, such as `RetryPolicy.fixed(1, delay)`, counts too, though nothing was retried. A failure the policy does not retry is not counted, so an exception under `RetryPolicy.noRetry()` never is. A typed error or HTTP error response is counted even then when the `retryOn` predicate given to `withRetry` selects it, since that predicate decides it, not the policy. A retry stopped with attempts left, by an interrupt or an open circuit, is not counted, but an open circuit's rejection on the last attempt is. For the rejections of a `CircuitBreaker` bean, read `hkj.circuit_breaker.calls`.
 
 The counts cover the whole JVM, so two application contexts in one JVM each count the other's retries. Closing a context stops its counting.
 
@@ -229,7 +234,8 @@ GET /actuator/hkj
       "successCount": 120,
       "errorCount": 5,
       "totalCount": 125,
-      "successRate": 0.960
+      "successRate": 0.960,
+      "abortedCount": 2
     }
   }
 }
@@ -327,6 +333,45 @@ An open breaker is guarding against a dependency that is failing, which restarti
 }
 ```
 
+### HkjVirtualThreadHealthIndicator
+
+Reports the error rates of `VTaskPath` and `VStreamPath` responses, read from the metrics. It is registered whenever `HkjMetricsService` is.
+
+#### Health Statuses
+
+| Status | Condition |
+|--------|-----------|
+| `UP` | Neither error rate is above the threshold |
+| `DOWN` | The error rate of the tasks, or of the streams, is above the threshold |
+
+The threshold is `hkj.virtual-threads.health-error-threshold`, 0.5 by default.
+
+A stream cut off once its response had started, by its timeout or by its client going away, did not fail: an endless stream ends no other way. It counts neither as a success nor as an error here, and shows as `vstream.abortedCount`. The `vstream` figures at `/actuator/hkj` still include it in `errorCount`. A stream that answered 504 is an error in both, as a `VTaskPath` that did is.
+
+#### Health Response
+
+```json
+{
+  "status": "UP",
+  "components": {
+    "hkjVirtualThread": {
+      "status": "UP",
+      "details": {
+        "vtask.successCount": 340.0,
+        "vtask.errorCount": 15.0,
+        "vtask.totalCount": 355.0,
+        "vtask.successRate": 0.958,
+        "vstream.successCount": 120.0,
+        "vstream.errorCount": 5.0,
+        "vstream.abortedCount": 12.0,
+        "vstream.totalCount": 125.0,
+        "vstream.successRate": 0.96
+      }
+    }
+  }
+}
+```
+
 ## Configuration
 
 ### Complete Configuration Options
@@ -356,6 +401,8 @@ management:
       enabled: true   # Requires a user-defined "hkjAsyncExecutor" bean
     hkj-circuit-breakers:
       enabled: true   # Registers only when there is a CircuitBreaker bean
+    hkj-virtual-threads:
+      enabled: true   # Registers when HKJ metrics are enabled
   endpoints:
     web:
       exposure:
@@ -377,7 +424,7 @@ Disable metrics if not needed:
 ```yaml
 hkj:
   actuator:
-    metrics-enabled: false  # Metrics service will not be created
+    metrics-enabled: false  # No HKJ meter will be registered
 ```
 
 Disable async health checks:
@@ -400,16 +447,31 @@ Track success and error rates for synchronous Either operations.
 - Track validation failures
 - Identify error patterns
 
+An `Either` or `EitherPath` is counted by what the controller returned, whether it is answered as JSON or as a view. A `Left` is an error whatever its status, so a 404 for a missing user counts towards the error rate. The last query below leaves such an error out.
+
+`error_type` is the simple class name of the `Left`:
+
+- An enum constant takes the name of its enum, so a query that leaves out that name leaves out every constant of the enum.
+- A collection takes its own class, not the class of the errors in it: `ArrayList`, or `List12` or `ListN` for a `List.of`.
+- An anonymous class has no simple name, so it takes its full one.
+
+`hkj.either.errors` appears once there is an error to count.
+
 **Example Queries:**
 
 ```promql
 # Prometheus query for Either error rate
-rate(hkj_either_invocations_total{result="error"}[5m])
+sum(rate(hkj_either_invocations_total{result="error"}[5m]))
   /
-rate(hkj_either_invocations_total[5m])
+sum(rate(hkj_either_invocations_total[5m]))
 
 # Track specific error types
 sum by (error_type) (hkj_either_errors_total)
+
+# Error rate without an error you expect, such as a missing user
+(sum(rate(hkj_either_errors_total{error_type!="UserNotFoundError"}[5m])) or vector(0))
+  /
+sum(rate(hkj_either_invocations_total[5m]))
 ```
 
 ### Validated Metrics
@@ -421,13 +483,17 @@ Track validation success and accumulated error counts.
 - Track validation error distributions
 - Identify common validation failures
 
+`hkj.validated.error_count` records the `errorCount` of each `Invalid`, as its response body gives it. It appears with the first `Invalid`.
+
+Only a `Validated` or `ValidationPath` that a controller returned is counted. A request that Spring rejects for a failed `@Valid` or constraint annotation is not, since its controller never ran. A controller that takes a `BindingResult` does run, so the `Invalid` it returns is counted.
+
 **Example Queries:**
 
 ```promql
 # Prometheus query for validation success rate
-rate(hkj_validated_invocations_total{result="valid"}[5m])
+sum(rate(hkj_validated_invocations_total{result="valid"}[5m]))
   /
-rate(hkj_validated_invocations_total[5m])
+sum(rate(hkj_validated_invocations_total[5m]))
 
 # Average errors per invalid validation
 rate(hkj_validated_error_count_sum[5m])
@@ -448,13 +514,15 @@ Track virtual thread async operations with success rates and durations.
 - Track VTask error rates
 - Identify slow virtual thread operations
 
+`error_type` is the simple class name of the exception the task failed with, or `timeout` for a task that ran past its timeout. It does not follow the status: a task that fails keeps its exception's name, even where `hkj.web.vtask-failure-status` is 504. An anonymous class has no simple name, so it takes its full one.
+
 **Example Queries:**
 
 ```promql
 # Prometheus query for VTask error rate
-rate(hkj_vtask_invocations_total{result="error"}[5m])
+sum(rate(hkj_vtask_invocations_total{result="error"}[5m]))
   /
-rate(hkj_vtask_invocations_total[5m])
+sum(rate(hkj_vtask_invocations_total[5m]))
 
 # VTask p95 latency
 histogram_quantile(0.95,
@@ -463,6 +531,8 @@ histogram_quantile(0.95,
 # VTask error type distribution
 sum by (error_type) (hkj_vtask_errors_total)
 ```
+
+The p95 query needs `percentiles-histogram` on for `hkj.vtask.duration`, as [Configure Endpoint](#2-configure-endpoint) shows.
 
 ### VStream Metrics
 
@@ -473,13 +543,21 @@ Track SSE streaming operations on virtual threads with element counts.
 - Track VStream error rates
 - Measure average elements per stream
 
+`error_type` is the simple class name of the exception that ended the stream. A checked exception arrives wrapped, so its type is `VTaskExecutionException`. An anonymous class has no simple name, so it takes its full one. Three types are not exceptions:
+
+- `timeout`: the stream timed out before its response started, and the client got a 504.
+- `StreamAborted`: the request timed out later, or completed, before the stream ended.
+- `ClientDisconnected`: the client had gone when the stream wrote.
+
+A healthy endless stream ends in one of the last two, which `hkj.vstream.aborted` counts as well. Leave them out of an alert, as the last query below does.
+
 **Example Queries:**
 
 ```promql
 # Prometheus query for VStream success rate
-rate(hkj_vstream_invocations_total{result="success"}[5m])
+sum(rate(hkj_vstream_invocations_total{result="success"}[5m]))
   /
-rate(hkj_vstream_invocations_total[5m])
+sum(rate(hkj_vstream_invocations_total[5m]))
 
 # Average elements per stream
 rate(hkj_vstream_elements_sum[5m])
@@ -488,6 +566,9 @@ rate(hkj_vstream_elements_count[5m])
 
 # VStream error type distribution
 sum by (error_type) (hkj_vstream_errors_total)
+
+# Streams that failed, without those that only ended with their request
+sum(rate(hkj_vstream_errors_total{error_type!~"StreamAborted|ClientDisconnected"}[5m]))
 ```
 
 ## Health Checks
@@ -546,29 +627,24 @@ You can create custom health indicators for your functional code:
 
 ```java
 @Component
-public class UserServiceHealthIndicator implements HealthIndicator {
+public class EitherRateHealthIndicator implements HealthIndicator {
 
-    private final UserService userService;
     private final HkjMetricsService metricsService;
 
     @Override
     public Health health() {
-        double errorRate = metricsService.getEitherErrorCount()
-            / (metricsService.getEitherSuccessCount() + metricsService.getEitherErrorCount());
-
-        if (errorRate > 0.5) {
-            return Health.down()
-                .withDetail("errorRate", errorRate)
-                .withDetail("message", "User service error rate too high")
-                .build();
-        }
+        double errors = metricsService.getEitherErrorCount();
+        double total = metricsService.getEitherSuccessCount() + errors;
 
         return Health.up()
-            .withDetail("errorRate", errorRate)
+            .withDetail("errorRate", total == 0 ? 0.0 : errors / total)
+            .withDetail("total", total)
             .build();
     }
 }
 ```
+
+Show this rate, but do not answer `DOWN` on it. The counts run from start-up, cover every controller, and take a 404 as an error, so one missing user could take a new instance out of service. Alert on the rate instead, as [Alerting Rules](#alerting-rules) shows.
 
 ## Integration Examples
 
@@ -591,11 +667,17 @@ management:
     web:
       exposure:
         include: health,info,metrics,prometheus,hkj
+  metrics:
+    distribution:
+      percentiles-histogram:
+        hkj.vtask.duration: true
   prometheus:
     metrics:
       export:
         enabled: true
 ```
+
+The p95 queries, the dashboard panel and the slow-VTask alert need histogram buckets, which a timer publishes only where `percentiles-histogram` is on for it. Without them, the alert never fires.
 
 #### 3. Scrape Configuration
 
@@ -635,7 +717,7 @@ Example Grafana queries for HKJ metrics:
       "title": "Either Success Rate",
       "targets": [
         {
-          "expr": "rate(hkj_either_invocations_total{result=\"success\"}[5m]) / rate(hkj_either_invocations_total[5m])"
+          "expr": "sum(rate(hkj_either_invocations_total{result=\"success\"}[5m])) / sum(rate(hkj_either_invocations_total[5m]))"
         }
       ]
     },
@@ -668,12 +750,13 @@ Set up alerts for critical metrics:
 groups:
   - name: hkj_alerts
     rules:
-      # Alert when Either error rate exceeds 50%
+      # Alert when Either error rate exceeds 50%. Every Left counts, a 404 included: to leave out
+      # one you expect, use the last query under Either Metrics
       - alert: HighEitherErrorRate
         expr: |
-          rate(hkj_either_invocations_total{result="error"}[5m])
+          sum(rate(hkj_either_invocations_total{result="error"}[5m]))
             /
-          rate(hkj_either_invocations_total[5m]) > 0.5
+          sum(rate(hkj_either_invocations_total[5m])) > 0.5
         for: 5m
         annotations:
           summary: "High Either error rate"
@@ -759,6 +842,7 @@ spring:
     user:
       name: admin
       password: ${ACTUATOR_PASSWORD}
+      roles: ACTUATOR_ADMIN
 ```
 
 ```java
@@ -768,40 +852,45 @@ public class ActuatorSecurityConfig {
     @Bean
     public SecurityFilterChain actuatorSecurity(HttpSecurity http) throws Exception {
         http
-            .requestMatcher(EndpointRequest.toAnyEndpoint())
+            .securityMatcher(EndpointRequest.toAnyEndpoint())
             .authorizeHttpRequests(authz -> authz
                 .requestMatchers(EndpointRequest.to("health")).permitAll()
-                .anyRequest().hasRole("ACTUATOR_ADMIN"));
+                .anyRequest().hasRole("ACTUATOR_ADMIN"))
+            .httpBasic(Customizer.withDefaults());
 
         return http.build();
     }
 }
 ```
 
+This chain covers only the actuator endpoints. Spring Boot protects every path by default, but stops once the application defines a `SecurityFilterChain`, so give your other paths a chain of their own.
+
 ## Testing
 
 ### Testing Metrics Collection
 
+Send the request through Spring MVC. The return value handler does the counting, so a test that calls the controller's method directly counts nothing. This test needs `spring-boot-starter-webmvc-test` on the test classpath.
+
 ```java
 @SpringBootTest
-@AutoConfigureMetrics
+@AutoConfigureMockMvc
 class MetricsIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
 
     @Autowired
     private MeterRegistry meterRegistry;
 
-    @Autowired
-    private UserController controller;
-
     @Test
-    void shouldRecordEitherMetrics() {
-        // Act
-        controller.getUser("1");
+    void shouldRecordEitherMetrics() throws Exception {
+        Counter successes = meterRegistry.counter("hkj.either.invocations", "result", "success");
+        // Other tests may have counted in the same application context
+        double before = successes.count();
 
-        // Assert
-        Counter successCounter = meterRegistry.counter("hkj.either.invocations",
-            "result", "success");
-        assertThat(successCounter.count()).isEqualTo(1.0);
+        mockMvc.perform(get("/api/users/1")).andExpect(status().isOk());
+
+        assertThat(successes.count()).isEqualTo(before + 1);
     }
 }
 ```
@@ -877,7 +966,7 @@ class HkjEndpointIntegrationTest {
        metrics-enabled: true
    ```
 
-2. Verify HkjMetricsService bean exists:
+2. Verify HkjMetricsService bean exists. It needs a `MeterRegistry` bean, as [HkjMetricsService](#hkjmetricsservice) says:
    ```java
    @Autowired(required = false)
    private HkjMetricsService metricsService;

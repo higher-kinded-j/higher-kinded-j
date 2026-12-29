@@ -13,10 +13,19 @@ EitherBenchmark.leftLongChain chainDepth=50 0
 EitherBenchmark.realWorldPattern chainDepth=50 80
 MaybeBenchmark.justLongChain chainDepth=50 800
 MaybeBenchmark.nothingLongChain chainDepth=50 0
+EitherPathBenchmark.mapOnRight chainDepth=50 1600
+EitherPathBenchmark.mapOnLeft chainDepth=50 800
+EitherPathBenchmark.viaOnRight chainDepth=50 0
+EitherPathBenchmark.viaOnLeft chainDepth=50 0
+EitherPathBenchmark.recoverOnRight chainDepth=50 0
+EitherPathBenchmark.recoverOnLeft chainDepth=50 1600
 IOBenchmark.longChainExecution chainDepth=50 3296
 IOBenchmark.deepRecursion chainDepth=50 3312
 IOPathBenchmark.longViaChainExecution chainDepth=50 4896
 IOPathBenchmark.handleErrorWithExecution chainDepth=50 800
+# A log each zip shares. Its bytes hold the walk to the nodes it needs: a read that goes further round
+# the shared log before it gives way gives the same answer, and allocates more.
+WriterPathBenchmark.selfZipAndReadInt steps=100 65089
 VTaskBenchmark.longChainExecution chainDepth=50,recursionDepth=50 1696
 VTaskBenchmark.runSucceed chainDepth=50,recursionDepth=50 0
 VTaskBenchmark.errorRecovery chainDepth=50,recursionDepth=50 768
@@ -40,13 +49,20 @@ VStreamBenchmark.mapExecution chainDepth=50,streamSize=1000 125075
 VStreamBenchmark.filterExecution chainDepth=50,streamSize=1000 98845
 VStreamBenchmark.flatMapExecution chainDepth=50,streamSize=1000 408602
 VStreamBenchmark.foldLeftExecution chainDepth=50,streamSize=1000 63759
-VStreamBenchmark.pipelineFilterMap chainDepth=50,streamSize=1000 150521
-VStreamBenchmark.realWorldTransformPipeline chainDepth=50,streamSize=1000 13768
-EachRebuildBenchmark.focusEach elements=10000 627770
-EachRebuildBenchmark.arrayEach elements=10000 996462
+VStreamBenchmark.pipelineFilterMap chainDepth=50,streamSize=1000 106673
+VStreamBenchmark.pipelineMapFilterMap chainDepth=50,streamSize=1000 120738
+VStreamBenchmark.pipelineThreeFlatMaps chainDepth=50,streamSize=1000 1204640
+VStreamBenchmark.takeExecution chainDepth=50,streamSize=1000 54840
+VStreamBenchmark.zipWithExecution chainDepth=50,streamSize=1000 182077
+VStreamBenchmark.unfoldExecution chainDepth=50,streamSize=1000 117084
+VStreamBenchmark.onFinalizeExecution chainDepth=50,streamSize=1000 111158
+EachRebuildBenchmark.focusEach elements=10000 198049
+EachRebuildBenchmark.arrayEach elements=10000 197985
 NavigatorPathBenchmark.setNavigator - 24
 NavigatorPathBenchmark.modifyNavigator - 24
-FoldPlusBenchmark.plusTwoGetAll collectionSize=100 3064
-PCollectionsHktBenchmark.traversePVector size=100 6472
+# This runs 10,000 elements, not 100: in some JVMs the JIT compiler keeps 128 more bytes of objects
+# for the whole run, which at 100 elements is over the tolerance.
+FoldPlusBenchmark.plusTwoGetAll collectionSize=10000 253338
+PCollectionsHktBenchmark.traversePVector size=100 10336
 AccumulationBenchmark.editsAccumulate failures=10000 449154
 AccumulationBenchmark.traverseValidated failures=10000 3790635

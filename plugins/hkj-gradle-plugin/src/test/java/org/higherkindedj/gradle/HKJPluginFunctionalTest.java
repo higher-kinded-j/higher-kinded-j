@@ -322,6 +322,8 @@ class HKJPluginFunctionalTest {
     assertThat(output).contains("Scope engine:       built in (the default)");
     assertThat(output).doesNotContain("hkj-structured-jdk25:");
     assertThat(output).contains("Spring integration: disabled");
+    assertThat(output).contains("Test assertions:    disabled");
+    assertThat(output).doesNotContain("hkj-test:");
     assertThat(output).contains("Path type mismatch: enabled");
     assertThat(output).contains("hkj-core:0.3.0");
     assertThat(output).contains("hkj-processor-plugins:0.3.0");
@@ -394,6 +396,34 @@ class HKJPluginFunctionalTest {
     assertThat(output).contains("Spring integration: enabled");
     assertThat(output).contains("hkj-spring-boot-starter:0.3.0");
     assertThat(output).contains("hkj-spring-boot-client-processor:0.3.0");
+  }
+
+  @Test
+  @DisplayName("diagnostics task reflects test assertions enabled")
+  void diagnostics_task_reflectsTestAssertionsEnabled() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+            testAssertions = true
+        }
+
+        repositories {
+            mavenCentral()
+        }
+        """);
+
+    BuildResult result = runner("hkjDiagnostics").build();
+    String output = result.getOutput();
+
+    assertThat(output).contains("Test assertions:    enabled");
+    assertThat(output)
+        .containsPattern("testImplementation: +io\\.github\\.higher-kinded-j:hkj-test:0\\.3\\.0");
   }
 
   @Test

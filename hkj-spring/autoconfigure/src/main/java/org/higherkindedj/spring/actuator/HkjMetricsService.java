@@ -22,6 +22,11 @@ import java.util.concurrent.TimeUnit;
  *   <li>VStream virtual thread invocations and element counts
  * </ul>
  *
+ * <p>The return value handlers record each {@code Either}, {@code EitherPath}, {@code Validated},
+ * {@code ValidationPath}, {@code VTaskPath} and {@code VStreamPath} a controller returns. Recording
+ * one of those by hand as well counts it twice, so call this service only for a value no handler
+ * counts, such as an {@code Either} inside a {@code ResponseEntity}, or one no controller returns.
+ *
  * <p>Metrics are exposed via Spring Boot Actuator and can be consumed by monitoring systems like
  * Prometheus, Grafana, etc.
  *
@@ -40,6 +45,7 @@ import java.util.concurrent.TimeUnit;
  * hkj.vtask.duration - Timer for VTask execution times
  * hkj.vstream.invocations{result="success"} - Count of successful VStream completions
  * hkj.vstream.invocations{result="error"} - Count of failed VStream completions
+ * hkj.vstream.aborted - Count of VStream errors where the request ended, not the stream
  * hkj.vstream.elements - Distribution summary of elements emitted per stream
  * </pre>
  */
@@ -68,6 +74,7 @@ public class HkjMetricsService {
   // VStream metrics
   private final Counter vstreamSuccessCounter;
   private final Counter vstreamErrorCounter;
+  private final Counter vstreamAbortedCounter;
 
   // Effect boundary metrics
   private final Counter effectBoundarySuccessCounter;
@@ -156,6 +163,12 @@ public class HkjMetricsService {
         Counter.builder("hkj.vstream.invocations")
             .description("Number of VStream return value handler invocations")
             .tag("result", "error")
+            .register(meterRegistry);
+
+    this.vstreamAbortedCounter =
+        Counter.builder("hkj.vstream.aborted")
+            .description(
+                "Number of VStream errors where the request ended and the stream did not fail")
             .register(meterRegistry);
 
     // Initialise effect boundary counters and timer
@@ -291,7 +304,8 @@ public class HkjMetricsService {
   /**
    * Records a failed VStream completion.
    *
-   * @param errorType the class name of the exception
+   * @param errorType the class name of the exception, or {@code timeout} for a stream answered with
+   *     a 504
    */
   public void recordVStreamError(String errorType) {
     vstreamErrorCounter.increment();
@@ -300,6 +314,20 @@ public class HkjMetricsService {
         .tag("error_type", errorType)
         .register(meterRegistry)
         .increment();
+  }
+
+  /**
+   * Records a VStream cut off as its request ended, by a timeout after its response had started or
+   * by its client going away. It counts as an error, as {@link #recordVStreamError} does, and in
+   * {@link #getVStreamAbortedCount()} as well, since the stream itself did not fail.
+   *
+   * @param errorType what ended the request: {@code StreamAborted} or {@code ClientDisconnected}
+   */
+  public void recordVStreamAborted(String errorType) {
+    // Before the error, so whoever reads the errors and then this count never takes the stream for
+    // a failure
+    vstreamAbortedCounter.increment();
+    recordVStreamError(errorType);
   }
 
   /**
@@ -391,6 +419,17 @@ public class HkjMetricsService {
    */
   public double getVStreamErrorCount() {
     return vstreamErrorCounter.count();
+  }
+
+  /**
+   * Gets the current count of VStream error invocations where the request ended and the stream
+   * itself did not fail. {@link #getVStreamErrorCount()} includes them; read it first to subtract
+   * this from it.
+   *
+   * @return the count
+   */
+  public double getVStreamAbortedCount() {
+    return vstreamAbortedCounter.count();
   }
 
   /**

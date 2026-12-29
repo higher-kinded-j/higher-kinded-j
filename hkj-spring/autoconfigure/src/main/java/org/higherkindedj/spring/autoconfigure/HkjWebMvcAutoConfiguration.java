@@ -3,10 +3,11 @@
 package org.higherkindedj.spring.autoconfigure;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
+import org.higherkindedj.spring.web.returnvalue.BodyWritingHandler;
 import org.higherkindedj.spring.web.returnvalue.CompletableFuturePathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.DefaultErrorStatusCodeStrategy;
 import org.higherkindedj.spring.web.returnvalue.EitherOrBothPathReturnValueHandler;
@@ -21,12 +22,12 @@ import org.higherkindedj.spring.web.returnvalue.VStreamPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.VTaskPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.ValidationPathReturnValueHandler;
 import org.higherkindedj.spring.web.validation.BeanValidationExceptionResolver;
-import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -35,6 +36,7 @@ import org.springframework.boot.webmvc.autoconfigure.WebMvcRegistrations;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.PriorityOrdered;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.servlet.DispatcherServlet;
@@ -70,10 +72,13 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>{@link VTaskPathReturnValueHandler} - Handles VTaskPath virtual thread execution
  *   <li>{@link VStreamPathReturnValueHandler} - Handles VStreamPath SSE streaming on virtual
  *       threads
+ *   <li>{@link FreePathReturnValueHandler} - Handles FreePath through the EffectBoundary bean
  * </ul>
  *
- * <p>Uses {@link WebMvcRegistrations} to customise the {@link RequestMappingHandlerAdapter} and
- * inject our handlers BEFORE Spring's default handlers, ensuring they take precedence.
+ * <p>Puts these handlers in front of Spring's own on the {@link RequestMappingHandlerAdapter}, so
+ * they take precedence, whoever supplied the adapter: Spring Boot, a {@link WebMvcRegistrations}
+ * bean of the application or another library, or {@code @EnableWebMvc}. Each has an {@code
+ * hkj.web.*-path-enabled} switch.
  *
  * <p>When Jakarta Bean Validation is on the classpath, also registers {@link
  * BeanValidationExceptionResolver}, which writes a failed {@code @Valid} parameter as the {@code
@@ -87,37 +92,10 @@ import tools.jackson.databind.json.JsonMapper;
 public class HkjWebMvcAutoConfiguration {
 
   private static final Logger log = LoggerFactory.getLogger(HkjWebMvcAutoConfiguration.class);
+  private static final String REQUEST_MAPPING_HANDLER_ADAPTER = "requestMappingHandlerAdapter";
 
   /** Creates a new HkjWebMvcAutoConfiguration. */
   public HkjWebMvcAutoConfiguration() {}
-
-  /**
-   * Detects a silent conflict: Spring Boot consumes {@link WebMvcRegistrations} via {@code
-   * getIfUnique()}, so if the application defines its own bean alongside {@code
-   * hkjWebMvcRegistrations}, <em>both</em> are ignored without any error and every HKJ Path
-   * return-value handler vanishes (controllers returning Path types would then be serialised as raw
-   * objects). This check makes that failure mode loud.
-   *
-   * @param applicationContext the application context
-   * @return a callback that logs a warning when more than one registrations bean exists
-   */
-  @Bean
-  public SmartInitializingSingleton hkjWebMvcRegistrationsConflictCheck(
-      ApplicationContext applicationContext) {
-    return () -> {
-      String[] names = applicationContext.getBeanNamesForType(WebMvcRegistrations.class);
-      if (names.length > 1) {
-        log.warn(
-            "Multiple WebMvcRegistrations beans found: {}. Spring Boot resolves"
-                + " WebMvcRegistrations with getIfUnique(), so ALL of them are silently ignored —"
-                + " including the HKJ Path return-value handlers. Controllers returning Path types"
-                + " will be serialised as raw objects. Merge your customisation into a single"
-                + " WebMvcRegistrations bean, or exclude HkjWebMvcAutoConfiguration through"
-                + " spring.autoconfigure.exclude, which @WebMvcTest slices also read.",
-            Arrays.toString(names));
-      }
-    };
-  }
 
   /**
    * Default {@link ErrorStatusCodeStrategy} that combines the {@code hkj.web.error-status-mappings}
@@ -136,8 +114,17 @@ public class HkjWebMvcAutoConfiguration {
   }
 
   /**
-   * Customises the RequestMappingHandlerAdapter to add Effect Path return value handlers before
-   * Spring's default handlers.
+   * Puts the Effect Path return-value handlers in front of Spring's default handlers on the {@code
+   * requestMappingHandlerAdapter} bean, once that bean is initialised.
+   *
+   * <p>The starter declares no {@link WebMvcRegistrations} bean, because Spring Boot ignores such
+   * beans when it finds two and neither is primary: one here would switch off an application's or
+   * another library's. A post-processor also reaches the adapter of {@code @EnableWebMvc}, which
+   * reads no such bean.
+   *
+   * <p>The method is {@code static}, and what the handlers need is looked up only when the adapter
+   * is ready, so creating the post-processor early, as Spring does, creates nothing else early. The
+   * return type is the class itself because Spring reads a post-processor's order from it.
    *
    * <p>Handlers are conditionally registered based on configuration properties:
    *
@@ -154,146 +141,228 @@ public class HkjWebMvcAutoConfiguration {
    *       CompletableFuturePathReturnValueHandler
    *   <li>hkj.web.vtask-path-enabled - controls VTaskPathReturnValueHandler
    *   <li>hkj.web.vstream-path-enabled - controls VStreamPathReturnValueHandler
+   *   <li>hkj.web.free-path-enabled - controls FreePathReturnValueHandler
    * </ul>
    *
-   * @param properties The HKJ configuration properties
-   * @param jsonMapper The Jackson 3.x JsonMapper bean for JSON serialisation
-   * @param applicationContext The application context
-   * @param errorStatusCodeStrategy The strategy that maps an error value to an HTTP status code
-   * @param errorStatusResolvers The resolvers asked, in order, before the strategy
-   * @param metricsService The metrics service for recording handler invocations (may be null)
-   * @return WebMvcRegistrations that customise the handler adapter
+   * @param hkjProperties the HKJ configuration properties
+   * @param jsonMappers the Jackson 3.x JsonMapper for JSON serialisation
+   * @param applicationContext the application context
+   * @param strategies the strategy that maps an error value to an HTTP status code
+   * @param errorStatusResolvers the resolvers asked, in order, before the strategy
+   * @param metrics the metrics service for recording handler invocations, if there is one
+   * @return the post-processor
    */
   @Bean
-  public WebMvcRegistrations hkjWebMvcRegistrations(
-      HkjProperties properties,
-      JsonMapper jsonMapper,
+  static HandlersFirst hkjReturnValueHandlers(
+      ObjectProvider<HkjProperties> hkjProperties,
+      ObjectProvider<JsonMapper> jsonMappers,
       ApplicationContext applicationContext,
-      ErrorStatusCodeStrategy errorStatusCodeStrategy,
+      ObjectProvider<ErrorStatusCodeStrategy> strategies,
       ObjectProvider<ErrorStatusResolver> errorStatusResolvers,
-      @Autowired(required = false) @Nullable HkjMetricsService metricsService) {
-    requireConfiguredStatuses(properties.getWeb());
-    requireErrorView(properties.getWeb());
-    return new WebMvcRegistrations() {
-      @Override
-      public RequestMappingHandlerAdapter getRequestMappingHandlerAdapter() {
-        return new RequestMappingHandlerAdapter() {
-          @Override
-          public void afterPropertiesSet() {
-            super.afterPropertiesSet();
+      ObjectProvider<HkjMetricsService> metrics) {
+    return new HandlersFirst(
+        hkjProperties, jsonMappers, applicationContext, strategies, errorStatusResolvers, metrics);
+  }
 
-            // Every resolver bean answers before the strategy, the default or a custom one. The
-            // OpenAPI module composes them the same way, and documents the handlers in the order
-            // and behind the switches below; change both together.
-            List<ErrorStatusResolver> resolvers = errorStatusResolvers.orderedStream().toList();
-            ErrorStatusCodeStrategy statusStrategy =
-                resolvers.isEmpty()
-                    ? errorStatusCodeStrategy
-                    : ErrorStatusResolver.firstOf(resolvers).orElse(errorStatusCodeStrategy);
-
-            // Get the current list of handlers
-            List<HandlerMethodReturnValueHandler> originalHandlers =
-                new ArrayList<>(getReturnValueHandlers());
-
-            // Create new list with our handlers first (if enabled)
-            List<HandlerMethodReturnValueHandler> newHandlers = new ArrayList<>();
-            HkjProperties.Web webConfig = properties.getWeb();
-
-            // Register Path handlers in order of specificity
-            if (webConfig.isEitherPathEnabled()) {
-              newHandlers.add(
-                  new EitherPathReturnValueHandler(
-                      jsonMapper,
-                      webConfig.getDefaultErrorStatus(),
-                      statusStrategy,
-                      webConfig.getEither().getErrorView()));
-            }
-
-            if (webConfig.isMaybePathEnabled()) {
-              newHandlers.add(
-                  new MaybePathReturnValueHandler(jsonMapper, webConfig.getMaybeNothingStatus()));
-            }
-
-            if (webConfig.isTryPathEnabled()) {
-              newHandlers.add(
-                  new TryPathReturnValueHandler(
-                      jsonMapper,
-                      webConfig.getTryFailureStatus(),
-                      webConfig.isTryIncludeExceptionDetails()));
-            }
-
-            if (webConfig.isValidationPathEnabled()) {
-              newHandlers.add(
-                  new ValidationPathReturnValueHandler(
-                      jsonMapper,
-                      webConfig.getValidationInvalidStatus(),
-                      webConfig.getValidationFieldErrorStatus()));
-            }
-
-            if (webConfig.isEitherOrBothPathEnabled()) {
-              newHandlers.add(
-                  new EitherOrBothPathReturnValueHandler(
-                      jsonMapper, webConfig.getDefaultErrorStatus(), statusStrategy));
-            }
-
-            if (webConfig.isIoPathEnabled()) {
-              newHandlers.add(
-                  new IOPathReturnValueHandler(
-                      jsonMapper,
-                      webConfig.getIoFailureStatus(),
-                      webConfig.isIoIncludeExceptionDetails()));
-            }
-
-            if (webConfig.isCompletableFuturePathEnabled()) {
-              newHandlers.add(
-                  new CompletableFuturePathReturnValueHandler(
-                      jsonMapper,
-                      webConfig.getAsyncFailureStatus(),
-                      webConfig.isAsyncIncludeExceptionDetails(),
-                      properties.getAsync().getDefaultTimeoutMs()));
-            }
-
-            // Virtual thread handlers
-            HkjProperties.VirtualThreads vtConfig = properties.getVirtualThreads();
-
-            if (webConfig.isVtaskPathEnabled()) {
-              newHandlers.add(
-                  new VTaskPathReturnValueHandler(
-                      jsonMapper,
-                      webConfig.getVtaskFailureStatus(),
-                      webConfig.isVtaskIncludeExceptionDetails(),
-                      vtConfig.getDefaultTimeoutMs(),
-                      metricsService));
-            }
-
-            if (webConfig.isVstreamPathEnabled()) {
-              newHandlers.add(
-                  new VStreamPathReturnValueHandler(
-                      jsonMapper,
-                      webConfig.getVstreamFailureStatus(),
-                      webConfig.isVstreamIncludeExceptionDetails(),
-                      vtConfig.getStreamTimeoutMs(),
-                      metricsService));
-            }
-
-            // FreePath handler (effect boundary interpretation)
-            if (webConfig.isFreePathEnabled()) {
-              newHandlers.add(
-                  new FreePathReturnValueHandler(
-                      jsonMapper,
-                      webConfig.getFreePathFailureStatus(),
-                      webConfig.isFreePathIncludeExceptionDetails(),
-                      applicationContext));
-            }
-
-            newHandlers.addAll(originalHandlers);
-
-            // Set the new list
-            setReturnValueHandlers(newHandlers);
-          }
-        };
-      }
+  /**
+   * Fails the context at startup when a status or the error view under {@code hkj.web} is not
+   * usable, or there is no {@link JsonMapper} for the handlers to write with. Creating the adapter
+   * makes the same checks, but under lazy initialisation that waits for the first request. Spring
+   * Boot never makes a {@link SmartInitializingSingleton} lazy.
+   *
+   * @param properties the HKJ configuration properties
+   * @param strategies the strategy that maps an error value to an HTTP status code
+   * @param jsonMappers the Jackson 3.x JsonMapper for JSON serialisation
+   * @param handlersFirst the starter's return-value handler post-processor
+   * @param beanFactory the factory checked for an already-created adapter
+   * @return the check
+   */
+  @Bean
+  SmartInitializingSingleton hkjWebSettingsCheck(
+      HkjProperties properties,
+      ObjectProvider<ErrorStatusCodeStrategy> strategies,
+      ObjectProvider<JsonMapper> jsonMappers,
+      HandlersFirst handlersFirst,
+      ConfigurableListableBeanFactory beanFactory) {
+    return () -> {
+      requireUsableSettings(properties.getWeb());
+      // The default strategy checks its mapping table when it is created
+      strategies.getObject();
+      jsonMappers.getObject();
+      warnIfAdapterMissedHandlers(handlersFirst, beanFactory);
     };
+  }
+
+  private static void warnIfAdapterMissedHandlers(
+      HandlersFirst handlersFirst, ConfigurableListableBeanFactory beanFactory) {
+    // Do not create a lazy adapter just to inspect it.
+    if (beanFactory.containsSingleton(REQUEST_MAPPING_HANDLER_ADAPTER)
+        && beanFactory.getSingleton(REQUEST_MAPPING_HANDLER_ADAPTER)
+            instanceof RequestMappingHandlerAdapter adapter
+        && Objects.requireNonNullElse(adapter.getReturnValueHandlers(), List.of()).stream()
+            .noneMatch(BodyWritingHandler.class::isInstance)
+        && !handlersFirst.pathHandlers().isEmpty()) {
+      log.warn(
+          "requestMappingHandlerAdapter was created before hkjReturnValueHandlers was registered."
+              + " Controllers returning Effect Paths will not be handled by the starter. Check"
+              + " for a BeanPostProcessor or BeanFactoryPostProcessor that requests the adapter"
+              + " or a bean that depends on it.");
+    }
+  }
+
+  /**
+   * Puts the Effect Path handlers in front of the {@code requestMappingHandlerAdapter} bean's own.
+   *
+   * <p>It has the highest precedence, so an application's post-processor sees the adapter with the
+   * handlers in place, and one that puts a handler of its own in front keeps it there. It matches
+   * the adapter by name, leaving a second adapter, such as Spring Data REST's, alone.
+   *
+   * <p>An adapter created before this post-processor is registered is left without the handlers.
+   * That takes {@code @EnableWebMvc} and a {@code PriorityOrdered} post-processor, or a bean
+   * factory post-processor, that asks for the adapter. The startup settings check warns when the
+   * adapter has missed the starter's handlers.
+   */
+  record HandlersFirst(
+      ObjectProvider<HkjProperties> hkjProperties,
+      ObjectProvider<JsonMapper> jsonMappers,
+      ApplicationContext applicationContext,
+      ObjectProvider<ErrorStatusCodeStrategy> strategies,
+      ObjectProvider<ErrorStatusResolver> errorStatusResolvers,
+      ObjectProvider<HkjMetricsService> metrics)
+      implements BeanPostProcessor, PriorityOrdered {
+
+    @Override
+    public int getOrder() {
+      return HIGHEST_PRECEDENCE;
+    }
+
+    @Override
+    public Object postProcessAfterInitialization(Object bean, String beanName) {
+      if (REQUEST_MAPPING_HANDLER_ADAPTER.equals(beanName)
+          && bean instanceof RequestMappingHandlerAdapter adapter) {
+        List<HandlerMethodReturnValueHandler> handlers = pathHandlers();
+        handlers.addAll(adapter.getReturnValueHandlers());
+        adapter.setReturnValueHandlers(handlers);
+      }
+      return bean;
+    }
+
+    private List<HandlerMethodReturnValueHandler> pathHandlers() {
+      HkjProperties properties = hkjProperties.getObject();
+      JsonMapper jsonMapper = jsonMappers.getObject();
+      ErrorStatusCodeStrategy errorStatusCodeStrategy = strategies.getObject();
+      HkjMetricsService metricsService = metrics.getIfAvailable();
+      // Here too, before a handler's constructor refuses a blank view without naming the property
+      requireUsableSettings(properties.getWeb());
+
+      // Every resolver bean answers before the strategy, the default or a custom one. The
+      // OpenAPI module composes them the same way, and documents the handlers in the order
+      // and behind the switches below; change both together.
+      List<ErrorStatusResolver> resolvers = errorStatusResolvers.orderedStream().toList();
+      ErrorStatusCodeStrategy statusStrategy =
+          resolvers.isEmpty()
+              ? errorStatusCodeStrategy
+              : ErrorStatusResolver.firstOf(resolvers).orElse(errorStatusCodeStrategy);
+
+      List<HandlerMethodReturnValueHandler> handlers = new ArrayList<>();
+      HkjProperties.Web webConfig = properties.getWeb();
+
+      // Register Path handlers in order of specificity
+      if (webConfig.isEitherPathEnabled()) {
+        int errorStatus = webConfig.getDefaultErrorStatus();
+        String errorView = webConfig.getEither().getErrorView();
+        handlers.add(
+            metricsService == null
+                ? new EitherPathReturnValueHandler(
+                    jsonMapper, errorStatus, statusStrategy, errorView)
+                : new EitherPathReturnValueHandler(
+                    jsonMapper, errorStatus, statusStrategy, errorView, metricsService));
+      }
+
+      if (webConfig.isMaybePathEnabled()) {
+        handlers.add(
+            new MaybePathReturnValueHandler(jsonMapper, webConfig.getMaybeNothingStatus()));
+      }
+
+      if (webConfig.isTryPathEnabled()) {
+        handlers.add(
+            new TryPathReturnValueHandler(
+                jsonMapper,
+                webConfig.getTryFailureStatus(),
+                webConfig.isTryIncludeExceptionDetails()));
+      }
+
+      if (webConfig.isValidationPathEnabled()) {
+        int invalidStatus = webConfig.getValidationInvalidStatus();
+        int fieldErrorStatus = webConfig.getValidationFieldErrorStatus();
+        handlers.add(
+            metricsService == null
+                ? new ValidationPathReturnValueHandler(jsonMapper, invalidStatus, fieldErrorStatus)
+                : new ValidationPathReturnValueHandler(
+                    jsonMapper, invalidStatus, fieldErrorStatus, metricsService));
+      }
+
+      if (webConfig.isEitherOrBothPathEnabled()) {
+        handlers.add(
+            new EitherOrBothPathReturnValueHandler(
+                jsonMapper,
+                webConfig.getDefaultErrorStatus(),
+                statusStrategy,
+                webConfig.getWarningsHeaderMaxBytes()));
+      }
+
+      if (webConfig.isIoPathEnabled()) {
+        handlers.add(
+            new IOPathReturnValueHandler(
+                jsonMapper,
+                webConfig.getIoFailureStatus(),
+                webConfig.isIoIncludeExceptionDetails()));
+      }
+
+      if (webConfig.isCompletableFuturePathEnabled()) {
+        handlers.add(
+            new CompletableFuturePathReturnValueHandler(
+                jsonMapper,
+                webConfig.getAsyncFailureStatus(),
+                webConfig.isAsyncIncludeExceptionDetails(),
+                properties.getAsync().getDefaultTimeoutMs()));
+      }
+
+      // Virtual thread handlers
+      HkjProperties.VirtualThreads vtConfig = properties.getVirtualThreads();
+
+      if (webConfig.isVtaskPathEnabled()) {
+        handlers.add(
+            new VTaskPathReturnValueHandler(
+                jsonMapper,
+                webConfig.getVtaskFailureStatus(),
+                webConfig.isVtaskIncludeExceptionDetails(),
+                vtConfig.getDefaultTimeoutMs(),
+                metricsService));
+      }
+
+      if (webConfig.isVstreamPathEnabled()) {
+        handlers.add(
+            new VStreamPathReturnValueHandler(
+                jsonMapper,
+                webConfig.getVstreamFailureStatus(),
+                webConfig.isVstreamIncludeExceptionDetails(),
+                vtConfig.getStreamTimeoutMs(),
+                metricsService));
+      }
+
+      // FreePath handler (effect boundary interpretation)
+      if (webConfig.isFreePathEnabled()) {
+        handlers.add(
+            new FreePathReturnValueHandler(
+                jsonMapper,
+                webConfig.getFreePathFailureStatus(),
+                webConfig.isFreePathIncludeExceptionDetails(),
+                applicationContext));
+      }
+
+      return handlers;
+    }
   }
 
   /**
@@ -379,6 +448,11 @@ public class HkjWebMvcAutoConfiguration {
       }
       return resolvers.size();
     }
+  }
+
+  private static void requireUsableSettings(HkjProperties.Web web) {
+    requireConfiguredStatuses(web);
+    requireErrorView(web);
   }
 
   /**

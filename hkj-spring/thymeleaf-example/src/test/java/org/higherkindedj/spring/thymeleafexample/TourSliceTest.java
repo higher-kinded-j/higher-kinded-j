@@ -14,7 +14,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 /**
- * Renders the tour in a {@code @WebMvcTest} slice, which has {@code #maybe} and the starter's view
+ * Renders the tour in a {@code @WebMvcTest} slice, which has the dialect and the starter's view
  * handling as the running application does.
  */
 @WebMvcTest(TourController.class)
@@ -25,7 +25,7 @@ class TourSliceTest {
   @Autowired private MockMvcTester mvc;
 
   @Test
-  @DisplayName("Renders a step whose template reads a Maybe with #maybe")
+  @DisplayName("Renders a step whose template reads a Maybe with hkj:just and #maybe")
   void rendersMaybe() {
     assertThat(mvc.get().uri("/steps/2"))
         .hasStatusOk()
