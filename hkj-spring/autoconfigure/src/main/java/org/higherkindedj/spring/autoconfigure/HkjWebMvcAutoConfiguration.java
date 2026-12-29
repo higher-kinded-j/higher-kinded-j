@@ -274,7 +274,8 @@ public class HkjWebMvcAutoConfiguration {
                 jsonMapper,
                 webConfig.getDefaultErrorStatus(),
                 statusStrategy,
-                webConfig.getEither().getErrorView()));
+                webConfig.getEither().getErrorView(),
+                metricsService));
       }
 
       if (webConfig.isMaybePathEnabled()) {
@@ -295,7 +296,8 @@ public class HkjWebMvcAutoConfiguration {
             new ValidationPathReturnValueHandler(
                 jsonMapper,
                 webConfig.getValidationInvalidStatus(),
-                webConfig.getValidationFieldErrorStatus()));
+                webConfig.getValidationFieldErrorStatus(),
+                metricsService));
       }
 
       if (webConfig.isEitherOrBothPathEnabled()) {

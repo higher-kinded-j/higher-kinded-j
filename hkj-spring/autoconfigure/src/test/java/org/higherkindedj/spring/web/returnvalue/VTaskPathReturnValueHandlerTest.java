@@ -171,6 +171,36 @@ class VTaskPathReturnValueHandlerTest {
     }
   }
 
+  @Test
+  @DisplayName(
+      "A failure of an anonymous class is recorded under its full name, never an empty one")
+  void anonymousFailureIsRecordedByItsFullName() throws Exception {
+    HkjMetricsService metrics = mock(HkjMetricsService.class);
+    VTaskPathReturnValueHandler measured =
+        new VTaskPathReturnValueHandler(
+            JsonMapper.builder().build(),
+            HttpStatus.INTERNAL_SERVER_ERROR.value(),
+            false,
+            30000,
+            metrics);
+    RuntimeException anonymous = new RuntimeException("no name") {};
+
+    measured.handleReturnValue(
+        Path.vtask(
+            () -> {
+              throw anonymous;
+            }),
+        returnType,
+        mavContainer,
+        webRequest);
+
+    await()
+        .atMost(Duration.ofSeconds(2))
+        .pollInterval(Duration.ofMillis(10))
+        .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+    verify(metrics).recordVTaskError(anonymous.getClass().getName());
+  }
+
   @Nested
   @DisplayName("handleReturnValue - Timeout Tests")
   class TimeoutTests {

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
+import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -18,6 +19,7 @@ import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.http.HttpHeaderCarrier;
 import org.higherkindedj.spring.http.HttpStatusCarrier;
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.MethodParameter;
@@ -564,6 +567,78 @@ class EitherPathReturnValueHandlerTest {
                   + DuplicateError.class.getName()
                   + " the HTTP status 4220, but a status code is a three-digit number from 100 to"
                   + " 999");
+    }
+  }
+
+  @Nested
+  @DisplayName("Metrics")
+  class MetricsTests {
+
+    @Mock private HkjMetricsService metrics;
+
+    private EitherPathReturnValueHandler measured() {
+      return new EitherPathReturnValueHandler(
+          jsonMapper, 400, new DefaultErrorStatusCodeStrategy(Map.of()), "error", metrics);
+    }
+
+    private String written() {
+      printWriter.flush();
+      return stringWriter.toString();
+    }
+
+    @Test
+    @DisplayName("A Right is recorded before it is written")
+    void rightBeforeTheWrite() {
+      measured()
+          .handleReturnValue(
+              Path.right(new TestUser("1", "a@b.com")), returnType, mavContainer, webRequest);
+
+      InOrder order = inOrder(metrics, response);
+      order.verify(metrics).recordEitherSuccess();
+      order.verify(response).setStatus(200);
+      assertThat(written()).contains("a@b.com");
+      verifyNoMoreInteractions(metrics);
+    }
+
+    @Test
+    @DisplayName("A Left is recorded by its class before it is written")
+    void leftBeforeTheWrite() {
+      measured()
+          .handleReturnValue(Path.left(new GoneError("7")), returnType, mavContainer, webRequest);
+
+      InOrder order = inOrder(metrics, response);
+      order.verify(metrics).recordEitherError("GoneError");
+      order.verify(response).setStatus(410);
+      assertThat(written()).contains("\"success\":false");
+      verifyNoMoreInteractions(metrics);
+    }
+
+    @Test
+    @DisplayName("A metrics call that throws is logged, and the Right is still written")
+    void failureToRecordARight() {
+      doThrow(new IllegalStateException("the registry refused the meter"))
+          .when(metrics)
+          .recordEitherSuccess();
+
+      try (CapturedLog log = CapturedLog.of(EitherPathReturnValueHandler.class)) {
+        measured()
+            .handleReturnValue(
+                Path.right(new TestUser("1", "a@b.com")), returnType, mavContainer, webRequest);
+
+        verify(response).setStatus(200);
+        assertThat(written()).contains("a@b.com");
+        assertThat(log.events())
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .containsExactly("Failed to record an Either's outcome");
+      }
+    }
+
+    @Test
+    @DisplayName("Nothing is recorded where there is no Either to answer with")
+    void nothingToCount() {
+      measured().handleReturnValue(null, returnType, mavContainer, webRequest);
+
+      verifyNoInteractions(metrics);
     }
   }
 
