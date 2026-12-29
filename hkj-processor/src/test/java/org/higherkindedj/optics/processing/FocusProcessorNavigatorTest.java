@@ -2641,6 +2641,220 @@ public class FocusProcessorNavigatorTest {
     }
 
     @Test
+    @DisplayName("a navigator whose target's bounds need a type this module cannot see is left out")
+    void aNavigatorWhoseTargetBoundsNeedAnUnseenTypeIsLeftOut() throws IOException {
+      JavaFileObject unit =
+          JavaFileObjects.forSourceString(
+              "com.a.Unit",
+              """
+              package com.a;
+
+              public interface Unit {}
+              """);
+      JavaFileObject prices =
+          JavaFileObjects.forSourceString(
+              "com.h.Prices",
+              """
+              package com.h;
+
+              import com.a.Money;
+              import java.util.ArrayList;
+
+              public class Prices extends ArrayList<Money> {}
+              """);
+      JavaFileObject priced =
+          JavaFileObjects.forSourceString(
+              "com.h.Priced",
+              """
+              package com.h;
+
+              import com.a.Unit;
+
+              public interface Priced extends Unit {}
+              """);
+      JavaFileObject tagged =
+          JavaFileObjects.forSourceString(
+              "com.h.Tagged",
+              """
+              package com.h;
+
+              public interface Tagged extends Priced {}
+              """);
+      JavaFileObject ranked =
+          JavaFileObjects.forSourceString(
+              "com.h.Ranked",
+              """
+              package com.h;
+
+              import com.a.Money;
+
+              public interface Ranked extends Comparable<Money> {}
+              """);
+      JavaFileObject shown =
+          JavaFileObjects.forSourceString(
+              "com.h.Shown",
+              """
+              package com.h;
+
+              import com.a.Money;
+
+              public interface Shown {
+                Money price();
+              }
+              """);
+      JavaFileObject named =
+          JavaFileObjects.forSourceString(
+              "com.h.Named",
+              """
+              package com.h;
+
+              import com.a.Money;
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus(generateNavigators = true)
+              public record Named<T extends List<? extends Money>>(String label) {}
+              """);
+      JavaFileObject inherited =
+          JavaFileObjects.forSourceString(
+              "com.h.Inherited",
+              """
+              package com.h;
+
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus(generateNavigators = true)
+              public record Inherited<T extends Tagged>(String label) {}
+              """);
+      JavaFileObject argument =
+          JavaFileObjects.forSourceString(
+              "com.h.Argument",
+              """
+              package com.h;
+
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus(generateNavigators = true)
+              public record Argument<A, T extends Ranked>(String label) {}
+              """);
+      JavaFileObject member =
+          JavaFileObjects.forSourceString(
+              "com.h.Member",
+              """
+              package com.h;
+
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus(generateNavigators = true)
+              public record Member<T extends Shown>(String label) {}
+              """);
+      JavaFileObject inside =
+          JavaFileObjects.forSourceString(
+              "com.h.Inside",
+              """
+              package com.h;
+
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus(generateNavigators = true)
+              public record Inside<T extends List<Tagged>>(String label) {}
+              """);
+      JavaFileObject order =
+          JavaFileObjects.forSourceString(
+              "com.c.Order",
+              """
+              package com.c;
+
+              import com.h.Argument;
+              import com.h.Inherited;
+              import com.h.Inside;
+              import com.h.Member;
+              import com.h.Named;
+              import com.h.Prices;
+              import com.h.Ranked;
+              import com.h.Shown;
+              import com.h.Tagged;
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus(generateNavigators = true)
+              public record Order(
+                  Named<Prices> named,
+                  List<Named<Prices>> namedList,
+                  Named<?> wildcard,
+                  Inherited<Tagged> inherited,
+                  Argument<String, Ranked> argument,
+                  Member<Shown> member,
+                  Inside<List<Tagged>> inside) {}
+              """);
+
+      Path moduleA = module("a", false, List.of(), MONEY, unit);
+      Path moduleH =
+          module(
+              "h",
+              true,
+              List.of(moduleA),
+              prices,
+              priced,
+              tagged,
+              ranked,
+              shown,
+              named,
+              inherited,
+              argument,
+              member,
+              inside);
+      Compilation downstream = compile(true, List.of(moduleH), order);
+
+      assertThat(downstream).succeededWithoutWarnings();
+      Assertions.assertThat(source(downstream, "com.c.OrderFocus"))
+          .contains("public static FocusPath<Order, Named<Prices>> named()")
+          .contains("public static TraversalPath<Order, Named<Prices>> namedList()")
+          .contains("public static FocusPath<Order, Named<?>> wildcard()")
+          .contains("public static FocusPath<Order, Inherited<Tagged>> inherited()")
+          .contains("public static FocusPath<Order, Argument<String, Ranked>> argument()")
+          .contains("public static MemberNavigator<Order, Shown> member()")
+          .contains("public static InsideNavigator<Order, List<Tagged>> inside()")
+          .doesNotContain(
+              "class NamedNavigator",
+              "class NamedListNavigator",
+              "class WildcardNavigator",
+              "class InheritedNavigator",
+              "class ArgumentNavigator");
+      Assertions.assertThat(downstream.notes())
+          .extracting(note -> note.getMessage(null))
+          .containsExactlyInAnyOrder(
+              "Navigator for field 'named' is not generated: the bounds of Named's type parameters"
+                  + " need com.a.Money, which is not on this module's compile classpath. Put the"
+                  + " module declaring it on this module's compile classpath to navigate through"
+                  + " 'named'. Until then OrderFocus.named() returns FocusPath<Order,"
+                  + " Named<Prices>>.",
+              "Navigator for field 'namedList' is not generated: the bounds of Named's type"
+                  + " parameters need com.a.Money, which is not on this module's compile classpath."
+                  + " Put the module declaring it on this module's compile classpath to navigate"
+                  + " through 'namedList'. Until then OrderFocus.namedList() returns"
+                  + " TraversalPath<Order, Named<Prices>>.",
+              "Navigator for field 'wildcard' is not generated: a navigator into Named has to name"
+                  + " one type for each of its type parameters, which Named<?> does not."
+                  + " OrderFocus.wildcard() returns FocusPath<Order, Named<?>> instead. A path from"
+                  + " one instantiation of Named does not compose with it, but a lens you write"
+                  + " from Named<?> does, through .via(). Write Named<List<? extends Money>>, or"
+                  + " another concrete instantiation, in place of Named<?>. A navigator into Named"
+                  + " also needs com.a.Money on this module's compile classpath.",
+              "Navigator for field 'inherited' is not generated: the bounds of Inherited's type"
+                  + " parameters need com.a.Unit, which is not on this module's compile classpath."
+                  + " Put the module declaring it on this module's compile classpath to navigate"
+                  + " through 'inherited'. Until then OrderFocus.inherited() returns"
+                  + " FocusPath<Order, Inherited<Tagged>>.",
+              "Navigator for field 'argument' is not generated: the bounds of Argument's type"
+                  + " parameters need com.a.Money, which is not on this module's compile classpath."
+                  + " Put the module declaring it on this module's compile classpath to navigate"
+                  + " through 'argument'. Until then OrderFocus.argument() returns"
+                  + " FocusPath<Order, Argument<String, Ranked>>.");
+    }
+
+    @Test
     @DisplayName("an unannotated record from a dependency is not navigable")
     void anUnannotatedRecordIsNotNavigable() throws IOException {
       JavaFileObject plain =

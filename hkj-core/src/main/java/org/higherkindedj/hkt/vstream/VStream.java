@@ -231,11 +231,13 @@ public interface VStream<A> extends VStreamKind<A> {
      * A step at an element that failed, with the stream after it. A {@link VStream#mapTask} task
      * that fails gives one, as does a failed task of {@link VStreamPar#parEvalMap}, {@link
      * VStreamPar#parEvalMapUnordered} or {@link VStreamPar#parEvalFlatMap}, so a {@link
-     * VStream#recover} can go on from the next element, and each operator in between passes it on
-     * with the tail it would give an {@link Emit}. Whoever holds the tail and stops closes it, as
-     * for an {@link Emit}. A terminal operation closes it and fails with the error. Every pull of
-     * this step gives the same error instance. The constructor throws {@code NullPointerException}
-     * if {@code error} or {@code tail} is null.
+     * VStream#recover} can go on from the next element, and an operator in between passes it on
+     * with the tail it would give an {@link Emit}, unless it drops the element, as {@link
+     * VStream#drop} does within its prefix. {@code VStreamPar.merge} of several streams stops every
+     * source there instead, and fails with the error. Whoever holds the tail and stops closes it,
+     * as for an {@link Emit}. A terminal operation closes it and fails with the error. Every pull
+     * of this step gives the same error instance. The constructor throws {@code
+     * NullPointerException} if {@code error} or {@code tail} is null.
      *
      * @param error What the element failed with. Must not be null.
      * @param tail The stream after the failed element. Must not be null.
@@ -1666,9 +1668,10 @@ public interface VStream<A> extends VStreamKind<A> {
 
   /**
    * Observes the error of a failed element, or of a failed pull, without modifying it. Useful for
-   * logging. A {@link #recover} after this goes on with the observer still applied. If the action
-   * throws, what it threw takes the error's place, as {@link #mapError} describes. An interrupt
-   * passes through unchanged, without the action seeing it, as {@link #recover} describes.
+   * logging. A failed element keeps its place, so a {@link #recover} after this goes on from the
+   * next element, with the observer still applied. If the action throws, what it threw takes the
+   * error's place, as {@link #mapError} describes. An interrupt passes through unchanged, without
+   * the action seeing it, as {@link #recover} describes.
    *
    * @param action The action to perform on errors. Must not be null.
    * @return A new {@code VStream} that observes errors. Never null.

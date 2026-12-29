@@ -255,6 +255,7 @@ public class NavigatorClassGenerator {
                   recordElement, component, uninstantiable, instantiated);
           case Reach.Unpublished(TypeElement unpublished) ->
               reportUnpublishedTargetSkipped(recordElement, component, unpublished);
+          case Reach.Unseen unseen -> reportUnseenTargetSkipped(recordElement, component, unseen);
           case Reach.Hidden hidden -> reportHiddenTargetSkipped(recordElement, component, hidden);
           default -> warnIncludedWithoutNavigator(recordElement, component);
         }
@@ -578,7 +579,7 @@ public class NavigatorClassGenerator {
    * @param component the component whose navigator was not generated
    * @param target the target as the component reaches it, already found uninstantiable
    * @param instantiated what a concrete instantiation of the target would reach: {@code Navigable},
-   *     {@code Unpublished} or {@code Hidden}
+   *     {@code Unpublished}, {@code Unseen} or {@code Hidden}
    */
   private void reportUninstantiableTargetSkipped(
       TypeElement recordElement,
@@ -608,6 +609,12 @@ public class NavigatorClassGenerator {
                   + " processor path of the module declaring "
                   + name
                   + ", and rebuild it.";
+          case Reach.Unseen(TypeElement _, String missing) ->
+              ". A navigator into "
+                  + name
+                  + " also needs "
+                  + missing
+                  + " on this module's compile classpath.";
           case Reach.Hidden hidden ->
               ". A navigator into "
                   + name
@@ -705,6 +712,42 @@ public class NavigatorClassGenerator {
                 + "."
                 + renamedAsWell(
                     recordElement, component, unpublished, new Reach.Unpublished(unpublished)),
+            component);
+  }
+
+  /**
+   * Says why a component asking for a navigator did not get one, when the target record's type
+   * parameter bounds need a type that is not on this module's compile classpath.
+   *
+   * @param recordElement the record declaring the component
+   * @param component the component whose navigator was not generated
+   * @param unseen the target and the qualified name of the missing type, already established
+   */
+  private void reportUnseenTargetSkipped(
+      TypeElement recordElement, RecordComponentElement component, Reach.Unseen unseen) {
+
+    String componentName = component.getSimpleName().toString();
+    processingEnv
+        .getMessager()
+        .printMessage(
+            Diagnostic.Kind.NOTE,
+            "Navigator for field '"
+                + componentName
+                + "' is not generated: the bounds of "
+                + unseen.record().getSimpleName()
+                + "'s type parameters need "
+                + unseen.missing()
+                + ", which is not on this module's compile classpath. Put the module declaring it"
+                + " on this module's compile classpath to navigate through '"
+                + componentName
+                + "'. Until then "
+                + focusClassOf(recordElement).simpleName()
+                + "."
+                + componentName
+                + "() returns "
+                + methodPath(recordElement, component).description()
+                + "."
+                + renamedAsWell(recordElement, component, unseen.record(), unseen),
             component);
   }
 
@@ -838,8 +881,9 @@ public class NavigatorClassGenerator {
   /**
    * Why a component that reaches an annotated record has no navigator into it: the component gives
    * the record a wildcard or no type arguments, or, where the reason does not show in the
-   * declaration, the record is one from a dependency with no companion this module can compose, or
-   * its navigator would name a type this Focus class's package cannot reach.
+   * declaration, the record is one from a dependency with no companion this module can compose, its
+   * type parameter bounds need a type not on this module's compile classpath, or its navigator
+   * would name a type this Focus class's package cannot reach.
    *
    * <p>A wildcard or a raw type is the reason given whenever it applies. It shows in the
    * declaration and holds however the record's module was built, so naming a missing or unreachable
@@ -847,8 +891,8 @@ public class NavigatorClassGenerator {
    *
    * @param record the record that declares the component
    * @param component the component, which has no navigator
-   * @return an {@code Uninstantiable}, {@code Unpublished} or {@code Hidden} reach, or {@code None}
-   *     when none applies
+   * @return an {@code Uninstantiable}, {@code Unpublished}, {@code Unseen} or {@code Hidden} reach,
+   *     or {@code None} when none applies
    */
   private Reach skippedTarget(TypeElement record, RecordComponentElement component) {
     if (!shouldGenerateNavigator(record, component)) {
@@ -866,6 +910,8 @@ public class NavigatorClassGenerator {
           new Reach.Uninstantiable(new Target(navigable, (DeclaredType) reached), reach);
       case Reach.Unpublished(TypeElement unpublished) ->
           new Reach.Uninstantiable(new Target(unpublished, (DeclaredType) reached), reach);
+      case Reach.Unseen(TypeElement unseen, String _) ->
+          new Reach.Uninstantiable(new Target(unseen, (DeclaredType) reached), reach);
       case Reach.Hidden(TypeElement hidden, TypeElement _) ->
           new Reach.Uninstantiable(new Target(hidden, (DeclaredType) reached), reach);
       default -> reach;
@@ -2204,6 +2250,29 @@ public class NavigatorClassGenerator {
   }
 
   /**
+   * The first type a class declaring a record's type parameters again needs that javac could not
+   * resolve, if any: one a bound names, or one a supertype of a bound names, which javac reads to
+   * tell that the parameter is within its bound.
+   */
+  private Optional<TypeMirror> unseenByBounds(TypeElement record) {
+    return record.getTypeParameters().stream()
+        .flatMap(parameter -> parameter.getBounds().stream())
+        .flatMap(bound -> Stream.concat(Stream.of(bound), supertypesOf(bound)))
+        .flatMap(type -> unresolvedPart(type).stream())
+        .findFirst();
+  }
+
+  /** Every supertype of a bound that is a class or an interface, as its declaration writes it. */
+  private static Stream<TypeMirror> supertypesOf(TypeMirror bound) {
+    if (bound.getKind() != TypeKind.DECLARED) {
+      return Stream.empty();
+    }
+    TypeElement element = (TypeElement) ((DeclaredType) bound).asElement();
+    return Stream.concat(Stream.of(element.getSuperclass()), element.getInterfaces().stream())
+        .flatMap(supertype -> Stream.concat(Stream.of(supertype), supertypesOf(supertype)));
+  }
+
+  /**
    * A path's focus as a navigator target, or {@code null} when it is not a navigable record.
    *
    * <p>A component's navigator target is read from the focus of {@link #methodPath}, so the
@@ -2246,6 +2315,12 @@ public class NavigatorClassGenerator {
     record Hidden(TypeElement record, TypeElement hidden) implements Reach {}
 
     /**
+     * A record whose type parameters are bounded by a type that needs {@code missing}, which is not
+     * on this module's compile classpath.
+     */
+    record Unseen(TypeElement record, String missing) implements Reach {}
+
+    /**
      * An annotated record a component gives a wildcard or no type arguments, so that no navigator
      * into it can be instantiated, with what a concrete instantiation would reach. Only {@code
      * skippedTarget} answers this, never {@code reach}.
@@ -2277,6 +2352,14 @@ public class NavigatorClassGenerator {
   private Reach reach(TypeMirror type, String fromPackage) {
     Reach reach = published(type);
     if (reach instanceof Reach.Navigable(TypeElement record)) {
+      // Asked of a record another build generated for. One this compilation generates for may be
+      // bounded by a type that reads as unresolved though it is written, as a companion or a type
+      // javac hides does, and javac reports a missing one where that record names it.
+      Optional<TypeMirror> missing =
+          navigable.contains(record) ? Optional.empty() : unseenByBounds(record);
+      if (missing.isPresent()) {
+        return new Reach.Unseen(record, ProcessorUtils.qualifiedTypeName(missing.get()));
+      }
       // A navigator names the target and the type of each component it steps to, from the
       // package of the companion it belongs to: the one being written, or, for a target record,
       // the one that record's own processor run writes.

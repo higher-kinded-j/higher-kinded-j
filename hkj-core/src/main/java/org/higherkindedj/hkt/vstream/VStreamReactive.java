@@ -78,6 +78,11 @@ public final class VStreamReactive {
    * waiting on a quiet stream, and nothing that pull returns is delivered. A subscriber that
    * cancels before it has requested anything closes nothing, since it has read nothing.
    *
+   * <p>A request for zero elements or fewer ends the subscription as a cancel does, then calls
+   * {@link Flow.Subscriber#onError(Throwable)} with an {@link IllegalArgumentException}, from
+   * another thread and once a running {@code onNext} has returned. After the subscription has
+   * ended, such a request does nothing.
+   *
    * @param stream the VStream to convert; must not be null
    * @param <A> the element type
    * @return a Flow.Publisher that publishes the stream's elements; never null
@@ -460,8 +465,12 @@ public final class VStreamReactive {
     @Override
     public void request(long n) {
       if (n <= 0) {
-        cancel();
-        subscriber.onError(new IllegalArgumentException("request must be positive, got: " + n));
+        var refused = new IllegalArgumentException("request must be positive, got: " + n);
+        endEarly(
+            () -> {
+              Closing.runAfterFailure(closeRemaining(), refused);
+              subscriber.onError(refused);
+            });
         return;
       }
 
@@ -484,6 +493,14 @@ public final class VStreamReactive {
 
     @Override
     public void cancel() {
+      endEarly(() -> closeRemaining().runSafe());
+    }
+
+    /**
+     * Ends the subscription before the stream does, then runs {@code last}, which closes what is
+     * left. Does nothing if the subscription has already ended.
+     */
+    private void endEarly(Runnable last) {
       if (cancelled.compareAndSet(false, true)) {
         // A pull may wait on a quiet stream for as long as it stays quiet, so stop it
         Thread pulling = puller;
@@ -491,7 +508,7 @@ public final class VStreamReactive {
           pulling.interrupt();
         }
         // Off the caller's thread, since closing waits for a running drain to stop
-        Thread.startVirtualThread(() -> closeRemaining().runSafe());
+        Thread.startVirtualThread(last);
       }
     }
 
@@ -558,7 +575,6 @@ public final class VStreamReactive {
             throw failed.error();
           }
           case VStream.Step.Done<A> _ -> {
-            cancelled.set(true);
             subscriber.onComplete();
             return;
           }
@@ -573,7 +589,6 @@ public final class VStreamReactive {
         }
         switch (step) {
           case VStream.Step.Done<A> _ -> {
-            cancelled.set(true);
             subscriber.onComplete();
             return;
           }
@@ -595,7 +610,8 @@ public final class VStreamReactive {
      * Pulls the stream where a cancel can interrupt the pull, since the stream may stay quiet for
      * as long as it likes. Returns null, delivering nothing, if the subscription is cancelled
      * before or during the pull; a step pulled meanwhile is moved past, so closing reaches what is
-     * left. Called holding {@code reading}.
+     * left. A {@code Done} step ends the subscription here, so it is returned only if nothing else
+     * has ended it first. Called holding {@code reading}.
      */
     private VStream.@Nullable Step<A> pullUnlessCancelled() throws Throwable {
       VStream.Step<A> step;
@@ -611,7 +627,11 @@ public final class VStreamReactive {
       } finally {
         puller = null;
       }
-      if (cancelled.get()) {
+      boolean ended =
+          step instanceof VStream.Step.Done<A>
+              ? !cancelled.compareAndSet(false, true)
+              : cancelled.get();
+      if (ended) {
         current = restAfter(step);
         return null;
       }

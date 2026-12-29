@@ -1365,6 +1365,165 @@ class VStreamReactiveTest {
     }
 
     @Test
+    @DisplayName("a bad request after the subscription has ended gives no other signal")
+    void badRequestAfterTheEndGivesNoSignal() throws Exception {
+      SignalLog completed = new SignalLog();
+      VStreamReactive.toPublisher(VStream.<Integer>empty()).subscribe(completed);
+      completed.subscription.request(1);
+      completed.awaitEnd();
+      completed.subscription.request(0);
+
+      SignalLog failed = new SignalLog();
+      VStreamReactive.toPublisher(VStream.<Integer>fail(new IOException("broken")))
+          .subscribe(failed);
+      failed.subscription.request(1);
+      failed.awaitEnd();
+      failed.subscription.request(0);
+
+      SignalLog cancelled = new SignalLog();
+      VStreamReactive.toPublisher(VStream.of(1, 2, 3)).subscribe(cancelled);
+      cancelled.subscription.cancel();
+      cancelled.subscription.request(0);
+
+      SignalLog refused = new SignalLog();
+      VStreamReactive.toPublisher(VStream.of(1, 2, 3)).subscribe(refused);
+      refused.subscription.request(0);
+      refused.awaitEnd();
+      refused.subscription.request(-1);
+
+      // A second signal would come from another thread, so give it the time to
+      await()
+          .during(Duration.ofMillis(100))
+          .atMost(Duration.ofSeconds(5))
+          .untilAsserted(
+              () -> {
+                assertThat(completed.signals).containsExactly("onComplete");
+                assertThat(failed.signals).containsExactly("onError: broken");
+                assertThat(cancelled.signals).isEmpty();
+                assertThat(refused.signals)
+                    .containsExactly("onError: request must be positive, got: 0");
+              });
+    }
+
+    @Test
+    @DisplayName("a bad request made while onNext runs calls onError once onNext has returned")
+    void badRequestInOnNextWaitsForItToReturn() throws Exception {
+      SignalLog log =
+          new SignalLog() {
+            @Override
+            public void onNext(Integer item) {
+              signals.add("onNext started");
+              subscription.request(0);
+              signals.add("onNext about to return");
+            }
+          };
+      VStreamReactive.toPublisher(VStream.of(1, 2, 3)).subscribe(log);
+
+      log.subscription.request(1);
+
+      log.awaitEnd();
+      assertThat(log.signals)
+          .containsExactly(
+              "onNext started",
+              "onNext about to return",
+              "onError: request must be positive, got: 0");
+    }
+
+    @Test
+    @DisplayName("a stream that ends after a bad request gives onError alone")
+    void streamEndingAfterBadRequestGivesOnErrorAlone() throws Exception {
+      CountDownLatch waiting = new CountDownLatch(1);
+      VStream<Integer> endsOnInterrupt =
+          () ->
+              () -> {
+                waiting.countDown();
+                try {
+                  new CountDownLatch(1).await();
+                } catch (InterruptedException _) {
+                  // The bad request stops the wait
+                }
+                return new VStream.Step.Done<>();
+              };
+      SignalLog log = new SignalLog();
+      VStreamReactive.toPublisher(endsOnInterrupt).subscribe(log);
+      log.subscription.request(1);
+      assertThat(waiting.await(5, TimeUnit.SECONDS)).isTrue();
+
+      log.subscription.request(0);
+
+      // onError comes last, since closing waits for the pull that ends the stream
+      log.awaitError();
+      assertThat(log.signals).containsExactly("onError: request must be positive, got: 0");
+    }
+
+    @Test
+    @DisplayName("a bad request closes what is left of the stream, then calls onError")
+    void badRequestClosesTheStreamBeforeOnError() throws Exception {
+      SignalLog log =
+          new SignalLog() {
+            @Override
+            public void onNext(Integer item) {
+              subscription.request(0);
+            }
+          };
+      VStream<Integer> failsToClose =
+          VStream.of(1, 2, 3)
+              .onFinalize(
+                  VTask.exec(
+                      () -> {
+                        log.signals.add("closed");
+                        throw new IllegalStateException("close failed");
+                      }));
+      VStreamReactive.toPublisher(failsToClose).subscribe(log);
+
+      log.subscription.request(1);
+
+      log.awaitEnd();
+      assertThat(log.signals)
+          .containsExactly("closed", "onError: request must be positive, got: 0");
+    }
+
+    /** A subscriber that requests nothing itself and keeps every signal, in order. */
+    private static class SignalLog implements Flow.Subscriber<Integer> {
+
+      final List<String> signals = new CopyOnWriteArrayList<>();
+      private final CountDownLatch ended = new CountDownLatch(1);
+      private final CountDownLatch errored = new CountDownLatch(1);
+      Flow.Subscription subscription;
+
+      @Override
+      public void onSubscribe(Flow.Subscription subscription) {
+        this.subscription = subscription;
+      }
+
+      @Override
+      public void onNext(Integer item) {
+        signals.add("onNext: " + item);
+      }
+
+      @Override
+      public void onError(Throwable throwable) {
+        signals.add("onError: " + throwable.getMessage());
+        ended.countDown();
+        errored.countDown();
+      }
+
+      @Override
+      public void onComplete() {
+        signals.add("onComplete");
+        ended.countDown();
+      }
+
+      void awaitEnd() throws InterruptedException {
+        assertThat(ended.await(5, TimeUnit.SECONDS)).as("an ending signal arrives").isTrue();
+      }
+
+      void awaitError() throws InterruptedException {
+        assertThat(errored.await(5, TimeUnit.SECONDS)).as("onError arrives").isTrue();
+      }
+    }
+
+    @Test
     @DisplayName("demand exhausted probe detects Done and calls onComplete")
     void demandExhaustedProbeDetectsDone() throws Exception {
       // Request exactly the number of elements - drain exhausts demand,
