@@ -23,6 +23,9 @@ IOBenchmark.longChainExecution chainDepth=50 3296
 IOBenchmark.deepRecursion chainDepth=50 3312
 IOPathBenchmark.longViaChainExecution chainDepth=50 4896
 IOPathBenchmark.handleErrorWithExecution chainDepth=50 800
+# A log each zip shares. Its bytes hold the walk to the nodes it needs: a read that goes further round
+# the shared log before it gives way gives the same answer, and allocates more.
+WriterPathBenchmark.selfZipAndReadInt steps=100 65089
 VTaskBenchmark.longChainExecution chainDepth=50,recursionDepth=50 1696
 VTaskBenchmark.runSucceed chainDepth=50,recursionDepth=50 0
 VTaskBenchmark.errorRecovery chainDepth=50,recursionDepth=50 768

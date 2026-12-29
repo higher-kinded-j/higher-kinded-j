@@ -195,9 +195,10 @@ class MappingProcessorRoundsTest {
     }
   }
 
+  /** A source of {@link #PKG}; type parameters {@code simpleName} declares are not in its file. */
   private static JavaFileObject source(String simpleName, String body) {
     return JavaFileObjects.forSourceString(
-        PKG + "." + simpleName, "package " + PKG + ";\n\n" + IMPORTS + body);
+        PKG + "." + simpleName.replaceAll("<.*", ""), "package " + PKG + ";\n\n" + IMPORTS + body);
   }
 
   /** An empty spec mapping one pair. */
@@ -3384,6 +3385,42 @@ class MappingProcessorRoundsTest {
                       .doesNotContain("TagMapping"));
     }
 
+    @ParameterizedTest(name = "over {0}")
+    @ValueSource(strings = {"Tag", "Other"})
+    @DisplayName(
+        "a sealed spec over a hidden subtype is not told of a spec for another type whose pair never"
+            + " names its type parameter")
+    void aSealedSpecOverAHiddenSubtypeIsNotToldOfAnUnrelatedSpec(String domain) throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  Dispatch.sealed("Shape", List.of("Circle")),
+                  Dispatch.sealed("ShapeDto", List.of("CircleDto")),
+                  source("CircleDto", "public record CircleDto(String id) implements ShapeDto {}"),
+                  source("Other", "public record Other(String id) {}"),
+                  spec("TagMapping", "Tag", "CircleDto")),
+              List.of(
+                  spec("LooseMapping<T>", domain, "CircleDto"),
+                  spec("ShapeMapping", "Shape", "ShapeDto")),
+              () ->
+                  List.of(
+                      new TypeWriter(
+                          Map.of(
+                              "Tag",
+                              TAG,
+                              "Circle",
+                              "public record Circle(String id) implements Shape {}"))));
+
+      Assertions.assertThat(run.diagnostics())
+          .hasSize(3)
+          .contains(refusal("@GenerateMapping", "TagMapping", "Tag"))
+          .anySatisfy(
+              error ->
+                  Assertions.assertThat(error)
+                      .contains("'%s.Circle' of 'Shape' has no mapping spec".formatted(PKG))
+                      .doesNotContain("LooseMapping"));
+    }
+
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"String", "String[]"})
     @DisplayName("a refused spec over other type arguments is not named")
@@ -3528,6 +3565,201 @@ class MappingProcessorRoundsTest {
                       .contains(
                           "'TagMapping' maps this pair, but is refused in this compilation: correct"
                               + " what the error on that spec says."));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"Hidden", "Tag", "TagDto"})
+    @DisplayName(
+        "a refused spec whose pair never names its type parameter is named with both faults, and"
+            + " no second spec is asked for, whether javac hides a type beside its pair or in it")
+    void aRefusedSpecWithAnUnnamedParameterIsNamed(String hidden) throws IOException {
+      List<JavaFileObject> sources =
+          Stream.of("Tag", "TagDto", "Badge", "BadgeDto")
+              .filter(type -> !type.equals(hidden))
+              .map(type -> source(type, "public record %s(String id) {}".formatted(type)))
+              .collect(Collectors.toCollection(ArrayList::new));
+      sources.addAll(
+          List.of(
+              naming("BadgeMapping", "Badge", "BadgeDto", hidden),
+              ORDER,
+              source("OrderDto", "public record OrderDto(String id, TagDto tag) {}")));
+
+      Reprocessing.Run run =
+          afterAChange(
+              sources,
+              List.of(naming("TagMapping<T>", "Tag", "TagDto", hidden), ORDER_MAPPING),
+              writing(hidden, "public record %s(String id) {}".formatted(hidden)));
+
+      Assertions.assertThat(run.diagnostics())
+          .hasSize(3)
+          .contains(
+              refusal("@GenerateMapping", "BadgeMapping", hidden),
+              refusal("@GenerateMapping", "TagMapping", hidden))
+          .anySatisfy(
+              error ->
+                  Assertions.assertThat(error)
+                      .contains(
+                          "nothing in the pair binds its type parameter 'T'",
+                          "but is refused in this compilation",
+                          "Remove 'T' from 'TagMapping', rather than declaring a second spec")
+                      .doesNotContain("or declare a @GenerateMapping spec"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Dispatch.class)
+    @DisplayName(
+        "a sealed spec dispatching to a refused spec whose pair never names its type parameter is"
+            + " told of both faults")
+    void aSealedSpecIsToldOfBothFaultsOfARefusedSpec(Dispatch dispatch) throws IOException {
+      Reprocessing.Run run =
+          dispatchingTo(dispatch, spec("CircleMapping<T>", "Circle", "CircleDto"));
+
+      Assertions.assertThat(run.diagnostics())
+          .containsExactlyInAnyOrder(
+              refusal("@GenerateMapping", "BadgeMapping", dispatch.written),
+              refusal("@GenerateMapping", "CircleMapping", dispatch.written),
+              "ERROR: @GenerateMapping: the Impl of '%s.ShapeMapping' cannot be generated in this"
+                      .formatted(PKG)
+                  + " compilation. It nests through '%s.CircleMapping', which is refused in this"
+                      .formatted(PKG)
+                  + " compilation, and nothing in that spec's pair binds its type parameter 'T'."
+                  + " Correct what the error on that spec says, remove 'T' from it, and this Impl is"
+                  + " generated too.");
+    }
+
+    @Test
+    @DisplayName(
+        "a sealed spec dispatching to a refused spec that takes its prism from the caller is told to"
+            + " declare another")
+    void aSealedSpecIsToldToDeclareAnotherBesideASpecForItsLeaves() throws IOException {
+      Reprocessing.Run run =
+          dispatchingTo(
+              Dispatch.NO_SPEC,
+              source(
+                  "CircleMapping",
+                  """
+                  @GenerateMapping
+                  public interface CircleMapping<T, U> extends MappingSpec<Circle, CircleDto> {
+                    ValidatedPrism<Integer, Integer> size();
+                  }
+                  """));
+
+      Assertions.assertThat(run.diagnostics())
+          .hasSize(3)
+          .anySatisfy(
+              error ->
+                  Assertions.assertThat(error)
+                      .contains(
+                          "nothing in that spec's pair binds its type parameters 'T' and 'U'",
+                          "and declare another @GenerateMapping spec for its pair, here or in")
+                      .doesNotContain("remove 'T'", "this Impl is generated too"));
+    }
+
+    /**
+     * Builds a sealed pair's types, then adds its specs, {@code circle} among them. A handed-over
+     * spec names the type javac hides.
+     */
+    private Reprocessing.Run dispatchingTo(Dispatch dispatch, JavaFileObject circle)
+        throws IOException {
+      List<JavaFileObject> types =
+          Stream.concat(
+                  dispatch.sources().stream()
+                      .filter(source -> !source.getName().endsWith("Mapping.java")),
+                  Stream.of(
+                      source("Badge", "public record Badge(String id) {}"),
+                      source("BadgeDto", "public record BadgeDto(String id) {}"),
+                      naming("BadgeMapping", "Badge", "BadgeDto", dispatch.written)))
+              .toList();
+      List<JavaFileObject> specs =
+          Stream.concat(
+                  dispatch.sources().stream()
+                      .filter(source -> source.getName().endsWith("Mapping.java"))
+                      .filter(source -> !source.getName().endsWith("CircleMapping.java")),
+                  Stream.of(circle))
+              .toList();
+      return afterAChange(
+          types,
+          specs,
+          writing(
+              dispatch.written,
+              Dispatch.subtype(
+                  dispatch.written, dispatch.written.equals("Circle") ? "Shape" : "ShapeDto")));
+    }
+
+    @Test
+    @DisplayName(
+        "a refused spec whose abstract leaf may be in a mix-in javac hides is not told to drop its"
+            + " type parameter")
+    void aRefusedSpecThatMayTakeItsPrismKeepsItsParameter() throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  source("Tag", TAG),
+                  TAG_DTO,
+                  source("Badge", "public record Badge(String id) {}"),
+                  source("BadgeDto", "public record BadgeDto(String id) {}"),
+                  naming("BadgeMapping", "Badge", "BadgeDto", "Leaves"),
+                  ORDER,
+                  source("OrderDto", "public record OrderDto(String id, TagDto tag) {}")),
+              List.of(
+                  source(
+                      "TagMapping",
+                      """
+                      @GenerateMapping
+                      public interface TagMapping<T> extends MappingSpec<Tag, TagDto>, Leaves {}
+                      """),
+                  ORDER_MAPPING),
+              writing(
+                  "Leaves", "public interface Leaves { ValidatedPrism<String, String> id(); }"));
+
+      Assertions.assertThat(run.diagnostics())
+          .hasSize(3)
+          .contains(refusal("@GenerateMapping", "TagMapping", "Leaves"))
+          .anySatisfy(
+              error ->
+                  Assertions.assertThat(error)
+                      .contains(
+                          "nothing in the pair binds its type parameter 'T'",
+                          "or declare a @GenerateMapping spec")
+                      .doesNotContain("Remove 'T'"));
+    }
+
+    @Test
+    @DisplayName(
+        "a refused spec that maps a pair is named before one whose pair leaves a type parameter"
+            + " unnamed")
+    void aRefusedSpecIsNamedBeforeOneWithAnUnnamedParameter() throws IOException {
+      Reprocessing.Run run =
+          afterAChange(
+              List.of(
+                  source("Tag", TAG),
+                  TAG_DTO,
+                  naming("TagMapping", "Tag", "TagDto", "Hidden"),
+                  source("Order", "public record Order(java.util.Optional<Tag> tag) {}"),
+                  source(
+                      "OrderDto",
+                      """
+                      public class OrderDto {
+                        private TagDto tag;
+                        public TagDto getTag() { return tag; }
+                        public void setTag(TagDto tag) { this.tag = tag; }
+                      }
+                      """)),
+              List.of(spec("LooseMapping<T>", "Tag", "TagDto"), ORDER_MAPPING),
+              writing("Hidden", "public record Hidden(String id) {}"));
+
+      Assertions.assertThat(run.diagnostics())
+          .hasSize(3)
+          .contains(refusal("@GenerateMapping", "TagMapping", "Hidden"))
+          .anySatisfy(
+              error ->
+                  Assertions.assertThat(error)
+                      .contains("type parameter 'T' of 'LooseMapping' is named by neither side"))
+          .anySatisfy(
+              error ->
+                  Assertions.assertThat(error)
+                      .contains("'TagMapping' maps this pair, but is refused in this compilation")
+                      .doesNotContain("LooseMapping"));
     }
   }
 }

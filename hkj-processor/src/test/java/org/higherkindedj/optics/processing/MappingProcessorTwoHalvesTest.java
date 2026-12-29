@@ -1013,15 +1013,27 @@ class MappingProcessorTwoHalvesTest {
               @GenerateMapping
               public interface ShopMapping extends MappingSpec<Shop, ShopView> {}
               """);
-      Compilation compilation =
-          compile(PET, PET_MODEL, PET_MAPPING, ORDER, ORDER_MODEL, ORDER_MAPPING, shop, view, spec);
-      assertThat(compilation).failed();
-      assertThat(compilation)
-          .hadErrorContaining(
-              "'OrderMapping' maps this pair but nests 'PetMapping' at 'pet', which has a"
-                  + " read-only property 'id' (no asValidatedPrism), so it cannot be nested in a"
-                  + " projection, which needs a whole prism for its write-back: its build leaves"
-                  + " that property out, so its parse cannot read back what its build wrote.");
+      List<JavaFileObject> sources =
+          List.of(PET, PET_MODEL, PET_MAPPING, ORDER, ORDER_MODEL, ORDER_MAPPING, shop, view, spec);
+      // One for the same pair whose type parameter is to go would have the same two halves.
+      JavaFileObject odd =
+          source(
+              "OddMapping",
+              """
+              @GenerateMapping
+              public interface OddMapping<T> extends MappingSpec<Order, OrderModel> {}
+              """);
+      for (List<JavaFileObject> beside : List.of(List.<JavaFileObject>of(), List.of(odd))) {
+        Compilation compilation =
+            compile(Stream.of(sources, beside).flatMap(List::stream).toList());
+        assertThat(compilation).hadErrorCount(1 + beside.size());
+        assertThat(compilation)
+            .hadErrorContaining(
+                "'OrderMapping' maps this pair but nests 'PetMapping' at 'pet', which has a"
+                    + " read-only property 'id' (no asValidatedPrism), so it cannot be nested in a"
+                    + " projection, which needs a whole prism for its write-back: its build leaves"
+                    + " that property out, so its parse cannot read back what its build wrote.");
+      }
     }
 
     @Test

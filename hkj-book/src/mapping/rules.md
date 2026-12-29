@@ -107,6 +107,7 @@ Each question links to its rule. *By design* means the behaviour or the refusal 
 | **Generic specs** | | |
 | [Can a bean or PATCH mapping use a generic type?](#generic-boundaries) | No, not even at a concrete instantiation: generic mappings are record-to-record. | not supported yet |
 | [Can a leaf, rename or marker declare its own type parameters?](#generic-boundaries) | No: the element types go on the spec's parameters. | by design |
+| [Can a spec declare a type parameter its pair never names?](#generic-boundaries) | No, unless an abstract leaf over a concrete pair needs it: nothing could bind it, so remove it. | by design |
 | [Does a bounded generic spec cover an argument outside its bound?](#generic-spec-bounds) | No: the field is refused until a spec maps that pair, or the using spec bounds its variable. | by design |
 | [Which of several specs for one pair is used?](#generic-spec-precedence) | The most specific: a spec for exactly the pair before a generic one, among your own specs or a dependency's. | by design |
 | [Can a generic sealed hierarchy be mapped?](#generic-boundaries) | No, not even at a concrete instantiation: model it as a record. | not supported yet |
@@ -1016,6 +1017,8 @@ An element-mapped spec's `of(...)` takes one `ValidatedPrism` per abstract leaf,
 | a bean-shaped wire or an `UpdateSpec` mapping | refused even at a concrete instantiation, not supported yet |
 | a generic sealed hierarchy (`sealed interface Result<E, A>`) | refused even at a concrete instantiation, not supported yet |
 | a raw use, a raw *nested* argument, or a wildcard | diagnosed |
+| a type parameter neither side of the pair names (`CircleMapping<T>` over `Circle` and `CircleDto`), or that only another's bound names | [refused](compiler_errors.md#type-parameter-not-in-the-pair), since a use of the spec binds its parameters from the pair |
+| the same, on a spec over two concrete types with an abstract leaf | accepted, for a caller that passes the prism, as `CustomerMappingImpl.<Object>of(prism)`: no nest, dispatch or merge can use the spec |
 | an array argument (`Page<String[]>`) | concrete: it maps, and unifies structurally at nested use sites |
 | a primitive array against an array of the spec's parameter (`Page<int[]>` against `Page<T[]>`) | not covered, since no type argument is a primitive: the field has [no usable source](compiler_errors.md#no-usable-source) until a spec maps that pair |
 | an argument outside a bound of the spec's parameter (`Page<String>` against `NumberPageMapping<T extends Number>`) | not covered, as [A bounded spec covers only what its bounds admit](#generic-spec-bounds) says |

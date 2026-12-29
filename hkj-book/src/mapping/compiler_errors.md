@@ -153,6 +153,7 @@ When the processor cannot write correct code for a spec, it refuses at compile t
 | The message says | What it means |
 |---|---|
 | [`is generic, which a … does not support yet`](#generic-bean-or-patch) | A bean, PATCH or sealed mapping is generic |
+| [`is named by neither side of its pair`](#type-parameter-not-in-the-pair) | A spec declares a type parameter its pair never names |
 | [`needs a generic spec`](#abstract-leaf-needs-a-generic-spec) | A concrete spec declares a leaf with no body |
 
 **[Merge and error envelopes](#merge-and-error-envelopes)**
@@ -241,7 +242,7 @@ interface AuthorMapping extends MappingSpec<Author, AuthorDto> {}
 
 A wire component's type differs from its domain counterpart's, and nothing converts between them.
 
-**Fix.** Add the method the message spells out, or put it in place of the one the message names, a `default ValidatedPrism` that parses the field: a [standard codec](codecs.md#standard-codecs) such as `StandardCodecs.uuid()`, or your own. Where one side is a primitive, the message asks for its wrapper type first. A `List` against a `Set` lands here too, because elements map only when both sides declare the same container. So does a `Page<int[]>` against a spec over `Page<T[]>`, since no type argument is a primitive: declare a spec for that pair. So does a `Page<String>` against `NumberPageMapping<T extends Number>`, whose bound refuses `String`: the message names the bound, and [A bounded spec covers only what its bounds admit](rules.md#generic-spec-bounds) says what to declare.
+**Fix.** Add the method the message spells out, or put it in place of the one the message names, a `default ValidatedPrism` that parses the field: a [standard codec](codecs.md#standard-codecs) such as `StandardCodecs.uuid()`, or your own. Where one side is a primitive, the message asks for its wrapper type first. A `List` against a `Set` lands here too, because elements map only when both sides declare the same container. So does a `Page<int[]>` against a spec over `Page<T[]>`, since no type argument is a primitive: declare a spec for that pair. So does a `Page<String>` against `NumberPageMapping<T extends Number>`, whose bound refuses `String`: the message names the bound, and [A bounded spec covers only what its bounds admit](rules.md#generic-spec-bounds) says what to declare. Where the message says nothing in the pair binds a spec's [type parameter](#type-parameter-not-in-the-pair), remove that parameter if the message says to; if not, declare a spec of your own.
 
 ```
 @GenerateMapping: target field 'CustomerDto.email' has no usable source. The types differ
@@ -1566,7 +1567,7 @@ interface StorefrontMapping extends MappingSpec<Storefront, StorefrontDto> {}
 
 A sealed pair has a domain subtype that no spec maps, so the generated switch would miss a case.
 
-**Fix.** Declare a spec for the subtype pair, in this module or in a dependency compiled with `hkj-processor`. Where the message names a spec that maps the pair but cannot take part, change that spec instead, since a second one would make the pair ambiguous.
+**Fix.** Declare a spec for the subtype pair, in this module or in a dependency compiled with `hkj-processor`. Where the message names a spec that maps the pair but cannot take part, change that spec instead, since a second one would make the pair ambiguous. The exceptions are a dependency's spec, over which your own takes precedence, and a spec with [a type parameter its pair never names](#type-parameter-not-in-the-pair) that takes its prism through `of(...)`. Declare your own for either.
 
 ```
 @GenerateMapping: permitted subtype 'com.example.Bank' of 'Payment' has no mapping spec. Sealed
@@ -3211,6 +3212,33 @@ class PageBean<T> {
 
 @GenerateMapping
 interface PageBeanMapping<T> extends MappingSpec<Page<T>, PageBean<T>> {}
+```
+~~~
+
+### `type parameter 'T' of 'X' is named by neither side of its pair` {#type-parameter-not-in-the-pair}
+
+The spec declares a type parameter that its domain and wire types never name. A mapping that uses the spec works out its type arguments from those types, so it could never find this one.
+
+**Fix.** Remove the type parameter, or name it in the pair, as `PageMapping<T>` does over `Page<T>` and `PageDto<T>`. If another parameter's bound names it, give that one a bound that does not, such as `C extends Comparable<?>`. A spec over two concrete types that takes its prism from the caller, through an abstract leaf, keeps its type parameter and is not refused.
+
+```
+@GenerateMapping: type parameter 'T' of 'CircleMapping' is named by neither side of its pair. A
+mapping, a sealed dispatch or a merge that uses a generic spec binds its type parameters from
+the pair, here (com.example.Circle, com.example.CircleDto), so nothing could bind this one, and
+none of them could use the spec. Remove 'T', or name it in the pair.
+```
+
+The rule: [The boundaries of a generic spec](rules.md#generic-boundaries).
+
+~~~admonish example title="A declaration that produces it" collapsible=true
+<!-- verify:rejects "is named by neither side of its pair" -->
+```java
+record Circle(int radius) {}
+
+record CircleDto(int radius) {}
+
+@GenerateMapping
+interface CircleMapping<T> extends MappingSpec<Circle, CircleDto> {}
 ```
 ~~~
 
