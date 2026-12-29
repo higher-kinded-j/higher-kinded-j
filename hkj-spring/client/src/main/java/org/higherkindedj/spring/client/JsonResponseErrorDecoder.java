@@ -24,8 +24,9 @@ import tools.jackson.databind.json.JsonMapper;
  * envelope shape, the whole body is attempted as {@code errorType} (so a bare error object also
  * works). A concrete {@code errorType} binds directly; a sealed-interface error type needs Jackson
  * polymorphic type information ({@code @JsonTypeInfo}/{@code @JsonSubTypes}) on the hierarchy so
- * Jackson can pick the subtype. Anything that cannot be bound raises {@link
- * ResponseErrorDecodeException}, which {@link #onUndecodable} can turn into a typed error.
+ * Jackson can pick the subtype, or a {@link JsonResponseErrorDecoderFactory} to select it by
+ * status. Anything that cannot be bound raises {@link ResponseErrorDecodeException}, which {@link
+ * #onUndecodable} can turn into a typed error.
  *
  * <p>The response's status code is offered to the binding as an injectable value, under the id
  * {@link ClientErrorResponse#STATUS}, beside any the mapper has of its own. A record that asks for

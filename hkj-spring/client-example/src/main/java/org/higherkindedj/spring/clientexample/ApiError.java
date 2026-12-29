@@ -14,8 +14,8 @@ import org.jspecify.annotations.Nullable;
  * decoder binds the {@code error} node to this type. The server's {@code UserNotFoundError} carries
  * the missing id, so {@code userId} is populated on a 404; {@code message} is filled when the
  * service includes one. A concrete error type binds with Jackson directly. A sealed {@code
- * DomainError} hierarchy would instead need {@code @JsonTypeInfo}/{@code @JsonSubTypes} so the
- * decoder could reconstruct the exact subtype.
+ * DomainError} hierarchy would instead need {@code @JsonTypeInfo}/{@code @JsonSubTypes}, or an
+ * {@code @ErrorStatus} on each variant, so the decoder could reconstruct the exact subtype.
  *
  * <p>{@link #unread} says what a refusal becomes that carries no such body, as the empty 401 a
  * security filter sends does.

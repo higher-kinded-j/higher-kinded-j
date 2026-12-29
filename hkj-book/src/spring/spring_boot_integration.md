@@ -818,7 +818,7 @@ All ten Effect Path handlers honour `@ResponseStatus` consistently. A success ho
 Every `Left` value emitted by an `EitherPath` (or raw `Either`) or `EitherOrBothPath` handler gets its status from the first rule that answers, in the order [Error Type to HTTP Status Mapping](#error-type-http-status-mapping) lists. The error can declare its status itself, an `ErrorStatusResolver` bean can place it, or the `ErrorStatusCodeStrategy` bean decides from the class name.
 
 ~~~admonish tip title="The other side of this mapping"
-This encodes a typed error into a status code. A service that calls this endpoint can decode it straight back into a typed error with [`@HkjHttpClient`](declarative_http_clients.md). Its `hkj.client.status-error-mappings` is the client-side analogue of the [property-driven mappings](#property-driven-mappings). The client does not read `@ErrorStatus`, so map those statuses on the client with `@OnStatus` or that table.
+This encodes a typed error into a status code. A service that calls this endpoint can decode it straight back into a typed error with [`@HkjHttpClient`](declarative_http_clients.md). Its `hkj.client.status-error-mappings` is the client-side analogue of the [property-driven mappings](#property-driven-mappings). A client that shares a sealed error type reads its `@ErrorStatus` too, and [decodes that status into the variant](declarative_http_clients.md#status-picks-the-variant). A status that a resolver or a mapping decides needs `@OnStatus` or that table on the client.
 ~~~
 
 #### Declared on the error type
