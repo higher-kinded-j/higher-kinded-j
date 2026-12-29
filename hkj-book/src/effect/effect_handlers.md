@@ -56,9 +56,12 @@ The order service's instructions are one such set: price an item, and cancel an 
 ```
 
 ~~~admonish tip title="What Does mapK Do?"
-The `mapK` method composes the continuation function with a new transformation. The generated
-Functor delegates to `mapK` rather than using unsafe casts. Think of it as `Stream.map` applied
-to a single instruction rather than a collection.
+The `mapK` method composes a transformation onto an operation's result, like `Stream.map` applied
+to a single instruction rather than a collection. Without `mapK`, the processor derives the Functor.
+Components independent of `A` are copied unchanged. A bare `A` is mapped with the supplied function.
+A `Function<X, A>` continuation (where `X` does not reference `A`, such as `Function<String, A>`) is
+composed with `.andThen(f)`. Declare `mapK` for custom mapping, or for other shapes referencing `A`
+such as `List<A>`, `Function<A, String>`, arrays, or custom `Function` subtypes.
 ~~~
 
 The `@EffectAlgebra` processor generates:
@@ -67,7 +70,7 @@ The `@EffectAlgebra` processor generates:
 |---|---|
 | `OrderOpKind` | HKT marker + Witness |
 | `OrderOpKindHelper` | widen/narrow conversions |
-| `OrderOpFunctor` | Functor instance (delegates to `mapK`) |
+| `OrderOpFunctor` | Functor instance (delegates to `mapK`, or derived from record components) |
 | `OrderOpOps` | Smart constructors + `Bound` class |
 | `OrderOpInterpreter` | Abstract interpreter skeleton |
 

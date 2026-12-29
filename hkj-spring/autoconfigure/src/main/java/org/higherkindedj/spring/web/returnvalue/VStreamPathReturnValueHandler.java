@@ -4,6 +4,7 @@ package org.higherkindedj.spring.web.returnvalue;
 
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.PrintWriter;
+import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -13,7 +14,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.Unit;
@@ -98,14 +99,19 @@ import tools.jackson.databind.json.JsonMapper;
  * }
  * }</pre>
  *
- * <p>The stream reads each {@link ScopedValue} key registered with {@link
+ * <p>The stream and event serialisation read each {@link ScopedValue} key registered with {@link
  * org.higherkindedj.hkt.propagation.ContextPropagation#register} as the request's thread has it
  * bound, such as the {@code RequestContext} and {@code SecurityContext} keys a servlet filter
  * binds, and holds each {@link ThreadLocal} registered with {@link
- * org.higherkindedj.hkt.propagation.ContextPropagation#registerThreadLocal}. So does code that runs
- * while its events, or a timeout's response, are written. Every other key and {@code ThreadLocal}
- * stays on that thread. Work the stream puts on a thread of its own, as {@code parEvalMapUnordered}
- * does, sees no key and holds no registered thread-local.
+ * org.higherkindedj.hkt.propagation.ContextPropagation#registerThreadLocal}. Other keys and
+ * thread-locals remain on the request's thread. Work the stream starts on a thread of its own sees
+ * none of the captured context unless it propagates it itself. A separate virtual thread writes the
+ * serialised events and terminal frame. A queue holds up to 32 frames. The writer flushes when the
+ * queue drains or after 32 frames, so it can also detect a disconnect while the queue stays full.
+ * Up to 32 frames can be queued, with one being prepared and one being written. Network buffering
+ * can allow arbitrarily many further pulls after the client leaves and before the disconnect is
+ * detected. Once stopped, queued frames are discarded and a pull in progress is interrupted. A
+ * write already in progress is never interrupted.
  *
  * @see VStreamPath
  * @see org.higherkindedj.hkt.vstream.VStream
@@ -120,7 +126,7 @@ public class VStreamPathReturnValueHandler
   private final int failureStatus;
   private final boolean includeExceptionDetails;
   private final long timeoutMillis;
-  private final @Nullable HkjMetricsService metricsService;
+  private final OutcomeRecorder outcomes;
 
   /**
    * Creates a new VStreamPathReturnValueHandler with the specified settings.
@@ -143,7 +149,7 @@ public class VStreamPathReturnValueHandler
     this.failureStatus = failureStatus;
     this.includeExceptionDetails = includeExceptionDetails;
     this.timeoutMillis = timeoutMillis;
-    this.metricsService = metricsService;
+    this.outcomes = new OutcomeRecorder(log, "a VStreamPath", metricsService);
   }
 
   @Override
@@ -214,7 +220,7 @@ public class VStreamPathReturnValueHandler
                 } catch (Exception e) {
                   log.error("Failed to write timeout response", e);
                 }
-                recordError("timeout", 0);
+                recordError(() -> "timeout", 0);
               }
               // Settle the DeferredResult so Spring does not dispatch an
               // AsyncRequestTimeoutException onto the committed response.
@@ -240,6 +246,7 @@ public class VStreamPathReturnValueHandler
                   AtomicReference<VStream<?>> unread = new AtomicReference<>(VStream.empty());
                   boolean owned = false;
                   boolean committed = false;
+                  @Nullable SseWriter output = null;
                   try {
                     // A bodiless status (204/205/304) has no body and needs no stream execution —
                     // short-circuit before running or pulling the stream, so such an endpoint never
@@ -286,56 +293,99 @@ public class VStreamPathReturnValueHandler
                     PrintWriter writer = response.getWriter();
                     response.flushBuffer();
                     committed = true;
+                    output = new SseWriter(writer, pulls, elementCount);
 
-                    boolean completed =
-                        pullAndWrite(firstStep, unread, writer, elementCount, pulls);
+                    boolean completed = pullAndWrite(firstStep, unread, output, pulls);
 
                     if (!completed) {
-                      reportStopped(true, elementCount.get(), null);
+                      afterWriter(output, () -> reportStopped(true, elementCount.get(), null));
                       return;
                     }
-                    // Before the last event, so that a client that has it finds the stream counted
-                    recordSuccess(elementCount.get());
-                    writer.write("event: complete\ndata: {\"done\":true}\n\n");
-                    writer.flush();
+                    if (!output.finish(
+                        "event: complete\ndata: {\"done\":true}\n\n",
+                        () -> recordSuccess(elementCount.get()))) {
+                      afterWriter(output, () -> reportStopped(true, elementCount.get(), null));
+                      return;
+                    }
+
                     deferredResult.setResult(null);
                   } catch (ClientDisconnectedException e) {
                     log.debug("SSE client disconnected after {} elements", elementCount.get());
-                    recordAborted("ClientDisconnected", elementCount.get());
+                    afterWriter(
+                        output, () -> recordAborted("ClientDisconnected", elementCount.get()));
                     deferredResult.setResult(null);
                   } catch (Throwable e) {
+                    if (output != null && output.disconnected()) {
+                      log.debug("SSE client disconnected after {} elements", elementCount.get());
+                      afterWriter(
+                          output, () -> recordAborted("ClientDisconnected", elementCount.get()));
+                      deferredResult.setResult(null);
+                      return;
+                    }
+                    if (output != null && output.failure() != null) {
+                      Throwable writerFailure = output.failure();
+                      log.error("SSE writer failed", writerFailure);
+                      output.abort();
+                      afterWriter(
+                          output,
+                          () -> {
+                            recordError(
+                                () -> OutcomeRecorder.errorType(writerFailure), elementCount.get());
+                            deferredResult.setResult(null);
+                          });
+                      return;
+                    }
                     // Read before the claim: a timeout that comes after it leaves the answer to the
                     // failure
                     boolean over = pulls.stopped();
                     boolean ours = owned || responseOwned.compareAndSet(false, true);
                     if (over || !ours) {
-                      reportStopped(ours, elementCount.get(), e);
+                      afterWriter(output, () -> reportStopped(ours, elementCount.get(), e));
                       return;
                     }
                     // An Error too: nothing else settles the request
-                    recordError(e.getClass().getSimpleName(), elementCount.get());
                     try {
                       if (committed) {
                         // Mid-stream failure on an already-open SSE stream → error event. The
                         // status has already been sent, so the failure stays at ERROR with its
                         // stack trace.
                         log.error("VStreamPath streaming failed", e);
-                        writeErrorEvent(response, e);
+                        if (output == null || !output.finish(errorEvent(e))) {
+                          afterWriter(output, () -> reportStopped(true, elementCount.get(), e));
+                          return;
+                        }
+                        recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
                         deferredResult.setResult(null);
                       } else {
                         // First-pull failure on an uncommitted response we own → failure status.
                         // Settle normally so Spring's async error dispatch does not reset the body.
+                        recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
                         int status =
                             FailureLog.failed(
                                 log, "VStreamPath streaming failed", declaringOf(e), failureStatus);
                         writeFailureResponse(response, e, status);
                         deferredResult.setResult(null);
                       }
+                    } catch (ClientDisconnectedException disconnected) {
+                      afterWriter(
+                          output, () -> recordAborted("ClientDisconnected", elementCount.get()));
+                      deferredResult.setResult(null);
                     } catch (Throwable writeError) {
                       log.error("Failed to write error response", writeError);
-                      deferredResult.setErrorResult(e);
+                      if (output != null) {
+                        output.abort();
+                      }
+                      afterWriter(
+                          output,
+                          () -> {
+                            recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
+                            deferredResult.setErrorResult(e);
+                          });
                     }
                   } finally {
+                    if (output != null) {
+                      output.abort();
+                    }
                     if (unread.get().close().runSafe()
                         instanceof Try.Failure<Unit>(Throwable cause)) {
                       // The response is already settled, so there is no one else to tell
@@ -386,27 +436,20 @@ public class VStreamPathReturnValueHandler
   private boolean pullAndWrite(
       VStream.Step<?> firstStep,
       AtomicReference<VStream<?>> unread,
-      PrintWriter writer,
-      AtomicLong elementCount,
+      SseWriter output,
       Pulls pulls) {
     VStream.Step<?> step = firstStep;
     while (true) {
-      // Re-checked after every (potentially long-blocking) pull as well as before it: once a
-      // timeout has settled the DeferredResult, the container may recycle the response, and a
-      // late write could land on an unrelated request.
       if (pulls.stopped()) {
+        output.checkFailure();
         return false;
       }
       switch (step) {
         case VStream.Step.Emit<?> emit -> {
-          writer.write(eventFor(emit.value()));
-          // PrintWriter swallows IOExceptions; checkError() (which also flushes) is the only
-          // disconnect signal. Without it an infinite stream would keep a virtual thread
-          // pulling forever.
-          if (writer.checkError()) {
-            throw new ClientDisconnectedException();
+          // Serialisation stays on the stream's thread, with the request's context bound.
+          if (!output.send(eventFor(emit.value()), false)) {
+            return false;
           }
-          elementCount.incrementAndGet();
         }
         case VStream.Step.Skip<?> _ -> {}
         case VStream.Step.Fail<?> failed -> throw asPullFailure(failed);
@@ -415,10 +458,227 @@ public class VStreamPathReturnValueHandler
         }
       }
       if (pulls.stopped()) {
+        output.checkFailure();
         return false;
       }
       step = pulls.next(unread.get());
       unread.set(rest(step));
+    }
+  }
+
+  /**
+   * Writes complete, serialised frames in order. Only this thread touches the response after the
+   * headers have been sent. Queue operations hold the signal lock briefly; no socket I/O runs under
+   * it. A stopped request wakes both sides, including a producer waiting for space.
+   */
+  private static final class SseWriter {
+    private static final int CAPACITY = 32;
+
+    private record Frame(String text, boolean terminal, @Nullable Runnable beforeWrite) {}
+
+    private final PrintWriter writer;
+    private final Pulls pulls;
+    private final AtomicLong elements;
+    private final ArrayDeque<Frame> queue = new ArrayDeque<>();
+    private volatile boolean aborted;
+    private boolean finished;
+    private @Nullable Runnable whenFinished;
+    private volatile boolean disconnected;
+    private volatile boolean successRecorded;
+    private volatile @Nullable Throwable failure;
+
+    SseWriter(PrintWriter writer, Pulls pulls, AtomicLong elements) {
+      this.writer = writer;
+      this.pulls = pulls;
+      this.elements = elements;
+      Thread.ofVirtual()
+          .name("hkj-vstream-writer")
+          .inheritInheritableThreadLocals(false)
+          .start(this::write);
+    }
+
+    boolean disconnected() {
+      return disconnected;
+    }
+
+    @Nullable Throwable failure() {
+      return failure;
+    }
+
+    void checkFailure() {
+      if (disconnected) {
+        throw new ClientDisconnectedException();
+      }
+      Throwable cause = failure;
+      if (cause != null) {
+        throw new IllegalStateException("SSE writer failed", cause);
+      }
+    }
+
+    boolean send(String text, boolean terminal) {
+      synchronized (pulls.signal) {
+        awaitUntil(() -> queue.size() < CAPACITY || pulls.stopped() || aborted);
+        if (pulls.stopped() || aborted) {
+          checkFailure();
+          return false;
+        }
+        queue.addLast(new Frame(text, terminal, null));
+        pulls.signal.notifyAll();
+        return true;
+      }
+    }
+
+    boolean finish(String terminal) {
+      return finish(terminal, null);
+    }
+
+    boolean finish(String terminal, @Nullable Runnable beforeWrite) {
+      synchronized (pulls.signal) {
+        awaitUntil(() -> queue.size() < CAPACITY || pulls.stopped() || aborted);
+        if (pulls.stopped() || aborted) {
+          checkFailure();
+          return false;
+        }
+        queue.addLast(new Frame(terminal, true, beforeWrite));
+        pulls.signal.notifyAll();
+      }
+      synchronized (pulls.signal) {
+        awaitUntil(() -> finished || pulls.stopped() || aborted);
+        checkFailure();
+        return successRecorded || (finished && !pulls.stopped() && !aborted);
+      }
+    }
+
+    // Reporting waits for an in-flight flush, without delaying closure of the stream.
+    void after(Runnable action) {
+      synchronized (pulls.signal) {
+        if (!finished) {
+          whenFinished = action;
+          return;
+        }
+      }
+      action.run();
+    }
+
+    void abort() {
+      synchronized (pulls.signal) {
+        aborted = true;
+        queue.clear();
+        pulls.signal.notifyAll();
+      }
+    }
+
+    private void awaitUntil(BooleanSupplier ready) {
+      // A pull may leave the stream's thread interrupted. Stop wakes the queue, so wait
+      // uninterruptibly and restore the status afterwards. An interrupt can land with the signal,
+      // so look at the condition again before each wait.
+      boolean interrupted = false;
+      try {
+        while (!ready.getAsBoolean()) {
+          try {
+            pulls.signal.wait();
+          } catch (InterruptedException e) {
+            interrupted = true;
+          }
+        }
+      } finally {
+        if (interrupted) {
+          Thread.currentThread().interrupt();
+        }
+      }
+    }
+
+    private void write() {
+      long pending = 0;
+      try {
+        while (true) {
+          Frame frame;
+          synchronized (pulls.signal) {
+            awaitUntil(() -> !queue.isEmpty() || pulls.stopped() || aborted);
+            if (pulls.stopped() || aborted) {
+              return;
+            }
+            frame = queue.removeFirst();
+            pulls.signal.notifyAll();
+          }
+          if (pulls.stopped() || aborted) {
+            return;
+          }
+          if (frame.beforeWrite() != null) {
+            // Count all preceding events before recording success, and record success
+            // before a client can see the completion event.
+            if (pending > 0) {
+              if (writer.checkError()) {
+                disconnected = true;
+                pulls.stop();
+                return;
+              }
+              elements.addAndGet(pending);
+              pending = 0;
+            }
+            if (pulls.stopped() || aborted) {
+              return;
+            }
+            // Set first, so a request that ends meanwhile is not counted again
+            successRecorded = true;
+            frame.beforeWrite().run();
+          }
+          if (pulls.stopped() || aborted) {
+            return;
+          }
+          writer.write(frame.text());
+          if (!frame.terminal()) {
+            pending++;
+          }
+          boolean drained;
+          synchronized (pulls.signal) {
+            drained = queue.isEmpty();
+          }
+          // A continuously full queue must still detect a broken connection promptly.
+          if (frame.terminal() || drained || pending >= CAPACITY) {
+            if (pulls.stopped() || aborted) {
+              return;
+            }
+            // PrintWriter swallows I/O exceptions. checkError flushes and detects a disconnect.
+            if (writer.checkError()) {
+              // Once success has been recorded, the last frame cannot change the outcome.
+              if (!successRecorded) {
+                disconnected = true;
+                pulls.stop();
+              }
+              return;
+            }
+            elements.addAndGet(pending);
+            pending = 0;
+          }
+          if (frame.terminal()) {
+            return;
+          }
+        }
+      } catch (Throwable e) {
+        if (!pulls.stopped() && !successRecorded) {
+          failure = e;
+          pulls.stop();
+        }
+      } finally {
+        Runnable action;
+        synchronized (pulls.signal) {
+          finished = true;
+          action = whenFinished;
+          pulls.signal.notifyAll();
+        }
+        if (action != null) {
+          action.run();
+        }
+      }
+    }
+  }
+
+  private static void afterWriter(@Nullable SseWriter output, Runnable action) {
+    if (output == null) {
+      action.run();
+    } else {
+      output.after(action);
     }
   }
 
@@ -457,7 +717,7 @@ public class VStreamPathReturnValueHandler
   }
 
   private void recordSuccess(long elements) {
-    recording(
+    outcomes.recording(
         metrics -> {
           metrics.recordVStreamSuccess();
           metrics.recordVStreamElements(elements);
@@ -465,35 +725,20 @@ public class VStreamPathReturnValueHandler
   }
 
   private void recordAborted(String errorType, long elements) {
-    recording(
+    outcomes.recording(
         metrics -> {
           metrics.recordVStreamAborted(errorType);
           metrics.recordVStreamElements(elements);
         });
   }
 
-  private void recordError(String errorType, long elements) {
-    recording(
+  /** Names the error as it records it, so that a failure to name it goes no further either. */
+  private void recordError(Supplier<String> errorType, long elements) {
+    outcomes.recording(
         metrics -> {
-          metrics.recordVStreamError(errorType);
+          metrics.recordVStreamError(errorType.get());
           metrics.recordVStreamElements(elements);
         });
-  }
-
-  /**
-   * Records an outcome, where there is a metrics service. A failure to record is logged and goes no
-   * further: the response is owed whatever the metrics do.
-   */
-  private void recording(Consumer<HkjMetricsService> outcome) {
-    if (metricsService == null) {
-      return;
-    }
-    try {
-      outcome.accept(metricsService);
-    } catch (Throwable e) {
-      // An Error too: the request is still to be answered and settled
-      log.error("Failed to record a VStreamPath's outcome", e);
-    }
   }
 
   /**
@@ -567,7 +812,8 @@ public class VStreamPathReturnValueHandler
    */
   private void writeFailureResponse(HttpServletResponse response, Throwable e, int status)
       throws Exception {
-    response.reset();
+    // Not reset(), which would also drop the headers and cookies already set, such as CORS's
+    response.resetBuffer();
     // Honour the headers the failure declares (e.g. Retry-After, WWW-Authenticate), matching the
     // other pre-commit failure writers.
     response.setStatus(status);
@@ -594,9 +840,8 @@ public class VStreamPathReturnValueHandler
     objectWriter.writeValue(response.getWriter(), errorBody);
   }
 
-  private void writeErrorEvent(HttpServletResponse response, Throwable e) {
+  private String errorEvent(Throwable e) {
     try {
-      PrintWriter writer = response.getWriter();
       Map<String, Object> errorBody;
       if (includeExceptionDetails) {
         errorBody =
@@ -609,10 +854,9 @@ public class VStreamPathReturnValueHandler
         errorBody = Map.of("error", "Stream processing failed");
       }
       String json = eventWriter.writeValueAsString(errorBody);
-      writer.write("event: error\ndata: " + json + "\n\n");
-      writer.flush();
+      return "event: error\ndata: " + json + "\n\n";
     } catch (Exception writeError) {
-      throw new RuntimeException("Failed to write error event", writeError);
+      throw new RuntimeException("Failed to serialise error event", writeError);
     }
   }
 
@@ -627,6 +871,7 @@ public class VStreamPathReturnValueHandler
    */
   private static final class Pulls {
     private final AtomicBoolean stopped = new AtomicBoolean(false);
+    private final Object signal = new Object();
     private @Nullable Thread pulling;
 
     /**
@@ -638,6 +883,9 @@ public class VStreamPathReturnValueHandler
     void stop() {
       // A second interrupt could cut short the cleanup that the first one led to
       if (stopped.compareAndSet(false, true)) {
+        synchronized (signal) {
+          signal.notifyAll();
+        }
         Thread.ofVirtual()
             .name("hkj-vstream-interrupt")
             .inheritInheritableThreadLocals(false)

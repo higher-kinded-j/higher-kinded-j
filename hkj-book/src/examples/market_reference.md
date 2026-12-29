@@ -64,7 +64,8 @@ a known-broken source.
 **I need to combine multiple live sources into a single stream.**
 Use `VStreamPar.merge`. It forks one virtual thread per source and interleaves elements
 by arrival order. Do not use `concat`; that would drain the first source completely before
-starting the second.
+starting the second. A merge stops at the first source that fails;
+[Step 8](market_alerts.md#step-8) keeps the others going.
 
 ---
 

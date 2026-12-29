@@ -44,10 +44,7 @@ import org.springframework.context.annotation.Import;
  * response only after the second dispatch: one that fails cuts off a stream the handler had already
  * written, and logs an error for every path.
  */
-@SpringBootTest(
-    webEnvironment = WebEnvironment.RANDOM_PORT,
-    // Micrometer is on this module's test classpath, without a registry
-    properties = "hkj.actuator.metrics-enabled=false")
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @DisplayName("On a server, a path from a plain @Controller is answered whole, with no error")
 class AsyncPathOnServerTest {
 

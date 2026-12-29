@@ -12,6 +12,7 @@ import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Prism;
 import org.higherkindedj.optics.Traversal;
 import org.higherkindedj.optics.util.Prisms;
+import org.higherkindedj.optics.util.Traversals;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -48,6 +49,8 @@ import org.junit.jupiter.api.Test;
  *   <li>Excluding certain variants from processing
  *   <li>Navigating complex data with optional/variant fields
  * </ul>
+ *
+ * <p>The answer to exercise 8 uses {@link Traversals}.
  */
 public class Tutorial10_AdvancedPrismPatterns {
 

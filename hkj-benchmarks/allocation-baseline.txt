@@ -53,6 +53,9 @@ VStreamBenchmark.pipelineFilterMap chainDepth=50,streamSize=1000 106673
 VStreamBenchmark.pipelineMapFilterMap chainDepth=50,streamSize=1000 120738
 VStreamBenchmark.pipelineThreeFlatMaps chainDepth=50,streamSize=1000 1204640
 VStreamBenchmark.takeExecution chainDepth=50,streamSize=1000 54840
+VStreamBenchmark.zipWithExecution chainDepth=50,streamSize=1000 182077
+VStreamBenchmark.unfoldExecution chainDepth=50,streamSize=1000 117084
+VStreamBenchmark.onFinalizeExecution chainDepth=50,streamSize=1000 111158
 EachRebuildBenchmark.focusEach elements=10000 198049
 EachRebuildBenchmark.arrayEach elements=10000 197985
 NavigatorPathBenchmark.setNavigator - 24
