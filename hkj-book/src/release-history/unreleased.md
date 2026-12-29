@@ -220,6 +220,8 @@ An element out of order still lands in its own window, up to a lateness you choo
 
 ## Spring {#spring}
 
+- **An open `VStreamPath` stream no longer holds up a graceful shutdown** ([#2139](https://github.com/higher-kinded-j/higher-kinded-j/issues/2139)). One stream waiting for its next element kept the application running for the whole of the shutdown's time limit, 30 seconds by default. Open streams now end as shutdown starts, with an SSE `error` event, and a browser's `EventSource` connects again. See [VStreamPath: SSE Streaming on Virtual Threads](../spring/spring_boot_integration.md#vstreampath-sse-streaming).
+
 - **An adapter created too early now triggers a warning** ([#2182](https://github.com/higher-kinded-j/higher-kinded-j/issues/2182)). Under `@EnableWebMvc`, a post-processor that requests the adapter early can leave it without the starter's Effect Path handlers. The warning names the post-processor to investigate. Lazy adapters are left uncreated.
 - **The starter works beside `htmx-spring-boot`, and under `@EnableWebMvc`** ([#1930](https://github.com/higher-kinded-j/higher-kinded-j/issues/1930)). Spring Boot ignores `WebMvcRegistrations` beans when it finds two, and the starter and that library each declared one. So every return-value handler was off, and a page that returned an `Either` failed. The starter no longer declares one. See [Auto-Configuration](../spring/spring_boot_integration.md#auto-configuration).
 - **`Either`, `Validated`, `EitherOrBoth` and `NonEmptyList` can be written with a type id** ([#1537](https://github.com/higher-kinded-j/higher-kinded-j/issues/1537)). Under `activateDefaultTyping`, or a `@JsonTypeInfo` field, Jackson threw `InvalidDefinitionException` because the `HkjJacksonModule` serialisers did not implement `serializeWithType`. Each now writes a type id that names its interface, around the fields it already wrote.
@@ -328,6 +330,8 @@ An element out of order still lands in its own window, up to a lateness you choo
 - Keep `hkj-processor` and `hkj-core` on the same version for whole-tree traversals. If the compiler cannot find `TreeTraversals`, the processor keeps the existing methods and reports the missing factory in a note.
 
 ### What a running program can notice {#runtime-changes}
+
+- **A `VStreamPath` stream ends when the application starts to shut down** ([#2139](https://github.com/higher-kinded-j/higher-kinded-j/issues/2139)), where it ran on until it ended or the shutdown's time limit came. It ends with an `error` event, or with 503 if it had sent nothing yet. To let a stream that ends by itself finish, set `hkj.virtual-threads.end-streams-on-shutdown` to `false`.
 
 - **An adapter created before the starter's post-processor now warns at startup** ([#2182](https://github.com/higher-kinded-j/higher-kinded-j/issues/2182)). If you see the warning under `@EnableWebMvc`, check which `BeanPostProcessor` or `BeanFactoryPostProcessor` asks for the adapter early. No configuration change is needed for an adapter with the starter's handlers.
 - **The starter's handlers now run under `@EnableWebMvc`** ([#1930](https://github.com/higher-kinded-j/higher-kinded-j/issues/1930)). They were off there, so a failed `EitherPath` answered `{}` with status 200. It now gets its error status and body. There, and in an adapter from a `WebMvcRegistrations` bean, they answer ahead of your own for the same type. To keep one off, set its `hkj.web.*-path-enabled` property to `false`.

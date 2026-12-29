@@ -1153,6 +1153,7 @@ hkj:
   virtual-threads:
     default-timeout-ms: 30000
     stream-timeout-ms: 60000
+    end-streams-on-shutdown: true
 
   # ---- @HkjHttpClient (outbound): global status -> error type; see "Calling Other Services" ----
   client:
