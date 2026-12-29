@@ -27,7 +27,7 @@ In a GitHub Codespace the dev container forwards port 8082, so the Ports tab ope
 | `tour/StepPage.java` | A step with the steps either side of it, each a `Maybe<Step>`. |
 | `tour/StepNotFound.java` | The `Left`. A `ViewCarrier`, so it names the view it renders in. |
 | `tour/Samples.java` | The values the demos read. |
-| `tour/TourController.java` | Returns `Either<StepNotFound, ModelAndView>`: the whole page for a visit, the panel alone when htmx sends `HX-Request-Type: partial`, each with `Vary: HX-Request-Type`. |
+| `tour/TourController.java` | Returns `Either<StepNotFound, ModelAndView>` from one handler. It takes a `PageOrFragment`, so a visit gets the whole page and htmx the panel alone. |
 | `templates/tour.html` | The page, and the panel fragment htmx swaps. `hkj:just` renders each link only where there is a step to go to. |
 | `templates/demos.html` | One fragment for each feature the tour shows working. |
 | `TourPagesTest.java` | Renders every page and panel, as a browser and htmx ask for them. |
