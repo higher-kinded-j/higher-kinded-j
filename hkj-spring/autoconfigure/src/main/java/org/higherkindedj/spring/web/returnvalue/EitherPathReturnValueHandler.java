@@ -101,9 +101,10 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>Given an {@link HkjMetricsService}, the handler counts each {@code Either} it answers with,
  * whether as JSON or as a view: a {@code Right} as a success, and a {@code Left} as an error tagged
- * with the simple name of its class. The count is of what the controller returned, not of the
- * status, and is taken before the response is written. A failure to record is logged, and leaves
- * the response as it was.
+ * with the simple name of its class. An enum constant is tagged with its enum's name, even when the
+ * constant has a body, and an anonymous class with its full name. The count is of what the
+ * controller returned, not of the status, and is taken before the response is written. A failure to
+ * record is logged, and leaves the response as it was.
  *
  * @see EitherPath
  * @see Either

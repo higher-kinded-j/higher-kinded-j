@@ -512,7 +512,7 @@ Track virtual thread async operations with success rates and durations.
 - Track VTask error rates
 - Identify slow virtual thread operations
 
-`error_type` is the simple class name of the exception the task failed with, or `timeout` for a request answered with a 504. An anonymous class has no simple name, so it takes its full one.
+`error_type` is the simple class name of the exception the task failed with, or `timeout` for a task that ran past its timeout. It does not follow the status: a task that fails keeps its exception's name, even where `hkj.web.vtask-failure-status` is 504. An anonymous class has no simple name, so it takes its full one.
 
 **Example Queries:**
 
