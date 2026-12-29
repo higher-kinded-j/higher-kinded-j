@@ -231,11 +231,13 @@ public interface VStream<A> extends VStreamKind<A> {
      * A step at an element that failed, with the stream after it. A {@link VStream#mapTask} task
      * that fails gives one, as does a failed task of {@link VStreamPar#parEvalMap}, {@link
      * VStreamPar#parEvalMapUnordered} or {@link VStreamPar#parEvalFlatMap}, so a {@link
-     * VStream#recover} can go on from the next element, and each operator in between passes it on
-     * with the tail it would give an {@link Emit}. Whoever holds the tail and stops closes it, as
-     * for an {@link Emit}. A terminal operation closes it and fails with the error. Every pull of
-     * this step gives the same error instance. The constructor throws {@code NullPointerException}
-     * if {@code error} or {@code tail} is null.
+     * VStream#recover} can go on from the next element, and an operator in between passes it on
+     * with the tail it would give an {@link Emit}, unless it drops the element, as {@link
+     * VStream#drop} does within its prefix. {@code VStreamPar.merge} of several streams stops every
+     * source there instead, and fails with the error. Whoever holds the tail and stops closes it,
+     * as for an {@link Emit}. A terminal operation closes it and fails with the error. Every pull
+     * of this step gives the same error instance. The constructor throws {@code
+     * NullPointerException} if {@code error} or {@code tail} is null.
      *
      * @param error What the element failed with. Must not be null.
      * @param tail The stream after the failed element. Must not be null.

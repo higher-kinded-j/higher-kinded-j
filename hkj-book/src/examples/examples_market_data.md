@@ -8,7 +8,7 @@ Stevenson was talking about financial markets, but the same principle applies to
 software that processes them. A pipeline you can't observe, can't compose, and can't
 reason about is one you'll never trust in production. That's why this capstone example
 doesn't just *work*; it's built so you can see exactly what each stage does, swap any
-piece out, and know that failures will not hide.
+piece out, and be told when a feed or a lookup fails.
 
 ~~~admonish info title="What You'll Learn"
 - How to build a **complete, concurrent data pipeline** from feed generation to alert dispatch
@@ -144,14 +144,15 @@ finish.
 
 ### Fail-Fast Error Handling
 
-Errors propagate immediately at every level:
+A failed feed or lookup costs only that feed or that tick. Any other failure stops the run:
+- If a feed fails, it ends there and is reported as a typed `MarketError`. The other feeds go on, as
+  [Step 8](market_alerts.md#step-8) shows
 - If an enrichment lookup fails, that tick becomes a typed `MarketError`, which is reported
 - If any risk calculation throws, the pipeline surfaces the error
 - If any alert channel fails, the dispatch for that alert fails
-- If any source stream errors during merge, the merged stream fails
 
-No silent failures, no swallowed exceptions. Recovery is explicit (`recoverWith`), not
-accidental.
+The pipeline and its `TickEnricher` each take a handler for the errors they report, and drop them
+silently without one. Recovery is explicit (`recoverWith`), not accidental.
 
 <div style="text-align: center; margin: 1.5em 0;">
   <a href="https://xkcd.com/2200/" target="_blank" rel="noopener">

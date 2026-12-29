@@ -73,6 +73,11 @@ public class SimulatedExchangeFeed implements ExchangeFeed {
   record FeedState(double[] prices, int index, long seed, Instant time) {}
 
   @Override
+  public Exchange exchange() {
+    return exchange;
+  }
+
+  @Override
   public VStream<PriceTick> ticks() {
     double[] initialPrices = new double[symbols.size()];
     Arrays.fill(initialPrices, basePrice);
