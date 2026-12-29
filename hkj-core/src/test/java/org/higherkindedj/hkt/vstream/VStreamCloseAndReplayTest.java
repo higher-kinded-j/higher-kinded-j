@@ -638,6 +638,27 @@ class VStreamCloseAndReplayTest {
     }
 
     @Test
+    @DisplayName("interleave reports its pull's failure when closing that stream throws too")
+    void interleaveReportsThePullsFailureWhenCloseThrows() {
+      VStream<Integer> second =
+          new VStream<>() {
+            @Override
+            public VTask<Step<Integer>> pull() {
+              return VTask.fail(new IllegalStateException("pull"));
+            }
+
+            @Override
+            public VTask<Unit> close() {
+              throw new IllegalStateException("close");
+            }
+          };
+
+      assertThatThrownBy(() -> VStream.of(1, 2).interleave(second).toList().run())
+          .hasMessage("pull")
+          .hasSuppressedException(new IllegalStateException("close"));
+    }
+
+    @Test
     @DisplayName("find, exists and forAll close the stream when they stop early")
     void shortCircuitingTerminalsClose() {
       AtomicInteger found = new AtomicInteger();

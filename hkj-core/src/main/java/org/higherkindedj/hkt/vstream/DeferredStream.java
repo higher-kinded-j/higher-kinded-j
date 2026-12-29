@@ -66,6 +66,7 @@ final class DeferredStream<A> extends SteppedStream<A> {
     try {
       return Executing.pulled(built);
     } catch (Throwable t) {
+      // No tail of this run reaches anyone, so nothing else would close what it started
       Closing.closeAfterFailure(built, t);
       throw t;
     }

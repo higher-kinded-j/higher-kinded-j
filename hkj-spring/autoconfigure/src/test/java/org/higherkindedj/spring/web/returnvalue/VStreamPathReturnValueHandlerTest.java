@@ -22,6 +22,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.context.RequestContext;
@@ -422,6 +423,134 @@ class VStreamPathReturnValueHandlerTest {
           .atMost(Duration.ofSeconds(2))
           .pollInterval(Duration.ofMillis(10))
           .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+    }
+  }
+
+  @Nested
+  @DisplayName("A metrics call that throws")
+  class MetricsFailureTests {
+
+    @Test
+    @DisplayName("A failure to record the success leaves the stream complete, and settles it")
+    void successStillCompletes() throws Exception {
+      doThrow(new IllegalStateException("the registry refused the meter"))
+          .when(metricsService)
+          .recordVStreamSuccess();
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(Path.vstreamOf(1, 2), returnType, mavContainer, webRequest);
+
+        awaitSettled(webRequest);
+        assertThat(mockResponse.getContentAsString())
+            .contains("data: 1\n\n", "data: 2\n\n", "event: complete")
+            .doesNotContain("event: error");
+        assertLoggedOnce(log);
+      }
+    }
+
+    @Test
+    @DisplayName("A failure to record an error still answers with the error's status")
+    void errorStillAnswers() throws Exception {
+      doThrow(new IllegalStateException("the registry refused the meter"))
+          .when(metricsService)
+          .recordVStreamError("ConflictFailure");
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(
+            Path.vstream(VStream.fail(new ConflictFailure())),
+            returnType,
+            mavContainer,
+            webRequest);
+
+        awaitSettled(webRequest);
+        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertLoggedOnce(log);
+      }
+    }
+
+    @Test
+    @DisplayName("A failure to record a lost client still settles the request")
+    void lostClientStillSettles() throws Exception {
+      doThrow(new IllegalStateException("the registry refused the meter"))
+          .when(metricsService)
+          .recordVStreamAborted("ClientDisconnected");
+      BrokenPipeResponse brokenResponse = new BrokenPipeResponse(3);
+      ServletWebRequest brokenWebRequest = new ServletWebRequest(mockRequest, brokenResponse);
+      WebAsyncUtils.getAsyncManager(brokenWebRequest)
+          .setAsyncWebRequest(new StandardServletAsyncWebRequest(mockRequest, brokenResponse));
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(
+            Path.vstreamIterate(0, n -> n + 1), returnType, mavContainer, brokenWebRequest);
+
+        awaitSettled(brokenWebRequest);
+        assertLoggedOnce(log);
+      }
+    }
+
+    @Test
+    @DisplayName("A failure to record the timeout still settles the request, with its 504")
+    void timeoutStillSettles() throws Exception {
+      doThrow(new IllegalStateException("the registry refused the meter"))
+          .when(metricsService)
+          .recordVStreamError("timeout");
+      StandardServletAsyncWebRequest asyncWebRequest =
+          new StandardServletAsyncWebRequest(mockRequest, mockResponse);
+      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(asyncWebRequest);
+      CountDownLatch started = new CountDownLatch(1);
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.<Integer>generate(
+                  () -> {
+                    started.countDown();
+                    try {
+                      Thread.sleep(5000);
+                    } catch (InterruptedException e) {
+                      Thread.currentThread().interrupt();
+                    }
+                    return 1;
+                  }));
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+        asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
+
+        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+        awaitSettled(webRequest);
+        assertLoggedOnce(log);
+      }
+    }
+
+    @Test
+    @DisplayName("The success is recorded before the last event is written")
+    void successIsRecordedBeforeTheLastEvent() throws Exception {
+      AtomicReference<String> written = new AtomicReference<>();
+      doAnswer(
+              _ -> {
+                written.set(mockResponse.getContentAsString());
+                return null;
+              })
+          .when(metricsService)
+          .recordVStreamSuccess();
+
+      handler.handleReturnValue(Path.vstreamOf(1), returnType, mavContainer, webRequest);
+
+      awaitSettled(webRequest);
+      assertThat(written.get()).contains("data: 1\n\n").doesNotContain("event: complete");
+      assertThat(mockResponse.getContentAsString()).contains("event: complete");
+    }
+
+    private void awaitSettled(ServletWebRequest request) {
+      WebAsyncManager asyncManager = WebAsyncUtils.getAsyncManager(request);
+      await().atMost(Duration.ofSeconds(2)).until(asyncManager::hasConcurrentResult);
+      assertThat(asyncManager.getConcurrentResult()).isNull();
+    }
+
+    private void assertLoggedOnce(CapturedLog log) {
+      assertThat(log.events())
+          .extracting(ILoggingEvent::getFormattedMessage)
+          .containsOnlyOnce("Failed to record a VStreamPath's outcome");
     }
   }
 

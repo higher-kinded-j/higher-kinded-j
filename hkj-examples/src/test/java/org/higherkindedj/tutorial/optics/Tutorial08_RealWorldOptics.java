@@ -100,9 +100,17 @@ public class Tutorial08_RealWorldOptics {
    * Exercise 1: Update user preferences through composed lenses.
    *
    * <pre>
-   *   // Nudge:    Compose User -&gt; settings -&gt; theme; for notifications use a different chain.
-   *   // Strategy: build composed lenses for each nested update; .set / .modify them.
-   *   // Spoiler:  see assertions and the surrounding scaffolding for the exact field names.
+   *   // Nudge:    Each setting is three steps inside the profile. Both paths start at the
+   *   //           settings.
+   *   // Strategy: andThen, on the settings lens, takes the notifications lens, then the email
+   *   //           lens. For the second blank, it takes the privacy lens, then the publicProfile
+   *   //           lens.
+   *   // Spoiler:  UserProfileLenses.settings()
+   *   //               .andThen(UserSettingsLenses.notifications())
+   *   //               .andThen(NotificationPrefsLenses.email())
+   *   //           UserProfileLenses.settings()
+   *   //               .andThen(UserSettingsLenses.privacy())
+   *   //               .andThen(PrivacySettingsLenses.publicProfile())
    * </pre>
    */
   @Test
@@ -211,12 +219,8 @@ public class Tutorial08_RealWorldOptics {
     UserProfile updated = emailNotifLens.set(true, user);
     assertThat(updated.settings().notifications().email()).isTrue();
 
-    // TODO: Replace null with code that toggles the publicProfile setting
-    // Hint: Use the privacy lens and modify with boolean negation
-    Lens<UserProfile, Boolean> publicProfileLens =
-        UserProfileLenses.settings()
-            .andThen(UserSettingsLenses.privacy())
-            .andThen(PrivacySettingsLenses.publicProfile());
+    // TODO: Build a lens that accesses the publicProfile setting
+    Lens<UserProfile, Boolean> publicProfileLens = answerRequired();
 
     UserProfile toggled = publicProfileLens.modify(p -> !p, updated);
     assertThat(toggled.settings().privacy().publicProfile()).isTrue();
@@ -226,10 +230,20 @@ public class Tutorial08_RealWorldOptics {
    * Exercise 2: Process nested API responses with optic compositions.
    *
    * <pre>
-   *   // Nudge:    Compose the SuccessResponse2 prism with the locations Traversal,
-   *   //           then with a Lens onto Coordinates.
-   *   // Strategy: build a Traversal&lt;ApiResponse2, Coordinates2&gt; for the bulk update.
-   *   // Spoiler:  the assertions tell us the exact transformation to apply.
+   *   // Nudge:    Only a success holds locations. Reach every location first, then the city; for
+   *   //           the latitudes, go through the coordinates.
+   *   // Strategy: andThen, on the success prism, lifted by asTraversal, takes the locations
+   *   //           traversal, then the city lens. For the second blank, it takes the coords lens
+   *   //           and the lat lens instead. Lift each lens too.
+   *   // Spoiler:  successPrism
+   *   //               .asTraversal()
+   *   //               .andThen(locationsTraversal)
+   *   //               .andThen(LocationLenses.city().asTraversal())
+   *   //           successPrism
+   *   //               .asTraversal()
+   *   //               .andThen(locationsTraversal)
+   *   //               .andThen(LocationLenses.coords().asTraversal())
+   *   //               .andThen(CoordinatesLenses.lat().asTraversal())
    * </pre>
    */
   @Test
@@ -300,13 +314,8 @@ public class Tutorial08_RealWorldOptics {
     List<String> cities = Traversals.getAll(citiesTraversal, response);
     assertThat(cities).containsExactly("New York", "London");
 
-    // TODO: Replace null with code that adjusts all latitudes by +1.0
-    Traversal<ApiResponse2, Double> latitudesTraversal =
-        successPrism
-            .asTraversal()
-            .andThen(locationsTraversal)
-            .andThen(LocationLenses.coords().asTraversal())
-            .andThen(CoordinatesLenses.lat().asTraversal());
+    // TODO: Build a composed optic that accesses all latitudes
+    Traversal<ApiResponse2, Double> latitudesTraversal = answerRequired();
 
     ApiResponse2 adjusted = Traversals.modify(latitudesTraversal, lat -> lat + 1.0, response);
     var successData = (SuccessResponse2) adjusted;
@@ -317,10 +326,11 @@ public class Tutorial08_RealWorldOptics {
    * Exercise 3: E-commerce order processing.
    *
    * <pre>
-   *   // Nudge:    Compose Order traversal over items with line-item lenses; use prisms
-   *   //           on OrderStatus3 to act on specific status variants.
-   *   // Strategy: read the assertions; each one points at a single composed optic to build.
-   *   // Spoiler:  the matching solution file shows the full chain.
+   *   // Nudge:    Build the path to every price once. The discount goes through that same path.
+   *   // Strategy: andThen, on the items traversal, takes the price lens, lifted by asTraversal.
+   *   //           Traversals.modify takes that traversal, a function for one price, and the order.
+   *   // Spoiler:  OrderTraversals.items().andThen(LineItemLenses.price().asTraversal())
+   *   //           Traversals.modify(pricesTraversal, price -&gt; price * 0.9, order)
    * </pre>
    */
   @Test
@@ -426,10 +436,16 @@ public class Tutorial08_RealWorldOptics {
    * Exercise 4: Validation + transformation pipeline.
    *
    * <pre>
-   *   // Nudge:    Lens.modify with String::trim / toLowerCase normalizes each field;
-   *   //           a Prism guards a sum-type variant; compose them to clean every record.
-   *   // Strategy: walk the assertions to derive the exact optic chain.
-   *   // Spoiler:  the solution file shows the full pipeline.
+   *   // Nudge:    The names are one collection deep. The cities are two deep, because each
+   *   //           customer has a list of addresses.
+   *   // Strategy: andThen, on the customers traversal, takes the name lens, lifted by asTraversal.
+   *   //           For the second blank, it takes the addresses traversal, then the city lens,
+   *   //           lifted too.
+   *   // Spoiler:  CustomerDatabaseTraversals.customers()
+   *   //               .andThen(CustomerLenses.name().asTraversal())
+   *   //           CustomerDatabaseTraversals.customers()
+   *   //               .andThen(CustomerTraversals.addresses())
+   *   //               .andThen(AddressLenses.city().asTraversal())
    * </pre>
    */
   @Test
@@ -531,11 +547,8 @@ public class Tutorial08_RealWorldOptics {
     List<String> names = Traversals.getAll(namesTraversal, normalised);
     assertThat(names.get(0)).isEqualTo("Alice Smith"); // Trimmed
 
-    // TODO: Replace null with a traversal that accesses all city names in all addresses
-    Traversal<CustomerDatabase, String> citiesTraversal =
-        CustomerDatabaseTraversals.customers()
-            .andThen(CustomerTraversals.addresses())
-            .andThen(AddressLenses.city().asTraversal());
+    // TODO: Build a traversal that accesses all city names in all addresses
+    Traversal<CustomerDatabase, String> citiesTraversal = answerRequired();
 
     // Capitalise all cities
     CustomerDatabase capitalised =
@@ -552,12 +565,16 @@ public class Tutorial08_RealWorldOptics {
    * Exercise 5: Configuration with environment overrides.
    *
    * <pre>
-   *   // Nudge:    Use lens composition for nested config; for environment overrides reach
-   *   //           for affines or filtered traversals (Lens + Prism = Affine). For the final
-   *   //           host migration, fold the two lens writes into one Update&lt;AppConfig&gt;
-   *   //           with Monoids.update().combineAll(...).
-   *   // Strategy: walk each assertion; build one composed optic per scenario.
-   *   // Spoiler:  the solution file shows the full pipeline.
+   *   // Nudge:    A nested setting is a chain of lenses. Two changes to the same config can become
+   *   //           one change.
+   *   // Strategy: andThen, on the database lens, takes the ssl lens. combineAll, on
+   *   //           Monoids.update(), takes a List of updates; each one calls set on a host lens.
+   *   // Spoiler:  AppConfigLenses.database().andThen(DatabaseConfigLenses.ssl())
+   *   //           Monoids.&lt;AppConfig&gt;update()
+   *   //               .combineAll(
+   *   //                   List.of(
+   *   //                       c -&gt; dbHostLens.set("prod.example.com", c),
+   *   //                       c -&gt; cacheHostLens.set("prod.example.com", c)))
    * </pre>
    */
   @Test
@@ -652,8 +669,7 @@ public class Tutorial08_RealWorldOptics {
     assertThat(prodConfig.database().ssl()).isTrue();
 
     // TODO: Update both database and cache hosts to "prod.example.com". Each lens write is
-    // an Update<AppConfig>; fold the two writes into one migration step with
-    // Monoids.<AppConfig>update().combineAll(...), then apply it below.
+    // an Update<AppConfig>; combine the two into one migration step, which is applied below.
     Lens<AppConfig, String> dbHostLens =
         AppConfigLenses.database().andThen(DatabaseConfigLenses.host());
     Lens<AppConfig, String> cacheHostLens =
@@ -671,10 +687,13 @@ public class Tutorial08_RealWorldOptics {
    * Exercise 6: Event processing pipeline (variant filtering + extraction).
    *
    * <pre>
-   *   // Nudge:    Use prisms over the Event6 sealed interface to filter by event type, then
-   *   //           a lens onto the metric of interest; getAll for aggregation.
-   *   // Strategy: build one composed optic per metric; gather via Traversals.getAll.
-   *   // Spoiler:  the solution file shows the full chain.
+   *   // Nudge:    The stream mixes three kinds of event. Keep the purchases, then read the amount
+   *   //           of each.
+   *   // Strategy: andThen, on the events traversal, takes the purchase prism, then the amount
+   *   //           lens, each lifted by asTraversal.
+   *   // Spoiler:  EventStreamTraversals.events()
+   *   //               .andThen(purchasePrism.asTraversal())
+   *   //               .andThen(PurchaseLenses.amount().asTraversal())
    * </pre>
    */
   @Test
@@ -761,11 +780,8 @@ public class Tutorial08_RealWorldOptics {
 
     Prism<Event6, Purchase6> purchasePrism = EventPrisms.purchase();
 
-    // TODO: Replace null with a traversal that gets all purchase amounts
-    Traversal<EventStream, Double> purchaseAmounts =
-        EventStreamTraversals.events()
-            .andThen(purchasePrism.asTraversal())
-            .andThen(PurchaseLenses.amount().asTraversal());
+    // TODO: Build a traversal that gets all purchase amounts
+    Traversal<EventStream, Double> purchaseAmounts = answerRequired();
 
     List<Double> amounts = Traversals.getAll(purchaseAmounts, stream);
     assertThat(amounts).containsExactly(99.99, 149.99);

@@ -2156,7 +2156,9 @@ final class ZipWithStream<A, B, C> extends SteppedStream<C> {
       case Step.Skip<A> skip ->
           new Step.Skip<>(
               new ZipWithStream<>(skip.tail(), right, combiner, reading.withFirstRead()));
+      // A failed left element pairs with the right one, as an element does
       case Step.Fail<A> failed -> paired(failed, failed.tail());
+      // Left has ended, so close right, if this zip has read it
       case Step.Done<A> _ -> {
         if (reading == Closing.Reading.BOTH) {
           right.close().execute();
@@ -2167,6 +2169,10 @@ final class ZipWithStream<A, B, C> extends SteppedStream<C> {
     };
   }
 
+  /**
+   * Pairs a left step with the right one. Only this step holds the rest of left, and a right it
+   * starts reading here is one closing this zip would not reach, so a failure closes them.
+   */
   private Step<C> paired(Step<A> leftStep, VStream<A> leftTail) throws Throwable {
     try {
       return leftStep instanceof Step.Emit<A> emit
@@ -2184,6 +2190,8 @@ final class ZipWithStream<A, B, C> extends SteppedStream<C> {
 
   private Step<C> pairWithRight(Step.Emit<A> leftEmit) throws Throwable {
     return switch (Executing.pulled(right)) {
+      // Re-emit leftEmit by wrapping in a single-element stream
+      // zipped with the skip tail
       case Step.Skip<B> skip ->
           new Step.Skip<>(
               new ZipWithStream<>(
@@ -2191,6 +2199,7 @@ final class ZipWithStream<A, B, C> extends SteppedStream<C> {
                   skip.tail(),
                   combiner,
                   Closing.Reading.BOTH));
+      // A failed right element fails the pair, and the left element goes with it
       case Step.Fail<B> failed ->
           new Step.Fail<>(
               failed.error(),
@@ -2206,6 +2215,7 @@ final class ZipWithStream<A, B, C> extends SteppedStream<C> {
               Objects.requireNonNull(
                   combiner.apply(leftEmit.value(), emit.value()), "combiner must not return null");
         } catch (Throwable t) {
+          // Only this step holds the rest of each stream
           Closing.runAfterFailure(Closing.closeAll(leftEmit.tail(), emit.tail()), t);
           throw t;
         }
@@ -2216,8 +2226,14 @@ final class ZipWithStream<A, B, C> extends SteppedStream<C> {
     };
   }
 
+  /**
+   * Pairs a failed left element with the right element beside it, which goes with it, so the
+   * elements after them pair as before. A failed right element there too fails the same pair, with
+   * the left element's error. If right has ended, the zip ends there.
+   */
   private Step<C> pairWithRight(Step.Fail<A> leftFailed) throws Throwable {
     return switch (Executing.pulled(right)) {
+      // Read the failed left element again beside the skip tail
       case Step.Skip<B> skip ->
           new Step.Skip<>(
               new ZipWithStream<>(
@@ -2279,9 +2295,11 @@ final class InterleaveStream<A> extends SteppedStream<A> {
               emit.value(), new InterleaveStream<>(second, emit.tail(), reading.next()));
       case Step.Skip<A> skip ->
           new Step.Skip<>(new InterleaveStream<>(second, skip.tail(), reading.next()));
+      // A failed element takes its turn, so the other stream gives the next
       case Step.Fail<A> failed ->
           new Step.Fail<>(
               failed.error(), new InterleaveStream<>(second, failed.tail(), reading.next()));
+      // Before either has been read, the second stream is handed on unreached
       case Step.Done<A> _ ->
           new Step.Skip<>(
               reading == Closing.Reading.NEITHER ? DerivedStream.unreached(second) : second);
@@ -2293,7 +2311,8 @@ final class InterleaveStream<A> extends SteppedStream<A> {
       return Executing.pulled(first);
     } catch (Throwable t) {
       if (reading == Closing.Reading.ONE) {
-        Closing.closeAfterFailure(first, t);
+        // This pull starts reading first, which closing this interleave would not reach
+        Closing.runAfterFailure(Closing.closeAll(first), t);
       }
       throw t;
     }
