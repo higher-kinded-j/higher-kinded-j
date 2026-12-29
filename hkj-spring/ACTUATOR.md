@@ -121,29 +121,30 @@ It needs a `MeterRegistry` bean, which Spring Boot's metrics starter, `spring-bo
 
 #### Usage
 
-Metrics are automatically recorded by the return value handlers. You can also use the service directly:
+Metrics are automatically recorded by the return value handlers. Each `Either`, `EitherPath`, `Validated`, `ValidationPath`, `VTaskPath` or `VStreamPath` a controller returns is counted once. The other types a controller can return, such as `MaybePath` or `CompletableFuturePath`, are not counted.
+
+One that Spring's own async types complete with is counted too, once it is answered: a `CompletableFuture<Either<E, A>>`, a `Callable` or a `DeferredResult`.
+
+An `Either` or a `Validated` that its handler does not answer is not counted:
+
+- One inside a `ResponseEntity` or a `VTaskPath`.
+- One that an `@ExceptionHandler` method returns.
+- Any, once its handler is turned off, as `hkj.web.either-path-enabled=false` does.
+
+Do not record a value that a handler counts, or it is counted twice. Use the service directly for one that no handler counts, such as the result of a scheduled job:
 
 ```java
-@Service
-public class UserService {
+@Component
+public class UserImportJob {
     private final HkjMetricsService metricsService;
 
-    public Either<UserError, User> findUser(String id) {
-        Either<UserError, User> result = // ... your logic
+    @Scheduled(cron = "0 0 3 * * *")
+    public void importUsers() {
+        Either<ImportError, Integer> result = // ... your logic
 
-        // Metrics are auto-recorded by handlers, but you can also record manually:
-        result.fold(
-            error -> {
-                metricsService.recordEitherError(error.getClass().getSimpleName());
-                return null;
-            },
-            user -> {
-                metricsService.recordEitherSuccess();
-                return user;
-            }
-        );
-
-        return result;
+        // No controller returns this one, so no handler counts it
+        result.ifLeft(error -> metricsService.recordEitherError(error.getClass().getSimpleName()));
+        result.ifRight(_ -> metricsService.recordEitherSuccess());
     }
 }
 ```
@@ -446,6 +447,16 @@ Track success and error rates for synchronous Either operations.
 - Track validation failures
 - Identify error patterns
 
+An `Either` or `EitherPath` is counted by what the controller returned, whether it is answered as JSON or as a view. A `Left` is an error whatever its status, so a 404 for a missing user counts towards the error rate. The last query below leaves such an error out.
+
+`error_type` is the simple class name of the `Left`:
+
+- An enum constant takes the name of its enum, so a query that leaves out that name leaves out every constant of the enum.
+- A collection takes its own class, not the class of the errors in it: `ArrayList`, or `List12` or `ListN` for a `List.of`.
+- An anonymous class has no simple name, so it takes its full one.
+
+`hkj.either.errors` appears once there is an error to count.
+
 **Example Queries:**
 
 ```promql
@@ -456,6 +467,11 @@ sum(rate(hkj_either_invocations_total[5m]))
 
 # Track specific error types
 sum by (error_type) (hkj_either_errors_total)
+
+# Error rate without an error you expect, such as a missing user
+(sum(rate(hkj_either_errors_total{error_type!="UserNotFoundError"}[5m])) or vector(0))
+  /
+sum(rate(hkj_either_invocations_total[5m]))
 ```
 
 ### Validated Metrics
@@ -466,6 +482,10 @@ Track validation success and accumulated error counts.
 - Monitor form validation success rates
 - Track validation error distributions
 - Identify common validation failures
+
+`hkj.validated.error_count` records the `errorCount` of each `Invalid`, as its response body gives it. It appears with the first `Invalid`.
+
+Only a `Validated` or `ValidationPath` that a controller returned is counted. A request that Spring rejects for a failed `@Valid` or constraint annotation is not, since its controller never ran. A controller that takes a `BindingResult` does run, so the `Invalid` it returns is counted.
 
 **Example Queries:**
 
@@ -494,6 +514,8 @@ Track virtual thread async operations with success rates and durations.
 - Track VTask error rates
 - Identify slow virtual thread operations
 
+`error_type` is the simple class name of the exception the task failed with, or `timeout` for a task that ran past its timeout. It does not follow the status: a task that fails keeps its exception's name, even where `hkj.web.vtask-failure-status` is 504. An anonymous class has no simple name, so it takes its full one.
+
 **Example Queries:**
 
 ```promql
@@ -521,7 +543,7 @@ Track SSE streaming operations on virtual threads with element counts.
 - Track VStream error rates
 - Measure average elements per stream
 
-`error_type` is the simple class name of the exception that ended the stream. A checked exception arrives wrapped, so its type is `VTaskExecutionException`. Three types are not exceptions:
+`error_type` is the simple class name of the exception that ended the stream. A checked exception arrives wrapped, so its type is `VTaskExecutionException`. An anonymous class has no simple name, so it takes its full one. Three types are not exceptions:
 
 - `timeout`: the stream timed out before its response started, and the client got a 504.
 - `StreamAborted`: the request timed out later, or completed, before the stream ended.
@@ -605,29 +627,24 @@ You can create custom health indicators for your functional code:
 
 ```java
 @Component
-public class UserServiceHealthIndicator implements HealthIndicator {
+public class EitherRateHealthIndicator implements HealthIndicator {
 
-    private final UserService userService;
     private final HkjMetricsService metricsService;
 
     @Override
     public Health health() {
-        double errorRate = metricsService.getEitherErrorCount()
-            / (metricsService.getEitherSuccessCount() + metricsService.getEitherErrorCount());
-
-        if (errorRate > 0.5) {
-            return Health.down()
-                .withDetail("errorRate", errorRate)
-                .withDetail("message", "User service error rate too high")
-                .build();
-        }
+        double errors = metricsService.getEitherErrorCount();
+        double total = metricsService.getEitherSuccessCount() + errors;
 
         return Health.up()
-            .withDetail("errorRate", errorRate)
+            .withDetail("errorRate", total == 0 ? 0.0 : errors / total)
+            .withDetail("total", total)
             .build();
     }
 }
 ```
+
+Show this rate, but do not answer `DOWN` on it. The counts run from start-up, cover every controller, and take a 404 as an error, so one missing user could take a new instance out of service. Alert on the rate instead, as [Alerting Rules](#alerting-rules) shows.
 
 ## Integration Examples
 
@@ -733,7 +750,8 @@ Set up alerts for critical metrics:
 groups:
   - name: hkj_alerts
     rules:
-      # Alert when Either error rate exceeds 50%
+      # Alert when Either error rate exceeds 50%. Every Left counts, a 404 included: to leave out
+      # one you expect, use the last query under Either Metrics
       - alert: HighEitherErrorRate
         expr: |
           sum(rate(hkj_either_invocations_total{result="error"}[5m]))
@@ -851,26 +869,28 @@ This chain covers only the actuator endpoints. Spring Boot protects every path b
 
 ### Testing Metrics Collection
 
+Send the request through Spring MVC. The return value handler does the counting, so a test that calls the controller's method directly counts nothing. This test needs `spring-boot-starter-webmvc-test` on the test classpath.
+
 ```java
 @SpringBootTest
-@AutoConfigureMetrics
+@AutoConfigureMockMvc
 class MetricsIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
 
     @Autowired
     private MeterRegistry meterRegistry;
 
-    @Autowired
-    private UserController controller;
-
     @Test
-    void shouldRecordEitherMetrics() {
-        // Act
-        controller.getUser("1");
+    void shouldRecordEitherMetrics() throws Exception {
+        Counter successes = meterRegistry.counter("hkj.either.invocations", "result", "success");
+        // Other tests may have counted in the same application context
+        double before = successes.count();
 
-        // Assert
-        Counter successCounter = meterRegistry.counter("hkj.either.invocations",
-            "result", "success");
-        assertThat(successCounter.count()).isEqualTo(1.0);
+        mockMvc.perform(get("/api/users/1")).andExpect(status().isOk());
+
+        assertThat(successes.count()).isEqualTo(before + 1);
     }
 }
 ```
