@@ -655,6 +655,85 @@ class VStreamPathReturnValueHandlerTest {
     }
 
     @Test
+    @DisplayName("A failure whose answer cannot be written is counted once")
+    void failureWithoutAnAnswerIsCountedOnce() throws Exception {
+      MockHttpServletResponse unwritable =
+          new MockHttpServletResponse() {
+            @Override
+            public PrintWriter getWriter() {
+              throw new IllegalStateException("cannot be written");
+            }
+          };
+      ServletWebRequest request = new ServletWebRequest(mockRequest, unwritable);
+      WebAsyncUtils.getAsyncManager(request)
+          .setAsyncWebRequest(new StandardServletAsyncWebRequest(mockRequest, unwritable));
+
+      handler.handleReturnValue(
+          Path.vstream(VStream.fail(new ConflictFailure())), returnType, mavContainer, request);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> WebAsyncUtils.getAsyncManager(request).hasConcurrentResult());
+      verify(metricsService).recordVStreamError("ConflictFailure");
+    }
+
+    @Test
+    @DisplayName("A failure after the first element is counted once when its request cannot settle")
+    void failureThatCannotSettleIsCountedOnce() throws Exception {
+      AtomicReference<Thread> settling = failToSettle();
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.of(1, 2)
+                  .mapTask(n -> n == 2 ? VTask.fail(new ConflictFailure()) : VTask.succeed(n)));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      awaitEnded(settling);
+      verify(metricsService).recordVStreamError("ConflictFailure");
+      verify(metricsService).recordVStreamElements(1);
+      verifyNoMoreInteractions(metricsService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("A stream that completes is counted once when its request cannot settle")
+    void successThatCannotSettleIsCountedOnce(boolean bodiless) throws Exception {
+      AtomicReference<Thread> settling = failToSettle();
+      MethodParameter method =
+          bodiless
+              ? new MethodParameter(BodilessController.class.getDeclaredMethod("gone"), -1)
+              : returnType;
+
+      handler.handleReturnValue(Path.vstreamOf(1, 2), method, mavContainer, webRequest);
+
+      awaitEnded(settling);
+      verify(metricsService).recordVStreamSuccess();
+      verify(metricsService).recordVStreamElements(bodiless ? 0 : 2);
+      verifyNoMoreInteractions(metricsService);
+    }
+
+    /** Fails each attempt to settle the request, and gives the thread that made it. */
+    private AtomicReference<Thread> failToSettle() {
+      AtomicReference<Thread> settling = new AtomicReference<>();
+      WebAsyncUtils.getAsyncManager(webRequest)
+          .setAsyncWebRequest(
+              new StandardServletAsyncWebRequest(mockRequest, mockResponse) {
+                @Override
+                public void dispatch() {
+                  settling.set(Thread.currentThread());
+                  throw new IllegalStateException("The request is already over");
+                }
+              });
+      return settling;
+    }
+
+    private void awaitEnded(AtomicReference<Thread> thread) {
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> thread.get() != null && !thread.get().isAlive());
+    }
+
+    @Test
     @DisplayName("An error whose class cannot be named still answers with the failure status")
     void unnameableErrorStillAnswers() throws Exception {
       RuntimeException unnameable = unnameable();
@@ -1078,6 +1157,7 @@ class VStreamPathReturnValueHandlerTest {
     @DisplayName("A failed error frame settles with the original stream error")
     void failedErrorFrameRetainsOriginalFailure() throws Exception {
       IllegalStateException sourceFailure = new IllegalStateException("source failed");
+      CountDownLatch flushed = new CountDownLatch(1);
       PrintWriter writer =
           new PrintWriter(java.io.Writer.nullWriter()) {
             @Override
@@ -1086,12 +1166,27 @@ class VStreamPathReturnValueHandlerTest {
                 throw new IllegalArgumentException("write failed");
               }
             }
+
+            @Override
+            public void flush() {
+              flushed.countDown();
+            }
           };
       ServletWebRequest request = requestWithWriter(writer);
       VStreamPath<Integer> path =
           Path.vstream(
               VStream.iterate(0, i -> i + 1)
-                  .mapTask(i -> i == 1 ? VTask.fail(sourceFailure) : VTask.succeed(i)));
+                  .mapTask(
+                      i ->
+                          VTask.of(
+                              () -> {
+                                if (i == 1) {
+                                  // An element is counted only after its flush
+                                  flushed.await();
+                                  throw sourceFailure;
+                                }
+                                return i;
+                              })));
       handler.handleReturnValue(path, returnType, mavContainer, request);
       await()
           .atMost(Duration.ofSeconds(2))

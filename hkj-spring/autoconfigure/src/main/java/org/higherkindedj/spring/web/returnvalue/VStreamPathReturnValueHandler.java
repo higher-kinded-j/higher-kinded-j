@@ -246,6 +246,7 @@ public class VStreamPathReturnValueHandler
                   AtomicReference<VStream<?>> unread = new AtomicReference<>(VStream.empty());
                   boolean owned = false;
                   boolean committed = false;
+                  boolean outcomeRecorded = false;
                   @Nullable SseWriter output = null;
                   try {
                     // A bodiless status (204/205/304) has no body and needs no stream execution —
@@ -259,6 +260,7 @@ public class VStreamPathReturnValueHandler
                       }
                       response.setStatus(successStatus);
                       recordSuccess(0);
+                      outcomeRecorded = true;
                       deferredResult.setResult(null);
                       return;
                     }
@@ -308,6 +310,7 @@ public class VStreamPathReturnValueHandler
                       return;
                     }
 
+                    outcomeRecorded = true;
                     deferredResult.setResult(null);
                   } catch (ClientDisconnectedException e) {
                     log.debug("SSE client disconnected after {} elements", elementCount.get());
@@ -315,6 +318,11 @@ public class VStreamPathReturnValueHandler
                         output, () -> recordAborted("ClientDisconnected", elementCount.get()));
                     deferredResult.setResult(null);
                   } catch (Throwable e) {
+                    if (outcomeRecorded) {
+                      // The stream succeeded and was answered: only ending its request failed
+                      log.warn("A VStreamPath completed, but its request could not be ended", e);
+                      return;
+                    }
                     if (output != null && output.disconnected()) {
                       log.debug("SSE client disconnected after {} elements", elementCount.get());
                       afterWriter(
@@ -355,11 +363,13 @@ public class VStreamPathReturnValueHandler
                           return;
                         }
                         recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
+                        outcomeRecorded = true;
                         deferredResult.setResult(null);
                       } else {
                         // First-pull failure on an uncommitted response we own → failure status.
                         // Settle normally so Spring's async error dispatch does not reset the body.
                         recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
+                        outcomeRecorded = true;
                         int status =
                             FailureLog.failed(
                                 log, "VStreamPath streaming failed", declaringOf(e), failureStatus);
@@ -375,10 +385,13 @@ public class VStreamPathReturnValueHandler
                       if (output != null) {
                         output.abort();
                       }
+                      boolean unrecorded = !outcomeRecorded;
                       afterWriter(
                           output,
                           () -> {
-                            recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
+                            if (unrecorded) {
+                              recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
+                            }
                             deferredResult.setErrorResult(e);
                           });
                     }
@@ -616,11 +629,14 @@ public class VStreamPathReturnValueHandler
               elements.addAndGet(pending);
               pending = 0;
             }
-            if (pulls.stopped() || aborted) {
-              return;
+            // Checked and set together, as finish() reads them: a request that ends meanwhile
+            // counts as a success or as an abort, never as both
+            synchronized (pulls.signal) {
+              if (pulls.stopped() || aborted) {
+                return;
+              }
+              successRecorded = true;
             }
-            // Set first, so a request that ends meanwhile is not counted again
-            successRecorded = true;
             frame.beforeWrite().run();
           }
           if (pulls.stopped() || aborted) {
