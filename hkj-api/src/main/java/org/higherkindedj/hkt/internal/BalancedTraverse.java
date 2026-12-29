@@ -2,9 +2,11 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.hkt.internal;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.RandomAccess;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
@@ -65,7 +67,7 @@ public final class BalancedTraverse {
   /**
    * Applies {@code f} to each element of {@code list}, in order, and gathers the results.
    *
-   * @param list the elements, read by index; not null
+   * @param list the elements; not null
    * @param f the effectful function; not null
    * @param applicative the applicative that joins the effects; not null
    * @param <G> the applicative's witness type
@@ -85,8 +87,10 @@ public final class BalancedTraverse {
     if (size == 0) {
       return applicative.of(Collections.emptyList());
     }
+    // The runs read by index, which walks a LinkedList from one end each time, so copy such a list
+    final List<? extends A> elements = list instanceof RandomAccess ? list : new ArrayList<>(list);
     final int runs = (size + RUN - 1) / RUN;
-    return applicative.map(tree -> toList(tree, size), join(list, 0, runs, f, applicative));
+    return applicative.map(tree -> toList(tree, size), join(elements, 0, runs, f, applicative));
   }
 
   /** Joins the effects of runs {@code [fromRun, toRun)} as a balanced tree, left half first. */

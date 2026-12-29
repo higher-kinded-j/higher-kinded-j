@@ -15,6 +15,7 @@ import static org.higherkindedj.hkt.state.StateKindHelper.STATE;
 import static org.higherkindedj.hkt.validated.ValidatedKindHelper.VALIDATED;
 
 import java.util.ArrayList;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Kind;
@@ -218,6 +219,23 @@ class BalancedTraverseTest {
 
     assertThat(EITHER.narrow(result).getLeft()).isEqualTo("e" + failing);
     assertThat(applied).isEqualTo(range(failing + 1));
+  }
+
+  @Test
+  @DisplayName("a list without random access is read in order, never by index")
+  void readsAListWithoutRandomAccessInOrder() {
+    List<Integer> linked =
+        new LinkedList<>(range(100)) {
+          @Override
+          public Integer get(int index) {
+            throw new AssertionError("get(" + index + ") walks the list from one end");
+          }
+        };
+
+    Kind<IdKind.Witness, List<Integer>> result =
+        BalancedTraverse.traverse(linked, Id::of, IdMonad.instance());
+
+    assertThat(ID.narrow(result).value()).isEqualTo(range(100));
   }
 
   @Test
