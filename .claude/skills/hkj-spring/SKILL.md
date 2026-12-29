@@ -625,7 +625,8 @@ Read a value inside an expression with an expression object:
   targets the panel. Give the `Left` a `ViewCarrier` naming the same view. Where the two need
   different work, `switch (asked)` on `PAGE` and `FRAGMENT`. The module reads htmx 4's
   `HX-Request-Type` and htmx 2's headers, and sets `Vary`. Never read `HX-Request` alone: htmx 4
-  sends it when it wants the whole page too.
+  sends it when it wants the whole page too. On htmx 2, give an element with `hx-select` or
+  `hx-target="body"` `hx-headers='{"HX-Request-Type": "full"}'`, or it gets the fragment.
 - **A handler that sets an `ETag` needs a different one for each**, as in
   `webRequest.checkNotModified(version + "-" + asked)`, or a 304 can show the fragment to a visit.
 - **Test the fragment as well as the page.** A misspelt fragment name renders an empty 200, with no

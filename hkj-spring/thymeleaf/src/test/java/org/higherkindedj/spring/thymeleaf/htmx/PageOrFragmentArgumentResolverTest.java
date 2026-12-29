@@ -4,6 +4,7 @@ package org.higherkindedj.spring.thymeleaf.htmx;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,8 +12,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpHeaders;
+import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.savedrequest.RequestCacheAwareFilter;
+import org.springframework.security.web.servletapi.SecurityContextHolderAwareRequestFilter;
 import org.springframework.web.context.request.ServletWebRequest;
 
 @DisplayName("PageOrFragmentArgumentResolver")
@@ -94,6 +99,55 @@ class PageOrFragmentArgumentResolverTest {
     resolver.resolveArgument(parameter(0), null, request, null);
 
     assertThat(response.getHeaders(HttpHeaders.VARY)).containsExactly(VARY);
+  }
+
+  @ParameterizedTest(name = "{0}: {5}")
+  @CsvSource(
+      nullValues = "-",
+      textBlock =
+          """
+          'htmx 4 saved, then a visit',  true, partial, -,    -,       PAGE
+          'htmx 2 saved, then a visit',  true, -,       -,    -,       PAGE
+          'a visit saved, then htmx 4',  -,    -,       true, partial, FRAGMENT
+          'a visit saved, then htmx 2',  -,    -,       true, -,       FRAGMENT
+          """)
+  @DisplayName("Reads the request after a login, and not the one Spring Security saved before it")
+  void afterLogin(
+      String requests,
+      @Nullable String savedHxRequest,
+      @Nullable String savedType,
+      @Nullable String hxRequest,
+      @Nullable String requestType,
+      PageOrFragment wants)
+      throws Exception {
+    MockHttpServletRequest saved = new MockHttpServletRequest("GET", "/steps/2");
+    header(saved, "HX-Request", savedHxRequest);
+    header(saved, "HX-Request-Type", savedType);
+    MockHttpServletRequest sent = new MockHttpServletRequest("GET", "/steps/2");
+    sent.setQueryString("continue"); // what a login's redirect adds
+    header(sent, "HX-Request", hxRequest);
+    header(sent, "HX-Request-Type", requestType);
+    sent.setSession(saved.getSession());
+    HttpSessionRequestCache cache = new HttpSessionRequestCache();
+    cache.saveRequest(saved, new MockHttpServletResponse());
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    MockFilterChain handler = new MockFilterChain();
+    // Spring Security's next filter, which wraps the request again
+    SecurityContextHolderAwareRequestFilter next = new SecurityContextHolderAwareRequestFilter();
+    next.afterPropertiesSet();
+
+    new RequestCacheAwareFilter(cache)
+        .doFilter(sent, response, (request, to) -> next.doFilter(request, to, handler));
+
+    HttpServletRequest handled = (HttpServletRequest) handler.getRequest();
+    assertThat(handled).isNotNull();
+    assertThat(handled.getHeader("HX-Request"))
+        .as("the request reports the saved one's header")
+        .isEqualTo(savedHxRequest);
+    assertThat(
+            resolver.resolveArgument(
+                parameter(0), null, new ServletWebRequest(handled, response), null))
+        .isEqualTo(wants);
   }
 
   private static void header(MockHttpServletRequest request, String name, @Nullable String value) {

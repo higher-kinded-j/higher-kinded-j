@@ -89,15 +89,23 @@ class ThymeleafArchitectureRules {
   }
 
   @Test
-  @DisplayName("The dialect should not use Spring MVC, as WebFlux applications render with it too")
-  void the_dialect_should_not_use_spring_mvc() {
+  @DisplayName(
+      "Only htmx and autoconfigure should use Spring MVC, as WebFlux applications render with the"
+          + " rest")
+  void only_htmx_and_autoconfigure_should_use_spring_mvc() {
     noClasses()
         .that()
-        .resideInAPackage("org.higherkindedj.spring.thymeleaf")
+        .resideOutsideOfPackages(
+            "org.higherkindedj.spring.thymeleaf.htmx..",
+            "org.higherkindedj.spring.thymeleaf.autoconfigure..")
         .should()
         .dependOnClassesThat()
         .resideInAnyPackage(
-            "jakarta.servlet..", "..web.servlet..", "..boot.webmvc..", "..thymeleaf.htmx..")
+            "jakarta.servlet..",
+            "..web.servlet..",
+            "..webmvc..",
+            "..web.context.request..",
+            "..thymeleaf.htmx..")
         .check(classes);
   }
 }

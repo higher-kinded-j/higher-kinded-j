@@ -243,9 +243,9 @@ those headers, so a cache keeps the page and the panel apart.
 ~~~admonish warning title="Two mistakes that show no error"
 - **The fragment's name is misspelt.** Thymeleaf renders nothing, so htmx gets an empty 200 and the
   panel vanishes. Test the panel as well as the page, by sending `HX-Request-Type: partial`.
-- **The page and the panel share an `ETag`.** A browser that holds one asks for the other with the same
-  `ETag`, and a 304 then shows the panel alone, or puts the whole page in the panel. If you set one,
-  put the choice in it: `webRequest.checkNotModified(version + "-" + asked)`.
+- **The page and the panel share an `ETag`.** A browser that holds one asks for the other with that
+  `ETag`, and a 304 then shows the wrong one. If you set one, put the choice in it:
+  `webRequest.checkNotModified(version + "-" + asked)`.
 ~~~
 
 Each link carries the same URL in `href` and `hx-get`, so it works without JavaScript too. htmx swaps
@@ -339,7 +339,7 @@ htmx 2 needs some help:
 |---|---|
 | A 4xx response is held back, so a `Left`'s panel never reaches the page | Allow it in [`responseHandling`](https://htmx.org/docs/#response-handling) |
 | An element with `hx-select` or `hx-target="body"` gets the fragment | Add `hx-headers='{"HX-Request-Type": "full"}'` |
-| A boosted link with its own `hx-target` gets the whole page | Add `hx-headers='{"HX-Request-Type": "partial"}'` |
+| A boosted link into one panel, with no `hx-select`, gets the whole page | Add `hx-headers='{"HX-Request-Type": "partial"}'` |
 
 ~~~admonish tip title="See Also"
 - [Bean Validation and Views](bean_validation_and_views.md): how the starter renders a page controller's `Either`, and how a `Left` names its view

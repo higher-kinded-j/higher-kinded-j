@@ -27,6 +27,8 @@ dependencies {
   testImplementation(libs.spring.boot.thymeleaf)
   testImplementation(libs.thymeleaf.spring6)
   testImplementation(libs.bundles.spring.web)
+  // For the request Spring Security saves at a login, whose headers PageOrFragment must not read
+  testImplementation(libs.spring.security.web)
   testImplementation(libs.archunit)
   testImplementation(platform(libs.junit.bom))
   testImplementation(libs.junit.jupiter)
