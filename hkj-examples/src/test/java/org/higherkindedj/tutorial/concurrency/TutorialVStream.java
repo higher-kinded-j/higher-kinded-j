@@ -219,7 +219,7 @@ public class TutorialVStream {
      * <p>Task: From range [1, 100), filter evens, multiply by 3, take first 5.
      *
      * <pre>
-     *   // Nudge:    Describe the steps in the order the task gives them; only the last one does any work.
+     *   // Nudge:    Describe the steps in the order the task gives them; nothing is read until you ask for the result.
      *   // Strategy: range starts it, then filter, map and take each add a step, and toList collects.
      *   // Spoiler:  VStream.range(1, 100)
      *   //               .filter(n -&gt; n % 2 == 0)
@@ -344,7 +344,7 @@ public class TutorialVStream {
      * <p>Task: Recover a failing stream with a default value.
      *
      * <pre>
-     *   // Nudge:    A failed pull does not have to end the stream; another value can take its place.
+     *   // Nudge:    A failure does not have to reach whoever reads the stream; one last value can take its place.
      *   // Strategy: fail makes the stream, and recover takes a function from the error to the value to use.
      *   // Spoiler:  VStream.&lt;String&gt;fail(new RuntimeException("oops"))
      *   //               .recover(e -&gt; "recovered: " + e.getMessage())
