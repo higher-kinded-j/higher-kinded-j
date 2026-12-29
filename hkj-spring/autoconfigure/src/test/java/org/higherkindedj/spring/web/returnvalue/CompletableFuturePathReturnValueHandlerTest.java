@@ -407,9 +407,11 @@ class CompletableFuturePathReturnValueHandlerTest {
         handler.handleReturnValue(
             Path.futureFailed(new OutOfRangeFailure()), returnType, mavContainer, webRequest);
 
+        // Settled, not only logged: a second line follows, which the next test could pick up
         await()
             .atMost(Duration.ofSeconds(5))
-            .untilAsserted(() -> assertThat(log.events()).isNotEmpty());
+            .pollInterval(Duration.ofMillis(10))
+            .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
         ILoggingEvent event = log.events().get(0);
         assertThat(event.getLevel()).isEqualTo(Level.ERROR);
         assertThat(event.getThrowableProxy().getClassName())
