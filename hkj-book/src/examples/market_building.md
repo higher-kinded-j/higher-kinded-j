@@ -151,7 +151,8 @@ How it works internally:
 1. Each source stream is consumed on its own virtual thread within one scope
 2. Elements are pushed to a shared `LinkedBlockingQueue`
 3. The consumer pulls from the queue, getting elements in true arrival order
-4. If any source fails, the error propagates immediately and other sources are cancelled
+4. If any source fails, the error propagates immediately and other sources are cancelled.
+   [Step 8](market_alerts.md#step-8) shows how to keep them going
 5. When the consumer is done (e.g. via `take()`), producers are cancelled via `close()`
 
 <!-- verify -->
@@ -221,7 +222,7 @@ public VTask<Either<MarketError, EnrichedTick>> enrichOne(PriceTick tick) {
         .recover(error ->
             Either.left(
                 MarketError.EnrichmentFailed.of(
-                    tick.symbol(), String.valueOf(error.getMessage()))));
+                    tick.symbol(), error.toString())));
 }
 
 // Across the stream: bounded concurrent enrichment. Failed ticks are reported through the

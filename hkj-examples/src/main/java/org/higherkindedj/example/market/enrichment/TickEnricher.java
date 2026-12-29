@@ -95,8 +95,7 @@ public class TickEnricher {
         .recover(
             error ->
                 Either.left(
-                    MarketError.EnrichmentFailed.of(
-                            tick.symbol(), String.valueOf(error.getMessage()))
+                    MarketError.EnrichmentFailed.of(tick.symbol(), error.toString())
                         .editContext(ctx -> ctx.exchange(tick.exchange().name()))));
   }
 
