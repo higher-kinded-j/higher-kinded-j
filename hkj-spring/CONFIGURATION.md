@@ -610,6 +610,21 @@ hkj:
     stream-timeout-ms: 120000  # 2 minutes
 ```
 
+### `hkj.virtual-threads.end-streams-on-shutdown`
+
+Whether open VStreamPath streams end as soon as the application starts to shut down.
+
+- **Type:** `boolean`
+- **Default:** `true`
+- **Effect:** Each open stream ends with an SSE `error` event, or with 503 when it has sent nothing yet, so it does not hold up a graceful shutdown. Set to `false` to let a stream run on until `spring.lifecycle.timeout-per-shutdown-phase` (30 seconds by default), for one that ends by itself and should finish.
+
+**Example:**
+```yaml
+hkj:
+  virtual-threads:
+    end-streams-on-shutdown: false
+```
+
 ### `hkj.virtual-threads.health-error-threshold`
 
 The error rate above which the `hkjVirtualThread` health component reports `DOWN`.
@@ -813,6 +828,7 @@ hkj:
   virtual-threads:
     default-timeout-ms: 30000
     stream-timeout-ms: 60000
+    end-streams-on-shutdown: true
 
   effect-boundary:
     enabled: true
@@ -992,6 +1008,7 @@ hkj.effect-boundary.enabled=true
 # Virtual thread configuration
 hkj.virtual-threads.default-timeout-ms=30000
 hkj.virtual-threads.stream-timeout-ms=60000
+hkj.virtual-threads.end-streams-on-shutdown=true
 
 # Client HTTP configuration (@HkjHttpClient)
 hkj.client.status-error-mappings.404=com.example.UserNotFoundError

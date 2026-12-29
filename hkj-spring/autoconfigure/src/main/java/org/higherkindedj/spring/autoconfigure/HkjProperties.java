@@ -1245,6 +1245,13 @@ public class HkjProperties {
      */
     private long streamTimeoutMs = 60000;
 
+    /**
+     * Whether open VStreamPath streams end as soon as the application starts to shut down, so they
+     * do not hold up a graceful shutdown. Default: true. Set to false to let a stream run on until
+     * the shutdown's own time limit.
+     */
+    private boolean endStreamsOnShutdown = true;
+
     /** Error rate threshold for virtual thread health indicator (0.0 to 1.0). Default: 0.5 */
     private double healthErrorThreshold = 0.5;
 
@@ -1285,6 +1292,24 @@ public class HkjProperties {
      */
     public void setStreamTimeoutMs(long streamTimeoutMs) {
       this.streamTimeoutMs = streamTimeoutMs;
+    }
+
+    /**
+     * Returns whether open streams end when the application starts to shut down.
+     *
+     * @return {@code true} if they end at once
+     */
+    public boolean isEndStreamsOnShutdown() {
+      return endStreamsOnShutdown;
+    }
+
+    /**
+     * Sets whether open streams end when the application starts to shut down.
+     *
+     * @param endStreamsOnShutdown {@code true} to end them at once
+     */
+    public void setEndStreamsOnShutdown(boolean endStreamsOnShutdown) {
+      this.endStreamsOnShutdown = endStreamsOnShutdown;
     }
 
     /**
