@@ -3,6 +3,7 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.*;
 
@@ -10,12 +11,14 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.AsyncEvent;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.UncheckedIOException;
 import java.nio.channels.spi.AbstractInterruptibleChannel;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -459,6 +462,19 @@ class VStreamPathReturnValueHandlerTest {
     }
 
     @Test
+    @DisplayName(
+        "A failure of an anonymous class is recorded under its full name, never an empty one")
+    void anonymousFailureIsRecordedByItsFullName() throws Exception {
+      RuntimeException anonymous = new RuntimeException("no name") {};
+
+      handler.handleReturnValue(
+          Path.vstream(VStream.fail(anonymous)), returnType, mavContainer, webRequest);
+
+      awaitSettled();
+      verify(metricsService).recordVStreamError(anonymous.getClass().getName());
+    }
+
+    @Test
     @DisplayName("An Error after the first element ends the stream with an error event")
     void errorAfterTheFirstElementWritesAnErrorEvent() throws Exception {
       VStreamPath<Integer> path =
@@ -497,9 +513,15 @@ class VStreamPathReturnValueHandlerTest {
     }
   }
 
+  public static class Unnameable extends RuntimeException {
+    public Unnameable() {
+      super("no enclosing class");
+    }
+  }
+
   @Nested
-  @DisplayName("A metrics call that throws")
-  class MetricsFailureTests {
+  @DisplayName("Metrics")
+  class MetricsTests {
 
     @Test
     @DisplayName("A failure to record the success leaves the stream complete, and settles it")
@@ -612,9 +634,78 @@ class VStreamPathReturnValueHandlerTest {
       assertThat(mockResponse.getContentAsString()).contains("event: complete");
     }
 
+    @Test
+    @DisplayName("An error is recorded before its answer is written")
+    void errorIsRecordedBeforeItsAnswer() throws Exception {
+      AtomicReference<String> written = new AtomicReference<>();
+      doAnswer(
+              _ -> {
+                written.set(mockResponse.getContentAsString());
+                return null;
+              })
+          .when(metricsService)
+          .recordVStreamError("ConflictFailure");
+
+      handler.handleReturnValue(
+          Path.vstream(VStream.fail(new ConflictFailure())), returnType, mavContainer, webRequest);
+
+      awaitSettled(webRequest);
+      assertThat(written.get()).isEmpty();
+      assertThat(mockResponse.getContentAsString()).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("An error whose class cannot be named still answers with the failure status")
+    void unnameableErrorStillAnswers() throws Exception {
+      RuntimeException unnameable = unnameable();
+      assertThatThrownBy(() -> unnameable.getClass().getSimpleName())
+          .isInstanceOf(NoClassDefFoundError.class);
+      VStreamPathReturnValueHandler withoutDetails =
+          new VStreamPathReturnValueHandler(
+              JsonMapper.builder().build(),
+              HttpStatus.INTERNAL_SERVER_ERROR.value(),
+              false,
+              30000,
+              metricsService);
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        withoutDetails.handleReturnValue(
+            Path.vstream(VStream.fail(unnameable)), returnType, mavContainer, webRequest);
+
+        awaitSettled(webRequest);
+        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
+        assertThat(mockResponse.getContentAsString()).contains("\"success\":false");
+        assertLoggedOnce(log);
+      }
+    }
+
+    /** An exception whose enclosing class is missing, as a minimised jar can leave it. */
+    private static RuntimeException unnameable() throws Exception {
+      byte[] bytes;
+      try (InputStream in =
+          Unnameable.class.getResourceAsStream(
+              VStreamPathReturnValueHandlerTest.class.getSimpleName() + "$Unnameable.class")) {
+        bytes = Objects.requireNonNull(in).readAllBytes();
+      }
+      // It has no parent, so it finds the JDK's classes and not the one that encloses this
+      class JdkOnly extends ClassLoader {
+        JdkOnly() {
+          super(null);
+        }
+
+        Class<?> define() {
+          return defineClass(null, bytes, 0, bytes.length);
+        }
+      }
+      return (RuntimeException) new JdkOnly().define().getConstructor().newInstance();
+    }
+
     private void awaitSettled(ServletWebRequest request) {
       WebAsyncManager asyncManager = WebAsyncUtils.getAsyncManager(request);
-      await().atMost(Duration.ofSeconds(2)).until(asyncManager::hasConcurrentResult);
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .until(asyncManager::hasConcurrentResult);
       assertThat(asyncManager.getConcurrentResult()).isNull();
     }
 
@@ -1544,9 +1635,11 @@ class VStreamPathReturnValueHandlerTest {
       try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
         handler.handleReturnValue(path, returnType, mavContainer, webRequest);
 
+        // Settled, not only logged: a second line follows, which the next test could pick up
         await()
             .atMost(Duration.ofSeconds(5))
-            .untilAsserted(() -> assertThat(log.events()).isNotEmpty());
+            .pollInterval(Duration.ofMillis(10))
+            .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
         ILoggingEvent event = log.events().get(0);
         assertThat(event.getLevel()).isEqualTo(Level.ERROR);
         assertThat(event.getThrowableProxy().getClassName())

@@ -15,7 +15,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.Unit;
@@ -127,7 +126,7 @@ public class VStreamPathReturnValueHandler
   private final int failureStatus;
   private final boolean includeExceptionDetails;
   private final long timeoutMillis;
-  private final @Nullable HkjMetricsService metricsService;
+  private final OutcomeRecorder outcomes;
 
   /**
    * Creates a new VStreamPathReturnValueHandler with the specified settings.
@@ -150,7 +149,7 @@ public class VStreamPathReturnValueHandler
     this.failureStatus = failureStatus;
     this.includeExceptionDetails = includeExceptionDetails;
     this.timeoutMillis = timeoutMillis;
-    this.metricsService = metricsService;
+    this.outcomes = new OutcomeRecorder(log, "a VStreamPath", metricsService);
   }
 
   @Override
@@ -221,7 +220,7 @@ public class VStreamPathReturnValueHandler
                 } catch (Exception e) {
                   log.error("Failed to write timeout response", e);
                 }
-                recordError("timeout", 0);
+                recordError(() -> "timeout", 0);
               }
               // Settle the DeferredResult so Spring does not dispatch an
               // AsyncRequestTimeoutException onto the committed response.
@@ -331,7 +330,7 @@ public class VStreamPathReturnValueHandler
                           output,
                           () -> {
                             recordError(
-                                writerFailure.getClass().getSimpleName(), elementCount.get());
+                                () -> OutcomeRecorder.errorType(writerFailure), elementCount.get());
                             deferredResult.setResult(null);
                           });
                       return;
@@ -355,12 +354,12 @@ public class VStreamPathReturnValueHandler
                           afterWriter(output, () -> reportStopped(true, elementCount.get(), e));
                           return;
                         }
-                        recordError(e.getClass().getSimpleName(), elementCount.get());
+                        recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
                         deferredResult.setResult(null);
                       } else {
                         // First-pull failure on an uncommitted response we own → failure status.
                         // Settle normally so Spring's async error dispatch does not reset the body.
-                        recordError(e.getClass().getSimpleName(), elementCount.get());
+                        recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
                         int status =
                             FailureLog.failed(
                                 log, "VStreamPath streaming failed", declaringOf(e), failureStatus);
@@ -379,7 +378,7 @@ public class VStreamPathReturnValueHandler
                       afterWriter(
                           output,
                           () -> {
-                            recordError(e.getClass().getSimpleName(), elementCount.get());
+                            recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
                             deferredResult.setErrorResult(e);
                           });
                     }
@@ -718,7 +717,7 @@ public class VStreamPathReturnValueHandler
   }
 
   private void recordSuccess(long elements) {
-    recording(
+    outcomes.recording(
         metrics -> {
           metrics.recordVStreamSuccess();
           metrics.recordVStreamElements(elements);
@@ -726,35 +725,20 @@ public class VStreamPathReturnValueHandler
   }
 
   private void recordAborted(String errorType, long elements) {
-    recording(
+    outcomes.recording(
         metrics -> {
           metrics.recordVStreamAborted(errorType);
           metrics.recordVStreamElements(elements);
         });
   }
 
-  private void recordError(String errorType, long elements) {
-    recording(
+  /** Names the error as it records it, so that a failure to name it goes no further either. */
+  private void recordError(Supplier<String> errorType, long elements) {
+    outcomes.recording(
         metrics -> {
-          metrics.recordVStreamError(errorType);
+          metrics.recordVStreamError(errorType.get());
           metrics.recordVStreamElements(elements);
         });
-  }
-
-  /**
-   * Records an outcome, where there is a metrics service. A failure to record is logged and goes no
-   * further: the response is owed whatever the metrics do.
-   */
-  private void recording(Consumer<HkjMetricsService> outcome) {
-    if (metricsService == null) {
-      return;
-    }
-    try {
-      outcome.accept(metricsService);
-    } catch (Throwable e) {
-      // An Error too: the request is still to be answered and settled
-      log.error("Failed to record a VStreamPath's outcome", e);
-    }
   }
 
   /**

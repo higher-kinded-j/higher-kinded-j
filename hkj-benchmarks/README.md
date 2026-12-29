@@ -638,7 +638,7 @@ Available profilers:
 |--------|----------|----------|
 | `zipTwoTasks` / `zip3Tasks` | Parallel | A `Par` zip whose forks carry nothing, a registered key, a registered thread-local that copies a map as the MDC does, or both (`carried`) |
 
-### VStreamBenchmark (49 methods)
+### VStreamBenchmark (51 methods)
 
 | Method | Category | Measures |
 |--------|----------|----------|
@@ -648,6 +648,7 @@ Available profilers:
 | `flatMapConstruction` / `takeConstruction` / `concatConstruction` | Construction | More lazy combinators |
 | `mapExecution` / `filterExecution` / `flatMapExecution` | Execution | Single combinator materialisation |
 | `takeExecution` / `concatExecution` | Execution | Early termination, concatenation |
+| `zipWithExecution` / `unfoldExecution` | Execution | Two streams read in pairs, and a source that runs a task for each element |
 | `toListExecution` / `foldLeftExecution` / `countExecution` | Execution | Terminal operations |
 | `existsEarlyMatch` / `existsNoMatch` / `findEarlyMatch` | Execution | Short-circuit terminals |
 | `pipelineFilterMap` / `pipelineMapFilterTake` | Composition | Multi-stage pipelines |

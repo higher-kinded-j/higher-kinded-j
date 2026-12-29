@@ -3,27 +3,36 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
+import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.higherkindedj.hkt.Semigroups;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.ValidationPath;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.validated.FieldError;
 import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.http.HttpHeaderCarrier;
+import org.higherkindedj.spring.json.HkjJacksonModule;
 import org.higherkindedj.spring.web.returnvalue.ValidationPathReturnValueHandler.FieldErrorItem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.MethodParameter;
@@ -515,6 +524,118 @@ class ValidationPathReturnValueHandlerTest {
       swappedHandler.handleReturnValue(invalid, returnType, mavContainer, webRequest);
 
       verify(response).setStatus(HttpStatus.BAD_REQUEST.value());
+    }
+  }
+
+  @Nested
+  @DisplayName("Metrics")
+  class MetricsTests {
+
+    @Mock private HkjMetricsService metrics;
+
+    private ValidationPathReturnValueHandler measured() {
+      // With the starter's module, as an application has it, so a NonEmptyList is an array
+      JsonMapper mapper = JsonMapper.builder().addModule(new HkjJacksonModule()).build();
+      return new ValidationPathReturnValueHandler(mapper, 400, 422, metrics);
+    }
+
+    private String written() {
+      printWriter.flush();
+      return stringWriter.toString();
+    }
+
+    @Test
+    @DisplayName("A Valid is recorded before it is written")
+    void validBeforeTheWrite() {
+      measured()
+          .handleReturnValue(
+              Validated.valid(new TestUser("1", "a@b.com")), returnType, mavContainer, webRequest);
+
+      InOrder order = inOrder(metrics, response);
+      order.verify(metrics).recordValidatedValid();
+      order.verify(response).setStatus(200);
+      assertThat(written()).contains("a@b.com");
+      verifyNoMoreInteractions(metrics);
+    }
+
+    static Stream<Arguments> payloads() {
+      return Stream.of(
+          Arguments.of("one error", new ValidationError("name", "blank"), 1),
+          Arguments.of("a list", List.of("a", "b", "c"), 3),
+          Arguments.of("a NonEmptyList", NonEmptyList.of("a", "b"), 2),
+          Arguments.of("an array", new String[] {"a", "b"}, 2),
+          // Read once: counting must not leave the body without its errors
+          Arguments.of("a one-shot Iterable", (Iterable<String>) Stream.of("a", "b")::iterator, 2),
+          Arguments.of(
+              "FieldErrors",
+              NonEmptyList.of(FieldError.of("blank").at("name"), FieldError.of("blank").at("zip")),
+              2));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("payloads")
+    @DisplayName("An Invalid is recorded with its body's errorCount, before it is written")
+    void invalidWithItsErrorCount(String shape, Object errors, int count) {
+      measured().handleReturnValue(Validated.invalid(errors), returnType, mavContainer, webRequest);
+
+      InOrder order = inOrder(metrics, response);
+      order.verify(metrics).recordValidatedInvalid(count);
+      order.verify(response).setStatus(anyInt());
+      JsonNode body = jsonMapper.readTree(written());
+      assertThat(body.get("errorCount").intValue()).isEqualTo(count);
+      assertThat(body.get("errors").isArray() ? body.get("errors").size() : 1).isEqualTo(count);
+      verifyNoMoreInteractions(metrics);
+    }
+
+    @Test
+    @DisplayName("An Invalid answered with no body is recorded too")
+    void invalidWithoutABody() {
+      new ValidationPathReturnValueHandler(jsonMapper, 304, 422, metrics)
+          .handleReturnValue(
+              Validated.invalid(List.of("a", "b")), returnType, mavContainer, webRequest);
+
+      verify(metrics).recordValidatedInvalid(2);
+      verify(response).setStatus(304);
+      assertThat(written()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A metrics call that throws is logged, and the Valid is still written")
+    void failureToRecordAValid() {
+      doThrow(new IllegalStateException("the registry refused the meter"))
+          .when(metrics)
+          .recordValidatedValid();
+
+      try (CapturedLog log = CapturedLog.of(ValidationPathReturnValueHandler.class)) {
+        measured()
+            .handleReturnValue(
+                Validated.valid(new TestUser("1", "a@b.com")),
+                returnType,
+                mavContainer,
+                webRequest);
+
+        verify(response).setStatus(200);
+        assertThat(written()).contains("a@b.com");
+        assertThat(log.events())
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .containsExactly("Failed to record a Validated's outcome");
+      }
+    }
+
+    @Test
+    @DisplayName("A null metrics service is refused: the constructor without one counts nothing")
+    void nullMetricsServiceIsRefused() {
+      assertThatThrownBy(() -> new ValidationPathReturnValueHandler(jsonMapper, 400, 422, null))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("metricsService must not be null");
+    }
+
+    @Test
+    @DisplayName("Nothing is recorded where there is no Validated to answer with")
+    void nothingToCount() {
+      measured().handleReturnValue(null, returnType, mavContainer, webRequest);
+
+      verifyNoInteractions(metrics);
     }
   }
 
