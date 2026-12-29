@@ -387,6 +387,9 @@ public class VStreamPathReturnValueHandler
                             e);
                         warnOfFailedCleanup(e);
                         recordAborted("ApplicationShutdown", elementCount.get());
+                        // Closed first: the shutdown waits only until the request is settled, then
+                        // closes the beans that a finaliser may use
+                        closeRest(unread);
                         deferredResult.setResult(null);
                       } else if (committed) {
                         // Mid-stream failure on an already-open SSE stream → error event. The
@@ -430,11 +433,7 @@ public class VStreamPathReturnValueHandler
                     if (output != null) {
                       output.abort();
                     }
-                    if (unread.get().close().runSafe()
-                        instanceof Try.Failure<Unit>(Throwable cause)) {
-                      // The response is already settled, so there is no one else to tell
-                      log.warn("Failed to close the streamed VStream", cause);
-                    }
+                    closeRest(unread);
                   }
                 });
     // Taken here, before the request goes async. Should a registered thread-local not be set on the
@@ -907,6 +906,15 @@ public class VStreamPathReturnValueHandler
       return "event: error\ndata: " + json + "\n\n";
     } catch (Exception writeError) {
       throw new RuntimeException("Failed to serialise error event", writeError);
+    }
+  }
+
+  /** Closes what is left of the stream, once, so that its finalisers run. */
+  private static void closeRest(AtomicReference<VStream<?>> unread) {
+    if (unread.getAndSet(VStream.empty()).close().runSafe()
+        instanceof Try.Failure<Unit>(Throwable cause)) {
+      // The response is already written, so there is no one else to tell
+      log.warn("Failed to close the streamed VStream", cause);
     }
   }
 

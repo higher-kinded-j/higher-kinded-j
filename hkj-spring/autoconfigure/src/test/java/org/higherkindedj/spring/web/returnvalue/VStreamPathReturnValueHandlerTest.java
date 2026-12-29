@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.context.RequestContext;
@@ -54,6 +55,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.async.StandardServletAsyncWebRequest;
@@ -1773,6 +1775,60 @@ class VStreamPathReturnValueHandlerTest {
     }
 
     @Test
+    @DisplayName("A first pull that takes the interrupt as its end is answered with 503")
+    void aFirstPullThatEndsOnTheInterruptIsUnavailable() throws Exception {
+      VStreamPath<Integer> endsWhenInterrupted =
+          Path.vstream(
+              VStream.<Integer, Integer>unfold(
+                  0,
+                  _ ->
+                      VTask.of(
+                          () -> {
+                            waiting.countDown();
+                            try {
+                              new CountDownLatch(1).await();
+                            } catch (InterruptedException e) {
+                              // The end of the stream
+                            }
+                            return Optional.empty();
+                          })));
+      handler.handleReturnValue(endsWhenInterrupted, returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+
+      handler.endOpenStreams();
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+      assertThat(mockResponse.getContentAsString()).contains("The application is shutting down");
+    }
+
+    @Test
+    @DisplayName("A stream that ends between two elements closes before its request is settled")
+    void aBusyStreamClosesBeforeItsRequestIsSettled() throws Exception {
+      CompletableFuture<Boolean> settledFirst = new CompletableFuture<>();
+      VStreamPath<Integer> busy =
+          Path.vstream(
+              VStream.iterate(0, n -> n + 1)
+                  .onFinalize(
+                      VTask.exec(
+                          () -> {
+                            // Time for the request to be settled, were it not waiting for this
+                            LockSupport.parkNanos(Duration.ofMillis(50).toNanos());
+                            settledFirst.complete(
+                                WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+                          }))
+                  .peek(_ -> waiting.countDown()));
+      handler.handleReturnValue(busy, returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+
+      handler.endOpenStreams();
+
+      assertThat(settledFirst.get(2, TimeUnit.SECONDS)).isFalse();
+    }
+
+    @Test
     @DisplayName("A stream is held only while it is open")
     void aStreamThatHasEndedIsLetGo() throws Exception {
       handler.handleReturnValue(waitingAt(1), returnType, mavContainer, webRequest);
@@ -1808,8 +1864,7 @@ class VStreamPathReturnValueHandlerTest {
     }
 
     private Set<?> openStreams() {
-      return (Set<?>)
-          org.springframework.test.util.ReflectionTestUtils.getField(handler, "openStreams");
+      return (Set<?>) ReflectionTestUtils.getField(handler, "openStreams");
     }
 
     /** Emits from 0, and waits for ever in the pull that gives {@code element}. */

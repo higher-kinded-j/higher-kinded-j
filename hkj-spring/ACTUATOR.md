@@ -346,7 +346,7 @@ Reports the error rates of `VTaskPath` and `VStreamPath` responses, read from th
 
 The threshold is `hkj.virtual-threads.health-error-threshold`, 0.5 by default.
 
-A stream cut off once its response had started, by its timeout or by its client going away, did not fail: an endless stream ends no other way. It counts neither as a success nor as an error here, and shows as `vstream.abortedCount`. The `vstream` figures at `/actuator/hkj` still include it in `errorCount`. A stream that answered 504 is an error in both, as a `VTaskPath` that did is.
+A stream cut off once its response had started, by its timeout, by its client going away or by the application shutting down, did not fail: an endless stream ends no other way. It counts neither as a success nor as an error here, and shows as `vstream.abortedCount`. The `vstream` figures at `/actuator/hkj` still include it in `errorCount`. A stream that answered 504 is an error in both, as a `VTaskPath` that did is.
 
 #### Health Response
 
