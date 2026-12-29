@@ -2,11 +2,15 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.example.market.feed;
 
+import org.higherkindedj.example.market.model.Exchange;
 import org.higherkindedj.example.market.model.PriceTick;
 import org.higherkindedj.hkt.vstream.VStream;
 
 /** A source of price ticks from a single exchange. */
 public interface ExchangeFeed {
+
+  /** Returns the exchange the ticks come from, which names the feed when it fails. */
+  Exchange exchange();
 
   /**
    * Returns a lazy VStream of price ticks from this exchange.

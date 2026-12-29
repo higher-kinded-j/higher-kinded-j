@@ -3,6 +3,7 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.ArrayDeque;
 import java.util.Collections;
@@ -11,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -72,6 +74,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>Error mid-stream → SSE {@code event: error} with error details
  *   <li>Timeout → HTTP 504 Gateway Timeout (before streaming) or stream abort (mid-stream); a pull
  *       still waiting is interrupted, and the stream is closed, so its finalisers run
+ *   <li>Application shutdown through {@link #endOpenStreams()} → HTTP 503 before streaming, or an
+ *       SSE {@code event: error} mid-stream, with the stream closed so its finalisers run
  *   <li>Client disconnect → noticed when the stream next writes, or when the container ends the
  *       request; the pull loop stops and the stream is closed, so its finalisers run
  *   <li>A registered thread-local that cannot be set on the stream's thread → as an error on the
@@ -121,12 +125,22 @@ public class VStreamPathReturnValueHandler
 
   private static final Logger log = LoggerFactory.getLogger(VStreamPathReturnValueHandler.class);
 
+  private static final String SHUTTING_DOWN = "The application is shutting down";
+
+  private static final String SHUTDOWN_EVENT =
+      "event: error\ndata: {\"error\":\"" + SHUTTING_DOWN + "\"}\n\n";
+
   private final ObjectWriter objectWriter;
   private final ObjectWriter eventWriter;
   private final int failureStatus;
   private final boolean includeExceptionDetails;
   private final long timeoutMillis;
   private final OutcomeRecorder outcomes;
+
+  /** The pulls of each open stream, for as long as it is open. */
+  private final Set<Pulls> openStreams = ConcurrentHashMap.newKeySet();
+
+  private volatile boolean shuttingDown;
 
   /**
    * Creates a new VStreamPathReturnValueHandler with the specified settings.
@@ -150,6 +164,18 @@ public class VStreamPathReturnValueHandler
     this.includeExceptionDetails = includeExceptionDetails;
     this.timeoutMillis = timeoutMillis;
     this.outcomes = new OutcomeRecorder(log, "a VStreamPath", metricsService);
+  }
+
+  /**
+   * Ends every open stream, and each stream that starts from now on, because the application is
+   * shutting down. A stream that has sent an event ends with an {@code event: error}, so a client
+   * never takes it for one that completed; one that has not is answered with 503. Each is closed,
+   * so its finalisers run.
+   */
+  public void endOpenStreams() {
+    // Set first: a stream that starts meanwhile either is in the set by now or sees this
+    shuttingDown = true;
+    openStreams.forEach(Pulls::shutDown);
   }
 
   @Override
@@ -277,6 +303,7 @@ public class VStreamPathReturnValueHandler
                     // step should emit an early heartbeat element.
                     VStream.Step<?> firstStep = pulls.next(stream);
                     unread.set(rest(firstStep));
+                    pulls.requireRunning();
                     if (firstStep instanceof VStream.Step.Fail<?> failed) {
                       throw asPullFailure(failed);
                     }
@@ -353,7 +380,26 @@ public class VStreamPathReturnValueHandler
                     }
                     // An Error too: nothing else settles the request
                     try {
-                      if (committed) {
+                      if (pulls.shuttingDown()) {
+                        // Told why, so the client does not take its stream for one that completed
+                        if (!committed) {
+                          writeUnavailable(response);
+                        } else if (output == null || !output.finish(SHUTDOWN_EVENT)) {
+                          afterWriter(output, () -> reportStopped(true, elementCount.get(), e));
+                          return;
+                        }
+                        log.debug(
+                            "VStreamPath stream ended after {} elements, as the application is"
+                                + " shutting down",
+                            elementCount.get(),
+                            e);
+                        warnOfFailedCleanup(e);
+                        recordAborted("ApplicationShutdown", elementCount.get());
+                        // Closed first: the shutdown waits only until the request is settled, then
+                        // closes the beans that a finaliser may use
+                        closeRest(unread);
+                        deferredResult.setResult(null);
+                      } else if (committed) {
                         // Mid-stream failure on an already-open SSE stream → error event. The
                         // status has already been sent, so the failure stays at ERROR with its
                         // stack trace.
@@ -396,14 +442,11 @@ public class VStreamPathReturnValueHandler
                           });
                     }
                   } finally {
+                    openStreams.remove(pulls);
                     if (output != null) {
                       output.abort();
                     }
-                    if (unread.get().close().runSafe()
-                        instanceof Try.Failure<Unit>(Throwable cause)) {
-                      // The response is already settled, so there is no one else to tell
-                      log.warn("Failed to close the streamed VStream", cause);
-                    }
+                    closeRest(unread);
                   }
                 });
     // Taken here, before the request goes async. Should a registered thread-local not be set on the
@@ -434,6 +477,10 @@ public class VStreamPathReturnValueHandler
     WebAsyncUtils.getAsyncManager(webRequest)
         .startDeferredResultProcessing(deferredResult, mavContainer);
 
+    openStreams.add(pulls);
+    if (shuttingDown) {
+      pulls.shutDown();
+    }
     Thread.ofVirtual().name("hkj-vstream-handler").start(starting);
   }
 
@@ -457,6 +504,8 @@ public class VStreamPathReturnValueHandler
         output.checkFailure();
         return false;
       }
+      // A source may take the interrupt as its end, so check after the pull too.
+      pulls.requireRunning();
       switch (step) {
         case VStream.Step.Emit<?> emit -> {
           // Serialisation stays on the stream's thread, with the request's context bound.
@@ -828,7 +877,8 @@ public class VStreamPathReturnValueHandler
    */
   private void writeFailureResponse(HttpServletResponse response, Throwable e, int status)
       throws Exception {
-    response.reset();
+    // Not reset(), which would also drop the headers and cookies already set, such as CORS's
+    response.resetBuffer();
     // Honour the headers the failure declares (e.g. Retry-After, WWW-Authenticate), matching the
     // other pre-commit failure writers.
     response.setStatus(status);
@@ -875,8 +925,24 @@ public class VStreamPathReturnValueHandler
     }
   }
 
+  /** Closes what is left of the stream, once, so that its finalisers run. */
+  private static void closeRest(AtomicReference<VStream<?>> unread) {
+    if (unread.getAndSet(VStream.empty()).close().runSafe()
+        instanceof Try.Failure<Unit>(Throwable cause)) {
+      // The response is already written, so there is no one else to tell
+      log.warn("Failed to close the streamed VStream", cause);
+    }
+  }
+
+  /** Answers a stream that the shutdown ended before its response started. */
+  private void writeUnavailable(HttpServletResponse response) throws IOException {
+    response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+    JsonResponses.setJsonContentType(response);
+    objectWriter.writeValue(response.getWriter(), Map.of("success", false, "error", SHUTTING_DOWN));
+  }
+
   /**
-   * The stream's pulls, which stop once the request is over.
+   * The stream's pulls, which stop once the request is over or the application shuts down.
    *
    * <p>A pull waits as long as its source does, so one waiting for an element that never comes
    * would keep the stream open for good. Stopping interrupts it, and that interrupt stays in the
@@ -887,6 +953,8 @@ public class VStreamPathReturnValueHandler
   private static final class Pulls {
     private final AtomicBoolean stopped = new AtomicBoolean(false);
     private final Object signal = new Object();
+    private final AtomicBoolean interrupted = new AtomicBoolean(false);
+    private volatile boolean shuttingDown;
     private @Nullable Thread pulling;
 
     /**
@@ -896,11 +964,23 @@ public class VStreamPathReturnValueHandler
      * is blocked in, which may wait for that I/O. The request's answer does not wait for it.
      */
     void stop() {
-      // A second interrupt could cut short the cleanup that the first one led to
       if (stopped.compareAndSet(false, true)) {
         synchronized (signal) {
           signal.notifyAll();
         }
+        interruptOnce();
+      }
+    }
+
+    /** Stops the pulls as {@link #stop()} does, while the request goes on: the client is told. */
+    void shutDown() {
+      shuttingDown = true;
+      interruptOnce();
+    }
+
+    private void interruptOnce() {
+      // A second interrupt could cut short the cleanup that the first one led to
+      if (interrupted.compareAndSet(false, true)) {
         Thread.ofVirtual()
             .name("hkj-vstream-interrupt")
             .inheritInheritableThreadLocals(false)
@@ -908,8 +988,24 @@ public class VStreamPathReturnValueHandler
       }
     }
 
+    /** Whether the request is over, so nothing more may be written. */
     boolean stopped() {
       return stopped.get();
+    }
+
+    boolean shuttingDown() {
+      return shuttingDown;
+    }
+
+    /**
+     * Lets the stream go on only while the application does.
+     *
+     * @throws CancellationException if the application is shutting down
+     */
+    void requireRunning() {
+      if (shuttingDown) {
+        throw new CancellationException(SHUTTING_DOWN);
+      }
     }
 
     /**
@@ -930,6 +1026,7 @@ public class VStreamPathReturnValueHandler
       if (stopped()) {
         throw new CancellationException("The request ended before the stream's next pull");
       }
+      requireRunning();
       pulling = Thread.currentThread();
     }
 
@@ -941,7 +1038,7 @@ public class VStreamPathReturnValueHandler
 
     private synchronized void ended() {
       pulling = null;
-      if (stopped()) {
+      if (interrupted.get()) {
         Thread.interrupted();
       }
     }

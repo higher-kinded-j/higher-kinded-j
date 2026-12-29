@@ -610,6 +610,21 @@ hkj:
     stream-timeout-ms: 120000  # 2 minutes
 ```
 
+### `hkj.virtual-threads.end-streams-on-shutdown`
+
+Whether open VStreamPath streams end as soon as the application starts to shut down.
+
+- **Type:** `boolean`
+- **Default:** `true`
+- **Effect:** Each open stream ends with an SSE `error` event, or with 503 when it has sent nothing yet, so it does not hold up a graceful shutdown. Set to `false` to let a stream run on until `spring.lifecycle.timeout-per-shutdown-phase` (30 seconds by default), for one that ends by itself and should finish.
+
+**Example:**
+```yaml
+hkj:
+  virtual-threads:
+    end-streams-on-shutdown: false
+```
+
 ### `hkj.virtual-threads.health-error-threshold`
 
 The error rate above which the `hkjVirtualThread` health component reports `DOWN`.
@@ -737,8 +752,8 @@ maps an error type to a status; the client maps a status back to an error type.
 - **Key:** HTTP status code (e.g. `404`)
 - **Value:** Fully-qualified class name of the error type to decode into
 - **Effect:** For a given method, a configured status whose type is **assignable** to that method's
-  declared error type decodes into the subtype. Non-assignable mappings and unmapped statuses fall
-  back to the method's declared error type. A class that cannot be loaded, `java.lang.Void` or a
+  declared error type decodes into the subtype. A non-assignable mapping or an unmapped status
+  decodes as it would with no mapping. A class that cannot be loaded, `java.lang.Void` or a
   primitive such as `int` fails fast at startup.
 
 **Example:**
@@ -754,7 +769,10 @@ hkj:
 
 1. A method's own `@OnStatus(value = ..., error = ...)` annotation
 2. `hkj.client.status-error-mappings` (when the mapped type is assignable to the declared error type)
-3. The method's declared error type
+3. The one variant of a sealed declared error type whose `@ErrorStatus` declares the status, where
+   Jackson cannot read the declared type itself (see
+   [Shared Error Statuses](HTTP_CLIENT.md#shared-error-statuses-errorstatus))
+4. The method's declared error type
 
 So a per-method `@OnStatus` always wins over the global map, and the global map only ever narrows to
 a subtype of what the method already declares: it never widens or changes the declared error channel.
@@ -810,6 +828,7 @@ hkj:
   virtual-threads:
     default-timeout-ms: 30000
     stream-timeout-ms: 60000
+    end-streams-on-shutdown: true
 
   effect-boundary:
     enabled: true
@@ -989,6 +1008,7 @@ hkj.effect-boundary.enabled=true
 # Virtual thread configuration
 hkj.virtual-threads.default-timeout-ms=30000
 hkj.virtual-threads.stream-timeout-ms=60000
+hkj.virtual-threads.end-streams-on-shutdown=true
 
 # Client HTTP configuration (@HkjHttpClient)
 hkj.client.status-error-mappings.404=com.example.UserNotFoundError

@@ -247,6 +247,32 @@ To replace one failed element with a value and carry on, map the element through
 `mapTask` and follow it with `recover(error -> recoveryValue)` instead.
 ~~~
 
+With no backup feed, the pipeline should go on with the exchanges it has left. The `merge` in
+[Step 2](market_building.md#step-2) stops every source at the first failure, so a `recoverWith` after
+it comes too late. `FeedMerger` has another `merge`, which takes an error handler. It recovers each
+feed before merging, and makes the failure the feed's last value:
+
+<!-- verify -->
+```java
+public static VStream<PriceTick> merge(
+        List<ExchangeFeed> feeds, Consumer<MarketError> onFeedError) {
+    return VStreamPar.merge(feeds.stream().map(feed -> ticksThenFailure(feed)).toList())
+        .peek(result -> result.ifLeft(onFeedError))
+        .flatMap(result -> result.fold(_ -> VStream.empty(), VStream::of));
+}
+
+private static VStream<Either<MarketError, PriceTick>> ticksThenFailure(ExchangeFeed feed) {
+    return feed.ticks()
+        .map(Either::<MarketError, PriceTick>right)
+        .recoverWith(error -> VStream.of(Either.left(
+            MarketError.FeedDisconnected.of(feed.exchange().name(), error.toString()))));
+}
+```
+
+A failed feed is now a value, as a failed lookup is in [Step 3](market_building.md#step-3). `peek`
+reports it as a typed `FeedDisconnected`, and `flatMap` leaves it out. The report comes when the
+stream reads that value, so a run that `take` ends first never makes it.
+
 ~~~admonish note title="Design Decision: Why recoverWith over retry?"
 Retry is the right strategy for **transient** failures (a single dropped packet, a brief
 overload). But exchange outages are typically **sustained**; retrying the same dead
@@ -266,7 +292,7 @@ describes the transformation. Nothing executes until `.toList().run()`.
 <!-- verify -->
 ```java
 public VStream<PriceTick> mergedTicks() {
-    return FeedMerger.merge(feeds).take(config.maxTicks());
+    return FeedMerger.merge(feeds, onError).take(config.maxTicks());
 }
 
 public VStream<EnrichedTick> enrichedTicks() {
@@ -279,7 +305,7 @@ public VStream<RiskAssessment> assessedTicks() {
 
 public VStream<AggregatedView> aggregatedViews() {
     return WindowAggregator.aggregate(
-        assessedTicks(), config.windowSize(), config.watermark(), onLateTick);
+        assessedTicks(), config.windowSize(), config.watermark(), onError);
 }
 
 public VStream<Alert> alerts() {
@@ -339,10 +365,14 @@ PipelineConfig config = new PipelineConfig(
     50                      // max ticks (safety valve)
 );
 
+// Hears of each feed that fails, and of each tick whose lookup fails or whose window has closed
+Consumer<MarketError> onError = error ->
+    System.err.println(error.code() + ": " + error.message() + ", " + error.context());
+
 MarketDataPipeline pipeline = new MarketDataPipeline(
-    List.of(nyse, lse, tse), enricher, riskPipeline,
-    anomalyDetector, alertDispatcher, config,
-    late -> System.err.println("Left out: " + late.context()));
+    List.of(nyse, lse, tse),
+    new TickEnricher(refData, fxService, config.enrichmentConcurrency(), onError),
+    riskPipeline, anomalyDetector, alertDispatcher, config, onError);
 
 List<Alert> alerts = pipeline.fullPipeline().toList().run();
 // Drives the entire pipeline: all stages execute lazily

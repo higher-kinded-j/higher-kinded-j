@@ -10,22 +10,26 @@ import static org.mockito.Mockito.*;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.AsyncEvent;
+import jakarta.servlet.http.Cookie;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.UncheckedIOException;
+import java.io.UnsupportedEncodingException;
 import java.nio.channels.spi.AbstractInterruptibleChannel;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.context.RequestContext;
@@ -51,6 +55,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.async.StandardServletAsyncWebRequest;
@@ -359,6 +364,29 @@ class VStreamPathReturnValueHandlerTest {
       assertThat(mockResponse.getContentAsString().lines().filter(line -> !line.isEmpty()))
           .allMatch(line -> line.startsWith("data: ") || line.startsWith("event: "));
     }
+  }
+
+  @Test
+  @DisplayName("Failure before the first element keeps the headers and cookies already set")
+  void preCommitFailureKeepsHeadersAlreadySet() throws Exception {
+    mockResponse.setHeader("Access-Control-Allow-Origin", "https://app.example");
+    mockResponse.addCookie(new Cookie("theme", "dark"));
+    mockResponse.getWriter().write("written too soon");
+    VStreamPath<Integer> path =
+        Path.vstream(VStream.<Integer>fail(new IllegalStateException("boom at start")));
+
+    handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+    await()
+        .atMost(Duration.ofSeconds(2))
+        .pollInterval(Duration.ofMillis(10))
+        .untilAsserted(
+            () -> assertThat(mockResponse.getContentAsString()).contains("boom at start"));
+    assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
+    assertThat(mockResponse.getHeader("Access-Control-Allow-Origin"))
+        .isEqualTo("https://app.example");
+    assertThat(mockResponse.getCookie("theme")).isNotNull();
+    assertThat(mockResponse.getContentAsString()).doesNotContain("written too soon");
   }
 
   @Nested
@@ -1600,9 +1628,10 @@ class VStreamPathReturnValueHandlerTest {
       assertThat(interruptedInClose.get(2, TimeUnit.SECONDS)).isFalse();
     }
 
-    @Test
-    @DisplayName("The request completing after its timeout does not interrupt the pull's cleanup")
-    void completionAfterATimeoutInterruptsNothing() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("The request completing after its timeout or a shutdown interrupts no cleanup")
+    void completionInterruptsNoCleanup(boolean shutdown) throws Exception {
       CountDownLatch cleaning = new CountDownLatch(1);
       CompletableFuture<Boolean> cleaned = new CompletableFuture<>();
       VTask<Integer> cleaningUp =
@@ -1622,7 +1651,11 @@ class VStreamPathReturnValueHandlerTest {
           webRequest);
       assertOpens(waiting);
 
-      timeOut();
+      if (shutdown) {
+        handler.endOpenStreams();
+      } else {
+        timeOut();
+      }
       assertOpens(cleaning);
       complete();
 
@@ -1710,6 +1743,241 @@ class VStreamPathReturnValueHandlerTest {
       assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
       assertThat(mockResponse.getContentAsString()).contains("\"success\":\"req-7\"");
       assertOpens(finalised);
+    }
+  }
+
+  @Nested
+  @DisplayName("Ending the open streams, as the application shuts down")
+  class EndOpenStreamsTests {
+
+    private final CountDownLatch waiting = new CountDownLatch(1);
+    private final AtomicBoolean finalised = new AtomicBoolean(false);
+
+    @Test
+    @DisplayName("A stream that waits after its first event ends with an error event, and closes")
+    void aStreamThatHasStartedEndsWithAnErrorEvent() throws Exception {
+      handler.handleReturnValue(waitingAt(1), returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+
+      handler.endOpenStreams();
+
+      await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
+      assertThat(mockResponse.getContentAsString())
+          .isEqualTo(
+              """
+              data: 0
+
+              event: error
+              data: {"error":"The application is shutting down"}
+
+              """);
+      verify(metricsService).recordVStreamAborted("ApplicationShutdown");
+      verify(metricsService).recordVStreamElements(1);
+    }
+
+    @Test
+    @DisplayName("A stream that waits for its first element gets a 503, written uninterrupted")
+    void aStreamThatHasNotStartedIsUnavailable() throws Exception {
+      AtomicBoolean writtenInterrupted = new AtomicBoolean(false);
+      mockResponse =
+          new MockHttpServletResponse() {
+            @Override
+            public PrintWriter getWriter() throws UnsupportedEncodingException {
+              writtenInterrupted.set(Thread.currentThread().isInterrupted());
+              return super.getWriter();
+            }
+          };
+      webRequest = new ServletWebRequest(mockRequest, mockResponse);
+      WebAsyncUtils.getAsyncManager(webRequest)
+          .setAsyncWebRequest(new StandardServletAsyncWebRequest(mockRequest, mockResponse));
+      handler.handleReturnValue(waitingAt(0), returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+
+      handler.endOpenStreams();
+
+      await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+      assertThat(mockResponse.getContentAsString()).contains("The application is shutting down");
+      assertThat(writtenInterrupted).isFalse();
+      verify(metricsService).recordVStreamAborted("ApplicationShutdown");
+      verify(metricsService).recordVStreamElements(0);
+    }
+
+    @Test
+    @DisplayName("A stream that never waits ends between two elements")
+    void aBusyStreamEnds() throws Exception {
+      VStreamPath<Integer> busy =
+          Path.vstream(
+              VStream.iterate(0, n -> n + 1)
+                  .onFinalize(VTask.exec(() -> finalised.set(true)))
+                  .peek(_ -> waiting.countDown()));
+      handler.handleReturnValue(busy, returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+
+      handler.endOpenStreams();
+
+      await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
+      assertThat(mockResponse.getContentAsString())
+          .endsWith("event: error\ndata: {\"error\":\"The application is shutting down\"}\n\n");
+    }
+
+    @Test
+    @DisplayName("A stream that starts afterwards is answered with 503, and is never pulled")
+    void aStreamThatStartsAfterwardsIsUnavailable() throws Exception {
+      handler.endOpenStreams();
+
+      handler.handleReturnValue(waitingAt(0), returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+      assertThat(waiting.getCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A stream that takes the interrupt as its end is not told that it completed")
+    void aStreamThatEndsOnTheInterruptIsNotComplete() throws Exception {
+      VStreamPath<Integer> endsWhenInterrupted =
+          Path.vstream(
+              VStream.unfold(
+                  0,
+                  n ->
+                      VTask.of(
+                          () -> {
+                            if (n == 0) {
+                              return Optional.of(new VStream.Seed<>(0, 1));
+                            }
+                            waiting.countDown();
+                            try {
+                              new CountDownLatch(1).await();
+                            } catch (InterruptedException e) {
+                              // The end of the stream
+                            }
+                            return Optional.empty();
+                          })));
+      handler.handleReturnValue(endsWhenInterrupted, returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+
+      handler.endOpenStreams();
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+      assertThat(mockResponse.getContentAsString())
+          .contains("event: error")
+          .doesNotContain("event: complete");
+    }
+
+    @Test
+    @DisplayName("A first pull that takes the interrupt as its end is answered with 503")
+    void aFirstPullThatEndsOnTheInterruptIsUnavailable() throws Exception {
+      VStreamPath<Integer> endsWhenInterrupted =
+          Path.vstream(
+              VStream.<Integer, Integer>unfold(
+                  0,
+                  _ ->
+                      VTask.of(
+                          () -> {
+                            waiting.countDown();
+                            try {
+                              new CountDownLatch(1).await();
+                            } catch (InterruptedException e) {
+                              // The end of the stream
+                            }
+                            return Optional.empty();
+                          })));
+      handler.handleReturnValue(endsWhenInterrupted, returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+
+      handler.endOpenStreams();
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+      assertThat(mockResponse.getContentAsString()).contains("The application is shutting down");
+    }
+
+    @Test
+    @DisplayName("A stream that ends between two elements closes before its request is settled")
+    void aBusyStreamClosesBeforeItsRequestIsSettled() throws Exception {
+      CompletableFuture<Boolean> settledFirst = new CompletableFuture<>();
+      VStreamPath<Integer> busy =
+          Path.vstream(
+              VStream.iterate(0, n -> n + 1)
+                  .onFinalize(
+                      VTask.exec(
+                          () -> {
+                            // Time for the request to be settled, were it not waiting for this
+                            LockSupport.parkNanos(Duration.ofMillis(50).toNanos());
+                            settledFirst.complete(
+                                WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+                          }))
+                  .peek(_ -> waiting.countDown()));
+      handler.handleReturnValue(busy, returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+
+      handler.endOpenStreams();
+
+      assertThat(settledFirst.get(2, TimeUnit.SECONDS)).isFalse();
+    }
+
+    @Test
+    @DisplayName("A stream is held only while it is open")
+    void aStreamThatHasEndedIsLetGo() throws Exception {
+      handler.handleReturnValue(waitingAt(1), returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+      assertThat(openStreams()).hasSize(1);
+
+      handler.endOpenStreams();
+
+      await().atMost(Duration.ofSeconds(2)).until(openStreams()::isEmpty);
+    }
+
+    @Test
+    @DisplayName("The error event waits for the writer, until the request ends")
+    void theErrorEventWaitsForTheWriter() throws Exception {
+      QueueHeldResponse response = new QueueHeldResponse(false);
+      webRequest = new ServletWebRequest(mockRequest, response);
+      StandardServletAsyncWebRequest container =
+          new StandardServletAsyncWebRequest(mockRequest, response);
+      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(container);
+      handler.handleReturnValue(waitingAt(1), returnType, mavContainer, webRequest);
+      try {
+        assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+        assertThat(response.writing.await(2, TimeUnit.SECONDS)).isTrue();
+
+        handler.endOpenStreams();
+
+        await().during(Duration.ofMillis(50)).until(() -> response.writes.get() == 1);
+        container.onComplete(new AsyncEvent(mockRequest.getAsyncContext()));
+        await().atMost(Duration.ofSeconds(2)).until(openStreams()::isEmpty);
+      } finally {
+        response.release.countDown();
+      }
+    }
+
+    private Set<?> openStreams() {
+      return (Set<?>) ReflectionTestUtils.getField(handler, "openStreams");
+    }
+
+    /** Emits from 0, and waits for ever in the pull that gives {@code element}. */
+    private VStreamPath<Integer> waitingAt(int element) {
+      CountDownLatch never = new CountDownLatch(1);
+      return Path.vstream(
+          VStream.iterate(0, n -> n + 1)
+              .onFinalize(VTask.exec(() -> finalised.set(true)))
+              .mapTask(
+                  n ->
+                      VTask.of(
+                          () -> {
+                            if (n == element) {
+                              waiting.countDown();
+                              never.await();
+                            }
+                            return n;
+                          })));
     }
   }
 
