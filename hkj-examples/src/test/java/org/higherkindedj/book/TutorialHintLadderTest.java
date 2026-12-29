@@ -209,7 +209,7 @@ class TutorialHintLadderTest {
     return text.replaceAll("\\s+", "");
   }
 
-  private static Path tutorials() {
+  static Path tutorials() {
     String value = System.getProperty("hkj.tutorials.dir");
     if (value == null) {
       throw new IllegalStateException(

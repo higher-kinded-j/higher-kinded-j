@@ -35,8 +35,8 @@ import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
  *   <li><b>Context Stack</b> ({@link ReaderPath}) - Multi-tenant SaaS with threaded tenant context
  *   <li><b>Audit Stack</b> ({@link WriterPath}) - Financial transfer with compliance audit trail
  *   <li><b>Workflow Stack</b> ({@link WithStatePath}) - Order fulfilment state machine
- *   <li><b>Safe Recursion Stack</b> ({@link TrampolinePath}) - Paginated API aggregation without
- *       stack overflow
+ *   <li><b>Safe Recursion Stack</b> ({@link TrampolinePath}) - Counting the messages in a support
+ *       ticket, however deeply the replies nest
  * </ul>
  *
  * <p>Run with: {@code ./gradlew :hkj-examples:run
@@ -419,51 +419,53 @@ public class ArchetypeExamples {
 
   // ---------------------------------------------------------------------------
   // 7. THE SAFE RECURSION STACK (TrampolinePath)
-  //    Enterprise scenario: Paginated API aggregation.
-  //    Recursively fetch all pages without stack overflow.
+  //    Enterprise scenario: Counting the messages in a support ticket.
+  //    Customers set how deep the replies go, so a plain recursion could overflow the stack.
   // ---------------------------------------------------------------------------
 
   // Imperative sketch:
-  //   List<String> all = new ArrayList<>();
-  //   int cursor = 0;
-  //   while (cursor >= 0) {
-  //       Page page = api.fetch(cursor);
-  //       all.addAll(page.records());
-  //       cursor = page.nextCursor();
+  //   Deque<Message> waiting = new ArrayDeque<>(List.of(ticket));
+  //   int total = 0;
+  //   while (!waiting.isEmpty()) {
+  //       Message message = waiting.pop();
+  //       total++;
+  //       message.replies().forEach(waiting::push);
   //   }
-  //   // Works, but less composable with downstream transformations
+  //   // Fine for a count; harder when a message's result needs its replies' results first
 
-  record Page(List<String> records, int nextCursor) {}
+  record Message(String text, List<Message> replies) {}
 
-  // Simulated paginated API: 5 pages of 3 records each
-  private static Page fetchPage(int cursor) {
-    List<String> records =
-        List.of(
-            "record-" + (cursor * 3 + 1),
-            "record-" + (cursor * 3 + 2),
-            "record-" + (cursor * 3 + 3));
-    int next = cursor < 4 ? cursor + 1 : -1; // -1 signals end
-    return new Page(records, next);
+  static TrampolinePath<Integer> countMessages(Message message) {
+    TrampolinePath<Integer> count = TrampolinePath.done(1);
+    for (Message reply : message.replies()) {
+      // via holds the call as a step, so counting a reply never nests inside counting its parent
+      count = count.via(soFar -> countMessages(reply).map(inReply -> soFar + inReply));
+    }
+    return count;
   }
 
-  private static TrampolinePath<List<String>> fetchAllPages(int cursor, List<String> accumulated) {
-    Page page = fetchPage(cursor);
-    var all = new ArrayList<>(accumulated);
-    all.addAll(page.records());
-
-    if (page.nextCursor() < 0) {
-      return TrampolinePath.done(List.copyOf(all));
+  /** A ticket where each message answers the one before it, {@code depth} levels deep. */
+  static Message conversation(int depth) {
+    Message message = new Message("message " + depth, List.of());
+    for (int level = depth - 1; level >= 1; level--) {
+      message = new Message("message " + level, List.of(message));
     }
-    return TrampolinePath.defer(() -> fetchAllPages(page.nextCursor(), all));
+    return message;
   }
 
   private static void safeRecursionStack() {
-    System.out.println("--- 7. Safe Recursion Stack (TrampolinePath): Paginated API ---");
+    System.out.println("--- 7. Safe Recursion Stack (TrampolinePath): Support Ticket ---");
 
-    List<String> allRecords = fetchAllPages(0, List.of()).run();
-    System.out.println("  Total records: " + allRecords.size());
-    System.out.println("  First: " + allRecords.getFirst());
-    System.out.println("  Last:  " + allRecords.getLast());
+    Message ticket =
+        new Message(
+            "My parcel is late",
+            List.of(
+                new Message(
+                    "Which order is it?", List.of(new Message("The lamp, from Monday", List.of()))),
+                new Message("It left the depot today", List.of())));
+    System.out.println("  Messages in the ticket: " + countMessages(ticket).run());
+    System.out.println(
+        "  In a conversation 100,000 deep: " + countMessages(conversation(100_000)).run());
     System.out.println();
   }
 }
