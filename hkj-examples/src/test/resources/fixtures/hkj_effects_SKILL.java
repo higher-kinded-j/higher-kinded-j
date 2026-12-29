@@ -98,6 +98,10 @@ sealed interface LogOp<A> permits LogOp.Info {
   }
 }
 
+/** The composition Step 2 declares, which Step 3 wires its program from. */
+@ComposeEffects
+record AppEffects(Class<ConsoleOp<?>> console, Class<DbOp<?>> db, Class<LogOp<?>> log) {}
+
 /** The algebra the "Pattern for Each Record" template is written against. */
 interface MyOp<A> {
   <B> MyOp<B> mapK(Function<? super A, ? extends B> f);

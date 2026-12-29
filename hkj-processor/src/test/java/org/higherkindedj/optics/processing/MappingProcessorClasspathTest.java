@@ -295,6 +295,48 @@ class MappingProcessorClasspathTest {
               }
               """));
 
+  /**
+   * A dependency as a release before the pair had to name every type parameter left it: a spec
+   * whose {@code T} nothing binds, over the circle pair of {@link #UPSTREAM}, beside the Impl and
+   * the index entry that release wrote. Written by hand for the reason {@link #LEGACY_JAR} is.
+   */
+  private static final List<JavaFileObject> UNBOUND_JAR =
+      List.of(
+          JavaFileObjects.forSourceString(
+              "com.unbound.RoundMapping",
+              """
+              package com.unbound;
+
+              import com.upstream.Upstream;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+
+              public interface RoundMapping<T>
+                  extends MappingSpec<Upstream.Circle, Upstream.CircleDto> {}
+              """),
+          JavaFileObjects.forSourceString(
+              "com.unbound.RoundMappingImpl",
+              """
+              package com.unbound;
+
+              public final class RoundMappingImpl<T> implements RoundMapping<T> {
+                private static final RoundMappingImpl<?> INSTANCE = new RoundMappingImpl<>();
+
+                private RoundMappingImpl() {}
+              }
+              """),
+          JavaFileObjects.forSourceString(
+              "org.higherkindedj.mapping.index.com$unbound$RoundMapping",
+              """
+              package org.higherkindedj.mapping.index;
+
+              import org.higherkindedj.optics.annotations.MappingIndexEntry;
+
+              @MappingIndexEntry(spec = "com.unbound.RoundMapping")
+              public final class com$unbound$RoundMapping {
+                private com$unbound$RoundMapping() {}
+              }
+              """));
+
   /** A downstream spec nesting the pair the legacy jar's both-tiers spec claims. */
   private static final JavaFileObject LEGACY_NESTER =
       JavaFileObjects.forSourceString(
@@ -1235,6 +1277,107 @@ class MappingProcessorClasspathTest {
     }
 
     @Test
+    @DisplayName("a merge composes an element-mapped spec here before a dependency's exact one")
+    void localElementMappedSpecShadowsTheClasspathForMergeFills() throws Exception {
+      Compilation compilation =
+          compiler(tagPages())
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "com.downstream.TagView",
+                      """
+                      package com.downstream;
+
+                      import com.pages.Page;
+                      import com.pages.PageDto;
+                      import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+                      import org.higherkindedj.hkt.validated.FieldError;
+                      import org.higherkindedj.hkt.validated.Validated;
+                      import org.higherkindedj.optics.annotations.GenerateMapping;
+                      import org.higherkindedj.optics.annotations.GenerateMerge;
+                      import org.higherkindedj.optics.annotations.MappingSpec;
+                      import org.higherkindedj.optics.validated.ValidatedPrism;
+
+                      public record TagView(String id, Page<String> results) {}
+
+                      record TagMeta(String id) {}
+
+                      record TagFeed(PageDto<String> results) {}
+
+                      @GenerateMapping
+                      interface CodecPageMapping<T, TDto> extends MappingSpec<Page<T>, PageDto<TDto>> {
+                        ValidatedPrism<TDto, T> items();
+                      }
+
+                      @GenerateMerge
+                      interface TagViewMerge {
+                        Validated<NonEmptyList<FieldError>, TagView> merge(TagMeta meta, TagFeed feed);
+
+                        default ValidatedPrism<String, String> results() {
+                          return ValidatedPrism.of(Validated::validNel, tag -> tag);
+                        }
+                      }
+                      """));
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(generatedSource(compilation, "com.downstream.TagViewMergeImpl"))
+          .contains("CodecPageMappingImpl.<String, String>of(results()).asValidatedPrism()::parse");
+      assertThat(compilation)
+          .hadNoteContaining(
+              "target component 'results' resolves through 'CodecPageMapping' in this compilation,"
+                  + " not through [com.pages.TagPageMapping (classpath)].");
+      assertThat(compilation)
+          .hadNoteContaining(
+              "Keep it, or delegate explicitly with the leaf 'default ValidatedPrism<"
+                  + "com.pages.PageDto<java.lang.String>, com.pages.Page<java.lang.String>>"
+                  + " results()' if the classpath spec is the one meant.");
+    }
+
+    @Test
+    @DisplayName("a shadowing note offers no leaf for an element pair among several leaves")
+    void shadowingAmongSeveralLeavesOffersNoLeaf() throws Exception {
+      Compilation compilation =
+          compiler(upstream())
+              .compile(
+                  customerMapping("com.downstream", "CustomerMapping"),
+                  JavaFileObjects.forSourceString(
+                      "com.downstream.Holder",
+                      """
+                      package com.downstream;
+
+                      import com.upstream.Upstream;
+                      import org.higherkindedj.optics.annotations.GenerateMapping;
+                      import org.higherkindedj.optics.annotations.MappingSpec;
+                      import org.higherkindedj.optics.validated.ValidatedPrism;
+
+                      public record Holder(Duo<Upstream.Customer, Upstream.Circle> duo) {}
+
+                      record HolderDto(DuoDto<Upstream.CustomerDto, Upstream.CircleDto> duo) {}
+
+                      record Duo<A, B>(A first, B second) {}
+
+                      record DuoDto<A, B>(A first, B second) {}
+
+                      @GenerateMapping
+                      interface DuoMapping<A, AD, B, BD> extends MappingSpec<Duo<A, B>, DuoDto<AD, BD>> {
+                        ValidatedPrism<AD, A> first();
+
+                        ValidatedPrism<BD, B> second();
+                      }
+
+                      @GenerateMapping
+                      interface HolderMapping extends MappingSpec<Holder, HolderDto> {}
+                      """));
+      assertThat(compilation).succeeded();
+      assertThat(compilation)
+          .hadNoteContaining(
+              "field 'duo' resolves through 'CustomerMapping' in this compilation, not through"
+                  + " [com.upstream.CustomerMapping (classpath)].");
+      assertThat(compilation)
+          .hadNoteContaining(
+              "Keep it, or remove the spec in this compilation if the classpath spec is the one"
+                  + " meant.");
+    }
+
+    @Test
     @DisplayName("an index entry for a spec this compilation recompiles is the previous build's")
     void recompiledSpecIsRegisteredOnce() throws Exception {
       Compilation compilation =
@@ -1450,6 +1593,76 @@ class MappingProcessorClasspathTest {
           .hadErrorContaining(
               "'com.upstream.CircleMapping (classpath)' maps it, but its generated"
                   + " 'com.upstream.CircleMappingImpl' is missing from the classpath");
+    }
+
+    @Test
+    @DisplayName("a dependency's spec with a type parameter nothing binds is named, never called")
+    void aSpecNothingCanBindFromADependencyIsExplained() throws Exception {
+      Path upstream = upstream();
+      Path unbound = module("unbound", List.of(upstream), UNBOUND_JAR);
+      // Beside the dependency's own circle spec, it makes the dispatch neither ambiguous nor wrong.
+      Compilation beside = compiler(upstream, unbound).compile(SHAPE_MAPPING);
+      assertThat(beside).succeeded();
+      Assertions.assertThat(generatedSource(beside, "com.downstream.ShapeMappingImpl"))
+          .contains("CircleMappingImpl.INSTANCE")
+          .doesNotContain("RoundMappingImpl");
+
+      // Where that one's Impl is gone, it is still the one that maps the pair.
+      Files.delete(upstream.resolve("com/upstream/CircleMappingImpl.class"));
+      assertThat(compiler(upstream, unbound).compile(SHAPE_MAPPING))
+          .hadErrorContaining(
+              "'com.upstream.CircleMapping (classpath)' maps it, but its generated");
+
+      Files.delete(
+          upstream.resolve("org/higherkindedj/mapping/index/com$upstream$CircleMapping.class"));
+      Compilation alone = compiler(upstream, unbound).compile(SHAPE_MAPPING);
+      assertThat(alone).failed();
+      assertThat(alone).hadErrorCount(1);
+      assertThat(alone)
+          .hadErrorContaining(
+              "'com.unbound.RoundMapping (classpath)' has this pair's shape, but nothing in the pair"
+                  + " binds its type parameter 'T', so it cannot be used here. Declare a"
+                  + " @GenerateMapping spec for 'com.upstream.Upstream.Circle'");
+    }
+
+    @Test
+    @DisplayName("a type parameter to remove here is the answer, not a dependency's unusable spec")
+    void aTypeParameterToRemoveIsNamedBeforeADependencysUnusableSpec() throws Exception {
+      Path upstream = upstream();
+      Files.delete(upstream.resolve("com/upstream/CircleMappingImpl.class"));
+      Compilation compilation =
+          compiler(upstream)
+              .compile(
+                  SHAPE_MAPPING,
+                  JavaFileObjects.forSourceString(
+                      "com.downstream.OddCircleMapping",
+                      """
+                      package com.downstream;
+
+                      import com.upstream.Upstream;
+                      import org.higherkindedj.optics.annotations.GenerateMapping;
+                      import org.higherkindedj.optics.annotations.MappingSpec;
+
+                      @GenerateMapping
+                      public interface OddCircleMapping<T>
+                          extends MappingSpec<Upstream.Circle, Upstream.CircleDto> {
+                        record Badge(Upstream.Circle circle) {}
+
+                        record BadgeDto(Upstream.CircleDto circle) {}
+
+                        @GenerateMapping
+                        interface BadgeMapping extends MappingSpec<Badge, BadgeDto> {}
+                      }
+                      """));
+      assertThat(compilation).failed();
+      // The dispatch and the nest both name it, beside its own refusal.
+      assertThat(compilation).hadErrorCount(3);
+      Assertions.assertThat(compilation.errors().toString())
+          .doesNotContain("com.upstream.CircleMapping (classpath)");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "so it cannot be used here. Remove 'T' from 'OddCircleMapping', rather than"
+                  + " declaring a second spec for the pair.");
     }
 
     @Test

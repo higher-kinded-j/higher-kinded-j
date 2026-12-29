@@ -153,6 +153,7 @@ When the processor cannot write correct code for a spec, it refuses at compile t
 | The message says | What it means |
 |---|---|
 | [`is generic, which a … does not support yet`](#generic-bean-or-patch) | A bean, PATCH or sealed mapping is generic |
+| [`is named by neither side of its pair`](#type-parameter-not-in-the-pair) | A spec declares a type parameter its pair never names |
 | [`needs a generic spec`](#abstract-leaf-needs-a-generic-spec) | A concrete spec declares a leaf with no body |
 
 **[Merge and error envelopes](#merge-and-error-envelopes)**
@@ -160,7 +161,7 @@ When the processor cannot write correct code for a spec, it refuses at compile t
 | The message says | What it means |
 |---|---|
 | [`both carry it`](#merge-component-ambiguous) | Several merge sources carry one component |
-| [`which a merge does not compose`](#merge-element-mapped) | A merge would fill through an element-mapped spec |
+| [`nests the element-mapped '…', but the element pair`](#merge-element-mapped) | Nothing maps the elements of a generic pair |
 | [`uses fallible fills but declares a plain`](#merge-plain-return) | A fallible merge declares a plain return |
 | [`declares a Validated return but every fill is an identity copy`](#merge-validated-identity) | A merge of copies declares a Validated return |
 | [`and the merge copies it to`](#merge-nullable-into-non-null) | A plain merge copies a `@Nullable` source into a non-null target |
@@ -241,7 +242,7 @@ interface AuthorMapping extends MappingSpec<Author, AuthorDto> {}
 
 A wire component's type differs from its domain counterpart's, and nothing converts between them.
 
-**Fix.** Add the method the message spells out, or put it in place of the one the message names, a `default ValidatedPrism` that parses the field: a [standard codec](codecs.md#standard-codecs) such as `StandardCodecs.uuid()`, or your own. Where one side is a primitive, the message asks for its wrapper type first. A `List` against a `Set` lands here too, because elements map only when both sides declare the same container. So does a `Page<int[]>` against a spec over `Page<T[]>`, since no type argument is a primitive: declare a spec for that pair. So does a `Page<String>` against `NumberPageMapping<T extends Number>`, whose bound refuses `String`: the message names the bound, and [A bounded spec covers only what its bounds admit](rules.md#generic-spec-bounds) says what to declare.
+**Fix.** Add the method the message spells out, or put it in place of the one the message names, a `default ValidatedPrism` that parses the field: a [standard codec](codecs.md#standard-codecs) such as `StandardCodecs.uuid()`, or your own. Where one side is a primitive, the message asks for its wrapper type first. A `List` against a `Set` lands here too, because elements map only when both sides declare the same container. So does a `Page<int[]>` against a spec over `Page<T[]>`, since no type argument is a primitive: declare a spec for that pair. So does a `Page<String>` against `NumberPageMapping<T extends Number>`, whose bound refuses `String`: the message names the bound, and [A bounded spec covers only what its bounds admit](rules.md#generic-spec-bounds) says what to declare. Where the message says nothing in the pair binds a spec's [type parameter](#type-parameter-not-in-the-pair), remove that parameter if the message says to; if not, declare a spec of your own.
 
 ```
 @GenerateMapping: target field 'CustomerDto.email' has no usable source. The types differ
@@ -1566,7 +1567,7 @@ interface StorefrontMapping extends MappingSpec<Storefront, StorefrontDto> {}
 
 A sealed pair has a domain subtype that no spec maps, so the generated switch would miss a case.
 
-**Fix.** Declare a spec for the subtype pair, in this module or in a dependency compiled with `hkj-processor`. Where the message names a spec that maps the pair but cannot take part, change that spec instead, since a second one would make the pair ambiguous.
+**Fix.** Declare a spec for the subtype pair, in this module or in a dependency compiled with `hkj-processor`. Where the message names a spec that maps the pair but cannot take part, change that spec instead, since a second one would make the pair ambiguous. The exceptions are a dependency's spec, over which your own takes precedence, and a spec with [a type parameter its pair never names](#type-parameter-not-in-the-pair) that takes its prism through `of(...)`. Declare your own for either.
 
 ```
 @GenerateMapping: permitted subtype 'com.example.Bank' of 'Payment' has no mapping spec. Sealed
@@ -3214,6 +3215,33 @@ interface PageBeanMapping<T> extends MappingSpec<Page<T>, PageBean<T>> {}
 ```
 ~~~
 
+### `type parameter 'T' of 'X' is named by neither side of its pair` {#type-parameter-not-in-the-pair}
+
+The spec declares a type parameter that its domain and wire types never name. A mapping that uses the spec works out its type arguments from those types, so it could never find this one.
+
+**Fix.** Remove the type parameter, or name it in the pair, as `PageMapping<T>` does over `Page<T>` and `PageDto<T>`. If another parameter's bound names it, give that one a bound that does not, such as `C extends Comparable<?>`. A spec over two concrete types that takes its prism from the caller, through an abstract leaf, keeps its type parameter and is not refused.
+
+```
+@GenerateMapping: type parameter 'T' of 'CircleMapping' is named by neither side of its pair. A
+mapping, a sealed dispatch or a merge that uses a generic spec binds its type parameters from
+the pair, here (com.example.Circle, com.example.CircleDto), so nothing could bind this one, and
+none of them could use the spec. Remove 'T', or name it in the pair.
+```
+
+The rule: [The boundaries of a generic spec](rules.md#generic-boundaries).
+
+~~~admonish example title="A declaration that produces it" collapsible=true
+<!-- verify:rejects "is named by neither side of its pair" -->
+```java
+record Circle(int radius) {}
+
+record CircleDto(int radius) {}
+
+@GenerateMapping
+interface CircleMapping<T> extends MappingSpec<Circle, CircleDto> {}
+```
+~~~
+
 ### `abstract leaf 'x' needs a generic spec` {#abstract-leaf-needs-a-generic-spec}
 
 A concrete spec declares a leaf with no body, and only an element-mapped generic spec defers a leaf to `of(...)`.
@@ -3279,28 +3307,25 @@ interface DashboardAssembly {
 ```
 ~~~
 
-### `@GenerateMerge: target component 'x' would fill through the element-mapped 'Y', which a merge does not compose (not supported yet)` {#merge-element-mapped}
+### `@GenerateMerge: target component 'x' nests the element-mapped 'Y', but the element pair (A, B) for its leaf 'z' has no mapping` {#merge-element-mapped}
 
-The only spec that maps the pair takes its element prisms through `of(...)`, and a merge does not compose one, as a mapping would from the element pairs' own specs.
+The spec for the pair takes a prism for its elements through `of(...)`, and nothing here converts them. A mapping's component is refused the same way, beginning `field 'x' nests the element-mapped`.
 
-**Fix.** Add the leaf the message spells out, which builds the composition with `of(...)` and names each prism the registry maps, or declare a spec for exactly the pair.
+**Fix.** Add the leaf the message spells out, over one element, or over the whole pair where one leaf cannot supply every element, or declare a spec for the element pair.
 
 ```
-@GenerateMerge: target component 'Leaderboard.scores' would fill through the element-mapped
-'CodecPageMapping', which a merge does not compose (not supported yet). An element-mapped Impl
-is built by of(...), from one ValidatedPrism per abstract leaf, and a merge builds no such Impl
-itself. Add 'default ValidatedPrism<com.example.PageDto<java.lang.String>,
-com.example.Page<java.lang.Integer>> scores()' to the spec (source first, target second),
-returning 'com.example.CodecPageMappingImpl.<java.lang.Integer,
-java.lang.String>of(...).asValidatedPrism()' with one ValidatedPrism per leaf, in the order
-'items'. Or declare a @GenerateMapping spec for exactly the pair, here or in a dependency
-compiled with hkj-processor on its processor path.
+@GenerateMerge: target component 'scores' nests the element-mapped 'CodecPageMapping', but the
+element pair (java.lang.Integer, java.lang.String) for its leaf 'items' has no mapping. An
+element-mapped Impl is built by of(...), one ValidatedPrism per abstract leaf. The prism must
+come from a leaf on this spec or another mapping, here or in a dependency compiled with
+hkj-processor on its processor path. Add 'default ValidatedPrism<java.lang.String,
+java.lang.Integer> scores()' to the spec (source first, target second).
 ```
 
-The rule: [How a merge fills](rules.md#how-a-merge-fills).
+The rule: [How an element-mapped spec nests](rules.md#element-mapped-nesting).
 
 ~~~admonish example title="A declaration that produces it" collapsible=true
-<!-- verify:rejects "which a merge does not compose" -->
+<!-- verify:rejects "nests the element-mapped 'CodecPageMapping', but the element pair" -->
 ```java
 record Page<T>(List<T> items, int total) {}
 
@@ -3571,7 +3596,7 @@ class OrderTracking {
 
 ### `cannot find symbol: class XMappingImpl` {#no-impl-class}
 
-The generated Impl does not exist. Most often the spec was refused, which writes no Impl, so every use of it reports this too. It is missing too where the spec waited for something that never came: a type or constant another processor was to write, or [another spec's Impl](#names-a-waiting-specs-impl). javac then also reports that type or constant as `cannot find symbol`, as [Mapping over types other processors generate](../tooling/manual_setup.md#mapping-over-types-other-processors-generate) explains.
+The generated Impl does not exist. Most often the spec was refused, which writes no Impl, so every use of it reports this too. It is missing too where the spec waited for something that never came: a type or constant another processor was to write, or [another spec's Impl](#names-a-waiting-specs-impl). javac then also reports that type or constant as `cannot find symbol`. Where only a class file names the type, the spec reports it instead: `generated nothing for '…'`. See [Mapping over types other processors generate](../tooling/manual_setup.md#mapping-over-types-other-processors-generate).
 
 **Fix.** If the build also printed a `@GenerateMapping:` error, fix that first. If javac reports a type or constant the spec names as `cannot find symbol`, supply it, for example by adding the processor that writes it to the processor path. Otherwise annotate the spec, and check that `hkj-processor` is on the annotation processor path, not only the compile classpath. Called as `AuthorMappingImpl.INSTANCE.build(...)`, the same cause reads `package AuthorMappingImpl does not exist`.
 

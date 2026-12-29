@@ -32,10 +32,17 @@ jobs:
           distribution: 'temurin'
           check-latest: true # the newest JDK 25 update, not the one the runner image has cached
 
-      - name: Setup Gradle
+      # No cache: this job holds the signing key, and ci.yml saves the cache after running every
+      # test and the libraries they use, any of which could have changed it. This job downloads
+      # its own copies.
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
-        with:  # caching is really slow in github
+        with:
           cache-disabled: true
+
+      # Downloads Gradle and the build's plugins, and says why if that fails.
+      - name: Resolve the build's plugins
+        run: .github/scripts/resolve-plugins.sh
 
       - name: Determine Version
         id: versioner

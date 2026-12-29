@@ -16,9 +16,9 @@ import org.higherkindedj.hkt.vstream.VStreamPar;
  * <ul>
  *   <li>{@link VStreamPar#parEvalMap} - Concurrent risk assessment with bounded concurrency that
  *       <em>preserves input order</em>. Risk results are independent, but the downstream {@code
- *       WindowAggregator} groups ticks into windows, so emission order must match arrival order for
- *       a window to contain temporally adjacent ticks. Using the unordered variant here would feed
- *       the windower a completion-order grab-bag and make per-window VWAP meaningless.
+ *       WindowAggregator} allows for ticks out of order only up to its lateness. In order, that
+ *       lateness has to cover the feeds alone. The unordered variant would let faster assessments
+ *       pass a slow one, and a tick passed by one far enough ahead of it would miss its window.
  * </ul>
  */
 public class RiskPipeline {

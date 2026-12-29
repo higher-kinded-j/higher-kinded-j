@@ -38,8 +38,8 @@ the claim, since the library can change under it.
 - **An affine's `set` on an absent focus** writes the value only when its last step can build it and
   every step before that is present; otherwise it returns the source unchanged.
   (`affine.md#when-the-focus-is-absent`)
-- **`modifyAllEither` keeps the first error but validates every value.** A traversal builds every
-  element's effect before the applicative combines them, so `Either` shapes the answer, not the work.
+- **`modifyAllEither` keeps the first error but validates every value.** It runs under an
+  applicative of its own, which does not stop, so `Either` shapes the answer, not the work.
 - **A map an optic writes keeps the source's iteration order.** `forMapValuesCollecting(TreeMap::new)`
   keeps a `TreeMap`'s order only for keys in natural order.
 - **A map an optic writes keeps every key of its source.** An `IdentityHashMap` comes back one;

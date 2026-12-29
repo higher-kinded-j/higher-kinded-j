@@ -223,10 +223,10 @@ String msg = eitherPath.run().fold(
 ---
 
 ~~~admonish tip title="See Also"
-- [Effect Path Overview](effect/effect_path_overview.md) - The railway model explained in depth
+- [The Railway](effect/effect_path_overview.md) - The railway model explained in depth
 - [Path Types](effect/path_types.md) - Choosing the right path for your problem
 - [Cheat Sheet](cheatsheet.md) - One-page operator reference
-- [Focus-Effect Integration](effect/focus_integration.md) - Combining effects with optics
+- [Effects with Optics](effect/focus_integration.md) - Combining effects with optics
 ~~~
 
 ---

@@ -13,7 +13,8 @@ In a GitHub Codespace the dev container forwards port 8082, so the Ports tab ope
 
 - **Previous and Next.** htmx asks for the panel alone and swaps it into the page. The address bar
   follows, so the back button and a reload still work. The first step has no Previous link and the
-  last has no Next: the page holds both as a `Maybe`, and the template reads them with `#maybe`.
+  last has no Next: the page holds both as a `Maybe`, and the template renders each link with
+  `hkj:just`.
 - **The step after the last.** The tour does not have it, so the controller's `Either` is a `Left`.
   The starter renders it at 404, in the view the `Left` names, and htmx 4 swaps a 404 in like any
   other response.
@@ -27,10 +28,10 @@ In a GitHub Codespace the dev container forwards port 8082, so the Ports tab ope
 | `tour/StepNotFound.java` | The `Left`. A `ViewCarrier`, so it names the view it renders in. |
 | `tour/Samples.java` | The values the demos read. |
 | `tour/TourController.java` | Returns `Either<StepNotFound, ModelAndView>`: the whole page for a visit, the panel alone when htmx sends `HX-Request-Type: partial`, each with `Vary: HX-Request-Type`. |
-| `templates/tour.html` | The page, and the panel fragment htmx swaps. `#maybe.orNull` binds each neighbour once on a `th:block`. |
+| `templates/tour.html` | The page, and the panel fragment htmx swaps. `hkj:just` renders each link only where there is a step to go to. |
 | `templates/demos.html` | One fragment for each feature the tour shows working. |
 | `TourPagesTest.java` | Renders every page and panel, as a browser and htmx ask for them. |
-| `TourSliceTest.java` | Renders the tour in a `@WebMvcTest` slice, which has `#maybe` too. |
+| `TourSliceTest.java` | Renders the tour in a `@WebMvcTest` slice, which has the dialect too. |
 
 The application needs four dependencies beside the starter:
 

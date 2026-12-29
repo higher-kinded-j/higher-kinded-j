@@ -2,11 +2,17 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.effect.example;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
+import org.higherkindedj.hkt.effect.EitherPath;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -28,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
 class EffectExampleIntegrationTest {
 
   @Autowired private MockMvc mockMvc;
+  @Autowired private MeterRegistry registry;
 
   @Nested
   @DisplayName("POST /api/orders - Place Order")
@@ -62,6 +69,30 @@ class EffectExampleIntegrationTest {
           .perform(get("/api/orders/UNKNOWN-123/status"))
           .andExpect(status().isOk())
           .andExpect(jsonPath("$").value("PENDING"));
+    }
+  }
+
+  @Nested
+  @DisplayName("Retry metrics")
+  class RetryMetricsTests {
+
+    private record StockBusy() {}
+
+    @Test
+    @DisplayName("Should count a retry in the application's registry, once, with nothing set up")
+    void shouldCountRetries() {
+      EitherPath.withRetry(
+              () -> Path.<StockBusy, String>left(new StockBusy()),
+              _ -> true,
+              RetryPolicy.fixed(3, Duration.ZERO))
+          .run();
+
+      assertThat(retryCount("hkj.retry.retries")).isEqualTo(2);
+      assertThat(retryCount("hkj.retry.exhausted")).isEqualTo(1);
+    }
+
+    private double retryCount(String meter) {
+      return registry.get(meter).tag("error_type", "StockBusy").counter().count();
     }
   }
 }

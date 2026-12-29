@@ -381,7 +381,8 @@ public interface VTask<A> extends VTaskKind<A> {
    * <p>This task runs on the caller's own thread, so it sees the caller's {@code ScopedValue}
    * bindings and {@code ThreadLocal}s, such as a request's context or a logging context, and runs
    * on the caller's bulkhead permits. A shared timer interrupts the thread when the time runs out,
-   * and the new task fails with a {@link TimeoutException} once this task has stopped, so its
+   * from a platform thread, so the interrupt arrives even while every virtual-thread carrier is
+   * busy. The new task fails with a {@link TimeoutException} once this task has stopped, so its
    * cleanup has run and it is not left running. The timer's interrupt does not outlive the new
    * task: the interrupt status this task leaves is cleared, unless an enclosing timeout has run out
    * too. A duration of zero or less runs out at once, so this task runs interrupted and the new
@@ -441,11 +442,12 @@ public interface VTask<A> extends VTaskKind<A> {
    * it to stop.
    *
    * <p>This task runs on a new virtual thread, which does not see the caller's {@code ScopedValue}
-   * bindings, and the new task waits for its result or failure, which passes through as thrown.
-   * When the thread waiting is interrupted, by a {@link #timeout}, a {@link Scope} or anything
-   * else, this task is interrupted too, and the new task throws the {@link InterruptedException} at
-   * once. This task then stops on its own, and anything it returns or throws after that goes
-   * unreported.
+   * bindings, nor hold its registered thread-locals, though it inherits its {@code
+   * InheritableThreadLocal} values, and the new task waits for its result or failure, which passes
+   * through as thrown. When the thread waiting is interrupted, by a {@link #timeout}, a {@link
+   * Scope} or anything else, this task is interrupted too, and the new task throws the {@link
+   * InterruptedException} at once. This task then stops on its own, and anything it returns or
+   * throws after that goes unreported.
    *
    * <p>Use it where a cancellation must take effect on time even if this task cannot stop at once,
    * such as a call that blocks where an interrupt cannot reach it. Apply it inside what cancels:

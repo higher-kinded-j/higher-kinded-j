@@ -313,8 +313,8 @@ EitherPath<String, Integer> salary =
 ~~~
 
 ~~~admonish tip title="See Also"
-- [Effect Path Overview](../effect/effect_path_overview.md): railway model and effect composition
-- [Focus-Effect Integration](../effect/focus_integration.md): the complete bridging guide
+- [The Railway](../effect/effect_path_overview.md): railway model and effect composition
+- [Effects with Optics](../effect/focus_integration.md): the complete bridging guide
 - [Capability Interfaces](../effect/capabilities.md): the powers behind effect operations
 - [Updates That Can Fail](fluent_api.md): validation-aware modification without hand-wiring an `Applicative`
 ~~~

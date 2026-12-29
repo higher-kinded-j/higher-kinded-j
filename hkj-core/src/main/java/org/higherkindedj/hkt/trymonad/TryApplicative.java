@@ -3,9 +3,12 @@
 package org.higherkindedj.hkt.trymonad;
 
 import static org.higherkindedj.hkt.trymonad.TryKindHelper.TRY;
+import static org.higherkindedj.hkt.util.validation.Operation.MAP_2_LAZY;
 import static org.higherkindedj.hkt.util.validation.Operation.OF;
 
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.util.validation.Validation;
@@ -64,5 +67,36 @@ public class TryApplicative extends TryFunctor implements Applicative<TryKind.Wi
 
     Try<B> resultTry = tryF.fold(Try::failure, tryA::map);
     return TRY.widen(resultTry);
+  }
+
+  /**
+   * Combines two values as {@code map2} does, without calling {@code fb} when {@code fa} is a
+   * {@code Failure}, which is then the result.
+   *
+   * @param fa The first value. Must not be null.
+   * @param fb Supplies the second value. Must not be null, even when it is not called.
+   * @param f Combines the two values. Must not be null, even when it is not called.
+   * @param <A> The type of the first value.
+   * @param <B> The type of the second value.
+   * @param <C> The type of the result.
+   * @return The combined value, or {@code fa}'s own failure. Never null.
+   * @throws NullPointerException if {@code fa}, {@code fb} or {@code f} is null, or if {@code fb}
+   *     is called and supplies null.
+   */
+  @Override
+  public <A, B, C> Kind<TryKind.Witness, C> map2Lazy(
+      Kind<TryKind.Witness, A> fa,
+      Supplier<? extends Kind<TryKind.Witness, ? extends B>> fb,
+      BiFunction<? super A, ? super B, ? extends C> f) {
+    Validation.kind().requireNonNull(fa, MAP_2_LAZY, "first");
+    Validation.function().require(fb, "fb", MAP_2_LAZY);
+    Validation.function().require(f, "combining function", MAP_2_LAZY);
+
+    if (TRY.narrow(fa).isFailure()) {
+      @SuppressWarnings("unchecked") // a failure holds no A
+      Kind<TryKind.Witness, C> failure = (Kind<TryKind.Witness, C>) fa;
+      return failure;
+    }
+    return Applicative.super.map2Lazy(fa, fb, f);
   }
 }

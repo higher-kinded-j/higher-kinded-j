@@ -44,6 +44,7 @@ import org.higherkindedj.hkt.io.IOMonad;
 import org.higherkindedj.hkt.list.ListKind;
 import org.higherkindedj.hkt.list.ListKindHelper;
 import org.higherkindedj.hkt.list.ListMonad;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.maybe.MaybeKind;
 import org.higherkindedj.hkt.maybe.MaybeKindHelper;
 import org.higherkindedj.hkt.maybe.MaybeMonad;
@@ -582,8 +583,9 @@ public final class ForPath {
    * Runs two independent VTaskPath computations at once, through {@link Par#map2}.
    *
    * <p>Each path runs on a forked virtual thread, which sees the caller's bindings of registered
-   * {@code ScopedValue} keys and no plain {@code ThreadLocal}. The first failure cancels the other
-   * path, and the step ends once it has stopped.
+   * {@code ScopedValue} keys, holds its values of registered thread-locals, and inherits its {@code
+   * InheritableThreadLocal} values, but no other plain {@code ThreadLocal}. The first failure
+   * cancels the other path, and the step ends once it has stopped.
    *
    * @param a the first computation
    * @param b the second computation
@@ -622,10 +624,12 @@ public final class ForPath {
    * Runs two independent VResultPath computations at once, each on a virtual thread of its own.
    *
    * <p>Each path runs on a forked virtual thread, which sees the caller's bindings of registered
-   * {@code ScopedValue} keys and no plain {@code ThreadLocal}. The first failure cancels the other
-   * path, and the step ends once it has stopped. A {@code Left} becomes the result; a thrown
-   * exception fails the path, as it would anywhere in it. When both fail, which failure arrives
-   * first depends on timing. {@link VResultPath#zipWith} runs them one after the other instead.
+   * {@code ScopedValue} keys, holds its values of registered thread-locals, and inherits its {@code
+   * InheritableThreadLocal} values, but no other plain {@code ThreadLocal}. The first failure
+   * cancels the other path, and the step ends once it has stopped. A {@code Left} becomes the
+   * result; a thrown exception fails the path, as it would anywhere in it. When both fail, which
+   * failure arrives first depends on timing. {@link VResultPath#zipWith} runs them one after the
+   * other instead.
    *
    * <p>Each may fail with a subtype of {@code E}. When they fail with two different variants of a
    * sealed error, javac infers an intersection such as {@code Record & AppError}; name {@code E}
@@ -1002,10 +1006,8 @@ public final class ForPath {
       Kind<MaybeKind.Witness, Tuple2<A, @NonNull B>> newComp =
           MONAD.flatMap(
               a ->
-                  affinePath
-                      .getOptional(a)
-                      .map(b -> MONAD.of(Tuple.of(a, b)))
-                      .orElseGet(MONAD::zero),
+                  Maybe.fromOptional(affinePath.getOptional(a))
+                      .fold(MONAD::zero, b -> MONAD.of(Tuple.of(a, b))),
               computation);
       return new MaybePathSteps2<>(newComp);
     }
@@ -1152,10 +1154,8 @@ public final class ForPath {
       Kind<OptionalKind.Witness, Tuple2<A, @NonNull B>> newComp =
           MONAD.flatMap(
               a ->
-                  affinePath
-                      .getOptional(a)
-                      .map(b -> MONAD.of(Tuple.of(a, b)))
-                      .orElseGet(MONAD::zero),
+                  Maybe.fromOptional(affinePath.getOptional(a))
+                      .fold(MONAD::zero, b -> MONAD.of(Tuple.of(a, b))),
               computation);
       return new OptionalPathSteps2<>(newComp);
     }

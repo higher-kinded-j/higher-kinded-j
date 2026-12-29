@@ -59,7 +59,7 @@ public enum ListTraverse implements Traverse<ListKind.Witness> {
    *
    * <p><b>Stack Safety Considerations:</b>
    *
-   * <p>This implementation uses an iterative loop with {@code applicative.map2()}, which is
+   * <p>This implementation uses an iterative loop with {@code applicative.map2Lazy()}, which is
    * generally stack-safe for most standard {@code Applicative} instances (e.g., {@code Optional},
    * {@code Either}, {@code Validated}, {@code List}, {@code Id}). However, stack safety ultimately
    * depends on the {@code Applicative} instance provided:
@@ -79,6 +79,11 @@ public enum ListTraverse implements Traverse<ListKind.Witness> {
    * linear in its length. No step mutates a shared list, so the traversal is also correct for an
    * {@code Applicative} that calls its combining function more than once (each branch of {@code
    * List}, each run of {@code IO}).
+   *
+   * <p>{@code f} runs on the elements in order. Under an applicative whose {@link
+   * Applicative#map2Lazy} stops at a failure, such as {@code Either}'s or {@code Maybe}'s, it does
+   * not run on the elements after the first one that fails. Under any other, such as {@code
+   * Validated}'s or a transformer's, it runs on every element.
    *
    * @param <G> The higher-kinded type witness for the {@link Applicative} context.
    * @param <A> The type of elements in the input list {@code ta}.
@@ -108,8 +113,7 @@ public enum ListTraverse implements Traverse<ListKind.Witness> {
     Kind<G, FList<B>> result = applicative.of(new FList.Nil<>());
 
     for (A a : listA) {
-      Kind<G, ? extends B> effectOfB = f.apply(a);
-      result = applicative.map2(result, effectOfB, (flist, b) -> flist.cons((B) b)); // O(1) prepend
+      result = applicative.map2Lazy(result, () -> f.apply(a), FList::cons); // O(1) prepend
     }
 
     // Reverse the cons-list to restore original order, then widen to ListKind

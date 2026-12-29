@@ -6,6 +6,7 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import org.higherkindedj.hkt.effect.IOPath;
 import org.higherkindedj.hkt.effect.Path;
 
@@ -17,6 +18,7 @@ import org.higherkindedj.hkt.effect.Path;
  * <ul>
  *   <li>{@code bracket} - acquire/use/release pattern for any resource
  *   <li>{@code withResource} - simplified pattern for AutoCloseable resources
+ *   <li>{@code bracketIO} and {@code withResourceIO} - the same, for a use that returns an IOPath
  *   <li>{@code guarantee} - ensure cleanup runs regardless of success/failure
  *   <li>Exception-safe resource handling
  *   <li>Nested resource management
@@ -139,23 +141,15 @@ public class ResourceManagementExample {
     final java.nio.file.Path finalTempFile = tempFile;
     IOPath<String> program =
         IOPath.withResource(
-            // Acquire - returns an AutoCloseable
+            // Acquire - returns an AutoCloseable, and may throw a checked exception
             () -> {
-              try {
-                System.out.println("  [Acquire] Opening BufferedReader");
-                return new BufferedReader(new FileReader(finalTempFile.toFile()));
-              } catch (FileNotFoundException e) {
-                throw new RuntimeException(e);
-              }
+              System.out.println("  [Acquire] Opening BufferedReader");
+              return Files.newBufferedReader(finalTempFile);
             },
             // Use - reader will be auto-closed after
             reader -> {
-              try {
-                System.out.println("  [Use] Reading file");
-                return reader.readLine();
-              } catch (IOException e) {
-                throw new RuntimeException(e);
-              }
+              System.out.println("  [Use] Reading file");
+              return reader.lines().collect(Collectors.joining("\n"));
             });
 
     try {
@@ -225,8 +219,9 @@ public class ResourceManagementExample {
 
     AtomicInteger releaseOrder = new AtomicInteger(0);
 
+    // The outer use returns a path, so the outer call is bracketIO
     IOPath<String> nestedProgram =
-        IOPath.bracket(
+        IOPath.bracketIO(
             // Acquire outer
             () -> {
               System.out.println("  [Acquire] Outer resource");
@@ -235,22 +230,21 @@ public class ResourceManagementExample {
             // Use outer - which acquires inner
             outer ->
                 IOPath.bracket(
-                        // Acquire inner
-                        () -> {
-                          System.out.println("  [Acquire] Inner resource");
-                          return new SimulatedResource("Inner");
-                        },
-                        // Use both
-                        inner -> {
-                          System.out.println("  [Use] Using " + outer.name + " and " + inner.name);
-                          return "Combined: " + outer.name + " + " + inner.name;
-                        },
-                        // Release inner (runs FIRST)
-                        inner -> {
-                          int order = releaseOrder.incrementAndGet();
-                          System.out.println("  [Release #" + order + "] " + inner.name);
-                        })
-                    .unsafeRun(), // Run inner bracket
+                    // Acquire inner
+                    () -> {
+                      System.out.println("  [Acquire] Inner resource");
+                      return new SimulatedResource("Inner");
+                    },
+                    // Use both
+                    inner -> {
+                      System.out.println("  [Use] Using " + outer.name + " and " + inner.name);
+                      return "Combined: " + outer.name + " + " + inner.name;
+                    },
+                    // Release inner (runs FIRST)
+                    inner -> {
+                      int order = releaseOrder.incrementAndGet();
+                      System.out.println("  [Release #" + order + "] " + inner.name);
+                    }),
             // Release outer (runs SECOND)
             outer -> {
               int order = releaseOrder.incrementAndGet();
@@ -281,57 +275,14 @@ public class ResourceManagementExample {
     final java.nio.file.Path finalInputFile = inputFile;
     final java.nio.file.Path finalOutputFile = outputFile;
     // Process: read lines, transform, write to output
+    // withResourceIO closes the writer, then the reader. Path.ioCallable takes the checked copy
     IOPath<Integer> processProgram =
-        IOPath.bracket(
-            // Acquire reader
-            () -> {
-              try {
-                return new BufferedReader(new FileReader(finalInputFile.toFile()));
-              } catch (FileNotFoundException e) {
-                throw new RuntimeException(e);
-              }
-            },
+        IOPath.withResourceIO(
+            () -> Files.newBufferedReader(finalInputFile),
             reader ->
-                IOPath.bracket(
-                        // Acquire writer
-                        () -> {
-                          try {
-                            return new BufferedWriter(new FileWriter(finalOutputFile.toFile()));
-                          } catch (IOException e) {
-                            throw new RuntimeException(e);
-                          }
-                        },
-                        writer -> {
-                          try {
-                            int lineCount = 0;
-                            String line;
-                            while ((line = reader.readLine()) != null) {
-                              writer.write(line.toUpperCase());
-                              writer.newLine();
-                              lineCount++;
-                            }
-                            return lineCount;
-                          } catch (IOException e) {
-                            throw new RuntimeException(e);
-                          }
-                        },
-                        writer -> {
-                          try {
-                            writer.close();
-                            System.out.println("  Writer closed");
-                          } catch (IOException e) {
-                            System.out.println("  Error closing writer: " + e.getMessage());
-                          }
-                        })
-                    .unsafeRun(),
-            reader -> {
-              try {
-                reader.close();
-                System.out.println("  Reader closed");
-              } catch (IOException e) {
-                System.out.println("  Error closing reader: " + e.getMessage());
-              }
-            });
+                IOPath.withResourceIO(
+                    () -> Files.newBufferedWriter(finalOutputFile),
+                    writer -> Path.ioCallable(() -> copyInUpperCase(reader, writer))));
 
     try {
       int count = processProgram.unsafeRun();
@@ -351,6 +302,19 @@ public class ResourceManagementExample {
     }
 
     System.out.println();
+  }
+
+  /** Copies each line in upper case, and returns how many there were. */
+  private static int copyInUpperCase(BufferedReader reader, BufferedWriter writer)
+      throws IOException {
+    int lineCount = 0;
+    String line;
+    while ((line = reader.readLine()) != null) {
+      writer.write(line.toUpperCase());
+      writer.newLine();
+      lineCount++;
+    }
+    return lineCount;
   }
 
   // Helper class

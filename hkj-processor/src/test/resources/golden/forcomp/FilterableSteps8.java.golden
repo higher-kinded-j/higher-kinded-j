@@ -12,6 +12,7 @@ import org.higherkindedj.hkt.Traverse;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.function.Function8;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.tuple.Tuple;
 import org.higherkindedj.hkt.tuple.Tuple8;
 import org.higherkindedj.hkt.tuple.Tuple9;
@@ -69,10 +70,8 @@ public final class FilterableSteps8<M extends WitnessArity<TypeArity.Unary>, A, 
     Kind<M, Tuple9<A, B, C, D, E, F, G, H, I>> newComputation =
         monad.flatMap(
             t ->
-                matcher
-                    .apply(t)
-                    .map(i -> monad.of(Tuple.of(t._1(), t._2(), t._3(), t._4(), t._5(), t._6(), t._7(), t._8(), i)))
-                    .orElseGet(monad::zero),
+                Maybe.fromOptional(matcher.apply(t))
+                    .fold(monad::zero, i -> monad.of(Tuple.of(t._1(), t._2(), t._3(), t._4(), t._5(), t._6(), t._7(), t._8(), i))),
             this.computation);
     return new FilterableSteps9<>(monad, newComputation);
   }

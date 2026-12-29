@@ -10,7 +10,7 @@ No computation is independent of its environment. ReaderT makes that dependency 
 ~~~admonish info title="What You'll Learn"
 - How to combine dependency injection (`Reader`) with other effects like async operations
 - Building configuration-dependent workflows that are also async or failable
-- Using `For` comprehensions with `ask`, `reader`, and `lift` to keep witness types localised
+- Using `For` comprehensions with `ask`, `reader`, and `liftF` to keep witness types localised
 - Creating testable microservice clients with injected configuration
 - When to use the [`ReaderPath`](../effect/advanced_effects.md) Path type or the [`MonadReader`](mtl_reader.md) capability instead of raw `ReaderT`
 ~~~
@@ -366,7 +366,7 @@ The environment-threading is completely unaffected.
 ---
 
 ~~~admonish tip title="See Also"
-- [ReaderPath / Advanced Effects](../effect/advanced_effects.md) - The Path-API equivalent
+- [ReaderPath](../effect/advanced_effects.md) - The Path-API equivalent
 - [MonadReader](mtl_reader.md) - The MTL capability for stack-independent code
 - [Stack Archetypes](archetypes.md) - The Context Stack archetype maps to `ReaderT`/`ReaderPath`
 - [Migration Cookbook](migration_cookbook.md) - Side-by-side translations

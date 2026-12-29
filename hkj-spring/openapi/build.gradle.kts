@@ -26,7 +26,7 @@ dependencies {
   testImplementation(libs.springdoc.openapi.webmvc.api)
   // Bean Validation, for the @Valid endpoints the starter's bridge answers
   testImplementation(libs.spring.boot.starter.validation)
-  testImplementation(libs.archunit.junit5)
+  testImplementation(libs.archunit)
   testImplementation(platform(libs.junit.bom))
   testImplementation(libs.junit.jupiter)
   testRuntimeOnly(libs.junit.platform.launcher)

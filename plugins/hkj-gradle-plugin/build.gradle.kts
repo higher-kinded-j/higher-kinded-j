@@ -1,3 +1,5 @@
+import org.gradle.plugin.compatibility.compatibility
+
 plugins {
     `java-gradle-plugin`
     id("com.vanniktech.maven.publish")
@@ -14,6 +16,12 @@ gradlePlugin {
             displayName = "Higher-Kinded-J Plugin"
             description = "Configures HKJ dependencies, compile-time checks, and the opt-in preview engine"
             tags.set(listOf("higher-kinded-types", "functional-programming", "java"))
+            // HKJPluginFunctionalTest runs the plugin's tasks with the configuration cache on
+            compatibility {
+                features {
+                    configurationCache = true
+                }
+            }
         }
     }
 }

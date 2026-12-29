@@ -613,6 +613,18 @@ class HkjMetricsEndpointTest {
     }
 
     @Test
+    @DisplayName("Should show the VStream errors that were aborted streams, among the errors")
+    void shouldShowAbortedStreams() {
+      metricsService.recordVStreamError("Error");
+      metricsService.recordVStreamAborted("StreamAborted");
+      metricsService.recordVStreamAborted("ClientDisconnected");
+
+      Map<String, Object> vstream = section(section(endpoint.hkjMetrics(), "metrics"), "vstream");
+
+      assertThat(vstream).containsEntry("errorCount", 3L).containsEntry("abortedCount", 2L);
+    }
+
+    @Test
     @DisplayName("Should preserve insertion order in maps")
     void shouldPreserveInsertionOrderInMaps() {
       Map<String, Object> result = endpoint.hkjMetrics();

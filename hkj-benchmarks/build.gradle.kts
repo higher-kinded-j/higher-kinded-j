@@ -151,9 +151,9 @@ jmh {
 
   // -Pjmh.benchmarkParameters.<name>=<values> sets a @Param, such as
   // -Pjmh.benchmarkParameters.chainDepth=1000, or 100,1000 for both; it wins over benchmarkMode
-  project.properties
+  providers.gradlePropertiesPrefixedBy(parameterPrefix)
+    .get()
     .keys
-    .filter { it.startsWith(parameterPrefix) }
     .forEach { key ->
       benchmarkParameters.put(
         key.removePrefix(parameterPrefix),
@@ -228,7 +228,7 @@ tasks {
     // Without -Pjmh.fork, the class's @Fork applies
     val forks = textProperty("jmh.fork")?.let { intProperty("jmh.fork", 0) }
     forks?.let { args("-f", it) }
-    project.properties.keys.filter { it.startsWith(parameterPrefix) }.forEach { key ->
+    providers.gradlePropertiesPrefixedBy(parameterPrefix).get().keys.forEach { key ->
       args("-p", "${key.removePrefix(parameterPrefix)}=${valuesProperty(key)!!.joinToString(",")}")
     }
     valuesProperty("jmh.profilers")?.forEach { args("-prof", it) }

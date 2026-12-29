@@ -84,7 +84,8 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  *
  * <p>Whatever this analysis reads from a bean declared in source must stay reachable from {@link
  * WaitingSpecs}, which decides whether a spec can be classified yet: a read it cannot see is a type
- * a spec may meet before another processor has written it.
+ * a spec may meet before another processor has written it. For a bean read from a class file, that
+ * is the supertypes of the bean and of its builder, and what {@link #builderFactories} return.
  */
 final class BeanPropertyAnalyser {
 
@@ -1514,14 +1515,15 @@ final class BeanPropertyAnalyser {
   }
 
   private BuilderModel findBuilderModel(TypeElement bean) {
-    ExecutableElement factory = builderFactory(bean, "builder");
-    if (factory == null) {
-      factory = builderFactory(bean, "newBuilder");
-    }
+    // An unresolved return type is no builder to read.
+    ExecutableElement factory =
+        builderFactories(bean)
+            .filter(m -> m.getReturnType().getKind() == TypeKind.DECLARED)
+            .findFirst()
+            .orElse(null);
     if (factory == null) {
       return null;
     }
-    // builderFactory only returns a factory whose return kind is DECLARED, so the cast is total.
     DeclaredType builderType = (DeclaredType) factory.getReturnType();
     // build() is read on the builder the factory hands back, captured as the generated 'var b'
     // is, so one inherited from a generic base answers the bean the builder instantiates it at.
@@ -1543,17 +1545,19 @@ final class BeanPropertyAnalyser {
         : null;
   }
 
-  private ExecutableElement builderFactory(TypeElement bean, String name) {
-    return ElementFilter.methodsIn(bean.getEnclosedElements()).stream()
-        .filter(
-            m ->
-                m.getSimpleName().contentEquals(name)
-                    && m.getModifiers().contains(Modifier.PUBLIC)
-                    && m.getModifiers().contains(Modifier.STATIC)
-                    && m.getParameters().isEmpty()
-                    && m.getReturnType().getKind() == TypeKind.DECLARED)
-        .findFirst()
-        .orElse(null);
+  /**
+   * The methods of a bean that may hand back its builder: the public static {@code builder()}, then
+   * {@code newBuilder()}, each taking nothing. Shared with {@link WaitingSpecs}, which asks whether
+   * what one returns has been written yet.
+   */
+  static Stream<ExecutableElement> builderFactories(TypeElement bean) {
+    return Stream.of("builder", "newBuilder")
+        .flatMap(
+            name ->
+                ElementFilter.methodsIn(bean.getEnclosedElements()).stream()
+                    .filter(m -> m.getSimpleName().contentEquals(name)))
+        .filter(m -> m.getModifiers().containsAll(Set.of(Modifier.PUBLIC, Modifier.STATIC)))
+        .filter(m -> m.getParameters().isEmpty());
   }
 
   /**

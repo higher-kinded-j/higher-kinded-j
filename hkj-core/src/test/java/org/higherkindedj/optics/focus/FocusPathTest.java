@@ -7,7 +7,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+import org.higherkindedj.hkt.Functor;
+import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monoids;
+import org.higherkindedj.hkt.TypeArity;
+import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.optics.Affine;
 import org.higherkindedj.optics.Each;
 import org.higherkindedj.optics.Fold;
@@ -96,6 +102,17 @@ class FocusPathTest {
       Street modified = path.modify(String::toUpperCase, street);
 
       assertThat(modified.name()).isEqualTo("MAIN ST");
+    }
+
+    @Test
+    @DisplayName("modify runs the lens's own modify, once")
+    void modifyRunsTheLensModify() {
+      AtomicInteger calls = new AtomicInteger();
+
+      String modified = FocusPath.of(countingModify(calls)).modify(String::toUpperCase, "main st");
+
+      assertThat(modified).isEqualTo("MAIN ST");
+      assertThat(calls).hasValue(1);
     }
 
     @Test
@@ -318,5 +335,32 @@ class FocusPathTest {
       // Preview should also work
       assertThat(fold.preview(street)).contains("Main St");
     }
+  }
+
+  /** A lens over a string that counts the calls to its own {@code modify}. */
+  static Lens<String, String> countingModify(AtomicInteger calls) {
+    return new Lens<>() {
+      @Override
+      public String get(String source) {
+        return source;
+      }
+
+      @Override
+      public String set(String newValue, String source) {
+        return newValue;
+      }
+
+      @Override
+      public <F extends WitnessArity<TypeArity.Unary>> Kind<F, String> modifyF(
+          Function<String, Kind<F, String>> f, String source, Functor<F> functor) {
+        return f.apply(source);
+      }
+
+      @Override
+      public String modify(Function<String, String> modifier, String source) {
+        calls.incrementAndGet();
+        return Lens.super.modify(modifier, source);
+      }
+    };
   }
 }

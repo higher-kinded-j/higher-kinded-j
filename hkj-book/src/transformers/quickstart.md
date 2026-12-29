@@ -10,9 +10,9 @@
 This page assumes you have Higher-Kinded-J on your classpath. If not, start with the [book-level Quickstart](../quickstart.md).
 
 ~~~admonish note title="Path First, Stack Later"
-Before reaching for a raw transformer, check whether the [Effect Path API](../effect/ch_intro.md) already covers your case. `EitherPath`, `MaybePath`, `OptionalPath`, `ReaderPath`, and `WithStatePath` wrap these transformers in a fluent API that handles witness types and `Kind` widening for you.
+Before reaching for a raw transformer, check whether the [Effect Path API](../effect/ch_intro.md) already covers your case. `EitherPath`, `MaybePath`, `OptionalPath`, `ReaderPath` and `WithStatePath` each carry one of these effects with no outer monad, so there are no witness types and no `Kind` widening. The [Effect Contexts](../effect/effect_contexts.md) wrap the transformers themselves.
 
-The transformer machinery on this page is for the cases where Path types do not fit, typically because you need a *different* outer monad (`CompletableFuture`, `IO`, a custom effect) or because you are writing polymorphic library code.
+The transformer machinery on this page is for the cases where Path types do not fit, typically because you need a *different* outer monad (`CompletableFuture`, a custom effect) or because you are writing polymorphic library code.
 ~~~
 
 ---

@@ -26,6 +26,7 @@ import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.annotation.ComposeEffects;
 import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+import org.higherkindedj.hkt.effect.boundary.TestBoundary;
 import org.higherkindedj.hkt.eitherf.EitherFKind;
 import org.higherkindedj.hkt.eitherf.Interpreters;
 import org.higherkindedj.hkt.free.Free;

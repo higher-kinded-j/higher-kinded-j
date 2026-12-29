@@ -97,7 +97,7 @@ Among the library's types that can fail, only `Maybe` has `stream()`, as `Option
 
 ## On a `MaybePath` {#on-a-maybepath}
 
-Application code can hold the same chain on a [`MaybePath`](../effect/path_maybe.md). `Path.maybe` takes a `Maybe`, or a value that may be `null`, `via` chains the next lookup, and `getOrElse` reads it. These are the extra imports:
+Application code can hold the same chain on a [`MaybePath`](../effect/path_maybe.md). `Path.maybe` takes a `Maybe`, an `Optional`, or a value that may be `null`, `via` chains the next lookup, and `getOrElse` reads it. These are the extra imports:
 
 <!-- verify -->
 ```java
@@ -126,7 +126,8 @@ import org.higherkindedj.hkt.effect.Path;
 | `isJust()`, `isNothing()` | Say which case it holds |
 | `map(f)` | Changes a `Just`'s value; a function that returns `null` gives `Nothing` |
 | `flatMap(f)` | Runs a step that gives a `Maybe` on a `Just`'s value; `Nothing` passes through |
-| `orElse(other)`, `orElseGet(supplier)` | Return the value, or a fallback |
+| `orElse(other)` | Returns the value, or the fallback; a `null` fallback throws, even on a `Just` |
+| `orElseGet(supplier)` | Returns the value, or the supplier's result on `Nothing`; a `null` supplier throws in both cases, and a `null` result throws on `Nothing` |
 | `fold(onNothing, onJust)` | Turns either case into one result |
 | `toEither(error)`, `toEither(supplier)` | Give an `Either` whose `Left` says why the value is missing |
 | `stream()` | Gives a stream of zero or one element |

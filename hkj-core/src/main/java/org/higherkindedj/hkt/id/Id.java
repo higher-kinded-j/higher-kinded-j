@@ -17,20 +17,26 @@ import org.jspecify.annotations.Nullable;
  * constructor, public accessors (e.g., {@code value()}), and implementations of {@code equals()},
  * {@code hashCode()}, and {@code toString()}.
  *
- * @param value The value being wrapped. Can be null.
- * @param <A> The type of the value.
+ * <p>An {@code Id} holds {@code null} where its type argument permits it: an {@code Id<@Nullable
+ * String>} may hold {@code null}, and an {@code Id<String>} does not. The one exception is {@link
+ * IdMonad#of}, which takes a {@code null} as {@link org.higherkindedj.hkt.Applicative#of} allows,
+ * and holds it whatever the type argument says. Optics run {@code modify} through {@code Id}, so it
+ * carries a nullable focus as it is.
+ *
+ * @param value The value being wrapped.
+ * @param <A> The type of the value, which may be a nullable type.
  */
-public record Id<A>(@Nullable A value) implements IdKind<A> {
+public record Id<A extends @Nullable Object>(A value) implements IdKind<A> {
 
   /**
    * Static factory method to create an {@link Id} instance. This is idiomatic in functional
    * libraries and provides a consistent way to lift values into the Id context.
    *
-   * @param value The value to wrap. Can be null.
+   * @param value The value to wrap, which may be null if {@code A} permits it.
    * @param <A> The type of the value.
    * @return An {@link Id} instance. Never null.
    */
-  public static <A> Id<A> of(@Nullable A value) {
+  public static <A extends @Nullable Object> Id<A> of(A value) {
     return new Id<>(value);
   }
 
@@ -43,7 +49,7 @@ public record Id<A>(@Nullable A value) implements IdKind<A> {
    * @return A new {@link Id} containing the result of applying the function. Never null.
    * @throws NullPointerException if {@code fn} is null.
    */
-  public <B> Id<B> map(Function<? super A, ? extends B> fn) {
+  public <B extends @Nullable Object> Id<B> map(Function<? super A, ? extends B> fn) {
     Validation.function().require(fn, "fn", MAP);
     return new Id<>(fn.apply(value()));
   }
@@ -57,7 +63,8 @@ public record Id<A>(@Nullable A value) implements IdKind<A> {
    * @return The {@link Id} instance returned by the function. Never null.
    * @throws NullPointerException if fn is null or if fn returns a null Id.
    */
-  public <B> Id<B> flatMap(Function<? super A, ? extends Id<? extends B>> fn) {
+  public <B extends @Nullable Object> Id<B> flatMap(
+      Function<? super A, ? extends Id<? extends B>> fn) {
     Validation.function().require(fn, "fn", FLAT_MAP);
 
     Id<? extends B> result = fn.apply(value());
@@ -78,7 +85,7 @@ public record Id<A>(@Nullable A value) implements IdKind<A> {
    * @return {@code id} viewed as {@code Id<B>}
    */
   @SuppressWarnings("unchecked") // immutable record: covariant reinterpretation is unobservable
-  private static <B> Id<B> covary(Id<? extends B> id) {
+  private static <B extends @Nullable Object> Id<B> covary(Id<? extends B> id) {
     return (Id<B>) id;
   }
 }

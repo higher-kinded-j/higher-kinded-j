@@ -5,8 +5,12 @@ package org.higherkindedj.hkt.effect;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -21,6 +25,7 @@ import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.id.Id;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.writer.Writer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A fluent path wrapper for {@link Writer} computations.
@@ -131,7 +136,9 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
   //   - An Evaluated<W> (evaluated): the already-combined W, computed on first read.
   //
   // On first read computeLog() flattens the tree iteratively (no recursion, no stack overflow),
-  // calls monoid.combineAll(), and writes Evaluated back into logState, releasing the tree.
+  // calls monoid.combineAll(), and writes Evaluated back into logState, releasing the tree. A
+  // tree the walk finds itself going over again and again has each sub-tree two parents hold
+  // combined once, with a combineAll() of its own.
   // Subsequent reads return the cached W immediately.
   // No synchronisation block is needed: at worst two threads race to evaluate and both write the
   // same value.
@@ -142,6 +149,37 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
 
     Evaluated(W value) {
       this.value = value;
+    }
+  }
+
+  /**
+   * How many entries a tree that holds a {@link LogNode.Join} yields before {@link #flattened}
+   * begins to check for a node met twice, so that a short log pays nothing for the check.
+   */
+  private static final int UNCHECKED_ENTRIES = 256;
+
+  /**
+   * How many nodes {@link #flattened} passes between the ones it remembers. Remembering a node
+   * costs far more than walking over it, so this keeps the check to a small part of the walk.
+   */
+  private static final int CHECKED_EVERY = 64;
+
+  /**
+   * How many times over {@link #flattened} meets the nodes it remembers before it gives way.
+   * Finding and combining each shared sub-tree once costs about as much as walking the tree ten
+   * times, so a log held only a few times is cheaper to flatten.
+   */
+  private static final int REPEATS_ALLOWED = 8;
+
+  /** One sub-tree being combined: its entries so far, and the nodes still to be read. */
+  private static final class Combining<W> {
+    final LogNode<W> owner;
+    final List<W> parts = new ArrayList<>();
+    final ArrayDeque<LogNode<W>> pending = new ArrayDeque<>();
+
+    Combining(LogNode<W> owner) {
+      this.owner = owner;
+      pending.push(owner);
     }
   }
 
@@ -290,16 +328,53 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
       return (W) ev.value;
     }
 
-    // Iterative in-order traversal: collect all leaf/part values left-to-right.
     LogNode<W> root = (LogNode<W>) state;
+    W combined = combined(root);
+    // Publish the result and release the tree so it can be garbage-collected.
+    // Benign race: both threads compute the same value.
+    logState = new Evaluated<>(combined);
+    return combined;
+  }
+
+  /**
+   * Combines the tree's entries left to right.
+   *
+   * <p>A path zipped with itself, or with a path made from it, holds one sub-tree under both sides
+   * of a {@link LogNode.Join}, and each further zip doubles the entries a walk of the tree meets.
+   * So the tree is flattened and combined in one call unless the walk finds itself going over a
+   * node again, and then each sub-tree two parents hold is combined once.
+   */
+  private W combined(LogNode<W> root) {
+    List<W> parts = flattened(root);
+    return parts == null ? combinedOnce(root, sharedIn(root)) : monoid.combineAll(parts);
+  }
+
+  /**
+   * The tree's entries left to right, or null where the walk keeps meeting the same nodes.
+   *
+   * <p>Only a tree with a {@link LogNode.Join} can hold one sub-tree twice, so a tree with none is
+   * walked with no check. In a tree with one, once it has yielded {@link #UNCHECKED_ENTRIES}
+   * entries, every {@link #CHECKED_EVERY}th compound node is remembered, and the walk ends once it
+   * has come to remembered nodes again {@link #REPEATS_ALLOWED} times for each one it remembers. So
+   * the nodes it passes are at most a fixed multiple of the compound nodes the tree holds, beyond
+   * the unchecked start, however the tree is shared.
+   */
+  private @Nullable List<W> flattened(LogNode<W> root) {
+    // Iterative in-order traversal: collect all leaf/part values left-to-right.
     List<W> parts = new ArrayList<>();
     ArrayDeque<LogNode<W>> stack = new ArrayDeque<>();
+    Set<LogNode<W>> remembered = null;
+    boolean joins = false;
+    int compound = 0;
+    int repeats = 0;
     stack.push(root);
     while (!stack.isEmpty()) {
       LogNode<W> node = stack.pop();
       if (node instanceof LogNode.Leaf<W> leaf) {
         parts.add(leaf.value());
-      } else if (node instanceof LogNode.Append<W> append) {
+        continue;
+      }
+      if (node instanceof LogNode.Append<W> append) {
         // Append(left, part): process left sub-tree first, then the raw part.
         // Push part as a Leaf so it is collected after left is fully processed.
         stack.push(new LogNode.Leaf<>(append.part()));
@@ -309,14 +384,102 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
         LogNode.Join<W> join = (LogNode.Join<W>) node;
         stack.push(join.right());
         stack.push(join.left());
+        joins = true;
+      }
+      if (joins && parts.size() > UNCHECKED_ENTRIES && ++compound % CHECKED_EVERY == 0) {
+        if (remembered == null) {
+          remembered = Collections.newSetFromMap(new IdentityHashMap<>());
+        }
+        if (!remembered.add(node) && ++repeats > REPEATS_ALLOWED * remembered.size()) {
+          return null;
+        }
       }
     }
+    return parts;
+  }
 
-    W combined = monoid.combineAll(parts);
-    // Publish the result and release the tree so it can be garbage-collected.
-    // Benign race: both threads compute the same value.
-    logState = new Evaluated<>(combined);
-    return combined;
+  /**
+   * Combines the tree's entries left to right, combining each sub-tree in {@code shared} once and
+   * using its result wherever it appears, so the work grows with the nodes the tree holds and not
+   * with the entries it would flatten to. A shared sub-tree's entries are combined on their own
+   * first. A monoid is associative, so the answer is the same; {@link #written()} says what a sum
+   * of doubles, which only nearly is, may give instead.
+   *
+   * <p>Like {@link #flattened} it keeps its own stacks and never recurses, so a deep tree does not
+   * overflow the call stack.
+   */
+  private W combinedOnce(LogNode<W> root, Set<LogNode<W>> shared) {
+    Map<LogNode<W>, W> known = new IdentityHashMap<>();
+    ArrayDeque<Combining<W>> inProgress = new ArrayDeque<>();
+    inProgress.push(new Combining<>(root));
+    while (true) {
+      Combining<W> current = inProgress.getFirst();
+      LogNode<W> unknown = readUntilUnknown(current, shared, known);
+      if (unknown != null) {
+        // Combine it first, then come back to it here
+        current.pending.push(unknown);
+        inProgress.push(new Combining<>(unknown));
+        continue;
+      }
+      W combined = monoid.combineAll(current.parts);
+      inProgress.pop();
+      if (inProgress.isEmpty()) {
+        return combined;
+      }
+      known.put(current.owner, combined);
+    }
+  }
+
+  /**
+   * Reads the nodes a sub-tree still has pending into its entries, and returns the first shared
+   * sub-tree inside it whose result is not yet known, or null once it has read them all.
+   */
+  private @Nullable LogNode<W> readUntilUnknown(
+      Combining<W> current, Set<LogNode<W>> shared, Map<LogNode<W>, W> known) {
+    while (!current.pending.isEmpty()) {
+      LogNode<W> node = current.pending.pop();
+      if (node instanceof LogNode.Leaf<W> leaf) {
+        current.parts.add(leaf.value());
+      } else if (node != current.owner && shared.contains(node)) {
+        if (!known.containsKey(node)) {
+          return node;
+        }
+        current.parts.add(known.get(node));
+      } else if (node instanceof LogNode.Append<W> append) {
+        current.pending.push(new LogNode.Leaf<>(append.part()));
+        current.pending.push(append.left());
+      } else {
+        LogNode.Join<W> join = (LogNode.Join<W>) node;
+        current.pending.push(join.right());
+        current.pending.push(join.left());
+      }
+    }
+    return null;
+  }
+
+  /** The compound nodes of the tree that more than one parent holds, by identity. */
+  private static <W> Set<LogNode<W>> sharedIn(LogNode<W> root) {
+    Set<LogNode<W>> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+    Set<LogNode<W>> shared = Collections.newSetFromMap(new IdentityHashMap<>());
+    ArrayDeque<LogNode<W>> stack = new ArrayDeque<>();
+    stack.push(root);
+    while (!stack.isEmpty()) {
+      LogNode<W> node = stack.pop();
+      if (node instanceof LogNode.Leaf<W>) {
+        continue;
+      }
+      if (!seen.add(node)) {
+        // Met before, so held by a second parent: its sub-tree has been walked already
+        shared.add(node);
+      } else if (node instanceof LogNode.Append<W> append) {
+        stack.push(append.left());
+      } else {
+        LogNode.Join<W> join = (LogNode.Join<W>) node;
+        stack.push(join.right());
+        stack.push(join.left());
+      }
+    }
+    return shared;
   }
 
   // ===== Terminal Operations =====
@@ -344,6 +507,12 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
 
   /**
    * Returns only the accumulated log, discarding the value.
+   *
+   * <p>The entries are combined left to right, in groups the path's shape decides: a log that both
+   * sides of a zip share may be combined on its own before the entries round it. An associative
+   * monoid gives one answer however they are grouped. A sum of doubles is only nearly associative,
+   * so two shapes of the same entries may round differently. Where large entries cancel out, one
+   * shape may lose a small entry that the other keeps, and the answers may share no digits.
    *
    * @return the accumulated log
    */
@@ -622,7 +791,7 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof WriterPath<?, ?> other)) return false;
     return computeLog().equals(other.computeLog())

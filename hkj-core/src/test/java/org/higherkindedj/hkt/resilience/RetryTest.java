@@ -118,6 +118,57 @@ class RetryTest {
     }
 
     @Test
+    @DisplayName("execute() retries a supplier that returns null, as any failed attempt")
+    void executeRetriesASupplierThatReturnsNull() {
+      RetryPolicy policy = RetryPolicy.fixed(3, Duration.ofMillis(1));
+      AtomicInteger attempts = new AtomicInteger(0);
+
+      assertThatThrownBy(
+              () ->
+                  Retry.execute(
+                      policy,
+                      () -> {
+                        attempts.incrementAndGet();
+                        return null;
+                      }))
+          .isInstanceOf(RetryExhaustedException.class)
+          .hasMessageContaining("3 attempts")
+          .cause()
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("supplier must not return null");
+
+      assertThat(attempts.get()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("execute() throws for a null result at once when the policy does not retry it")
+    void executeThrowsForANullResultThePolicyDoesNotRetry() {
+      RetryPolicy policy = RetryPolicy.fixed(3, Duration.ofMillis(1)).retryOn(IOException.class);
+      AtomicInteger attempts = new AtomicInteger(0);
+
+      assertThatNullPointerException()
+          .isThrownBy(
+              () ->
+                  Retry.execute(
+                      policy,
+                      () -> {
+                        attempts.incrementAndGet();
+                        return null;
+                      }))
+          .withMessage("supplier must not return null");
+
+      assertThat(attempts.get()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("withFixedDelay() refuses a null result too, through execute()")
+    void withFixedDelayRefusesANullResult() {
+      assertThatThrownBy(() -> Retry.withFixedDelay(2, Duration.ofMillis(1), () -> null))
+          .isInstanceOf(RetryExhaustedException.class)
+          .hasRootCauseMessage("supplier must not return null");
+    }
+
+    @Test
     @DisplayName("execute() succeeds on first attempt if no exception")
     void executeSucceedsOnFirstAttempt() {
       RetryPolicy policy = RetryPolicy.fixed(5, Duration.ofMillis(100));

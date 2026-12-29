@@ -1,0 +1,6 @@
+java.util.NoSuchElementException
+    at java.base/java.util.List.getFirst(List.java)
+  > at com.example.orders.ProductionBook.firstItem(ProductionBook.java)
+    at org.higherkindedj.hkt.either.Either.map(Either.java)
+    at org.higherkindedj.hkt.effect.EitherPath.map(EitherPath.java)
+  > at com.example.orders.ProductionBook.label(ProductionBook.java)

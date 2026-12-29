@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 import static org.higherkindedj.hkt.assertions.VTaskPathAssert.assertThatVTaskPath;
 
 import java.util.function.Function;
@@ -237,7 +238,7 @@ class VTaskPathPropertyTest {
     // Verify conversion
     TryPath<Integer> tryPath = path.toTryPath();
     assertThat(tryPath.run().isSuccess()).isTrue();
-    assertThat(tryPath.getOrElse(null)).isEqualTo(value);
+    assertThatTry(tryPath.run()).hasValue(value);
   }
 
   @Property

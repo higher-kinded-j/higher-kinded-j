@@ -104,6 +104,29 @@ final class NullableArgumentCast {
     return annotated(name) ? name : null;
   }
 
+  /**
+   * The type a lambda over a row of an array of arrays declares its parameter as ({@link
+   * ContainerCopy#through}): {@code type}, where it or a type inside it is declared nullable, which
+   * a nullness checker infers the row without. Null where neither is, where {@code type} names a
+   * type variable, which the generated class may not have in scope, and where the class cannot
+   * write the annotation, as {@link #on} leaves such a cast out.
+   *
+   * @param types the round's type utilities, which read a class value against its member's bound
+   * @param elements the round's element utilities, which read a deprecation
+   * @param type the row's type, as the value the copy reads declares it
+   * @param targetPackage the package the generated class is written into
+   * @return the type to declare, or null
+   */
+  static TypeName declared(Types types, Elements elements, TypeMirror type, String targetPackage) {
+    if (ProcessorUtils.namesTypeVariable(type)
+        || !(NullableAnnotations.nullableHere(type)
+            || NullableAnnotations.hasNullableTypeArgument(type))) {
+      return null;
+    }
+    TypeName name = ProcessorUtils.typeNameOf(types, elements, type, targetPackage);
+    return annotated(name) ? name : null;
+  }
+
   /** Whether a type annotation is written anywhere in {@code type}. */
   private static boolean annotated(TypeName type) {
     return !type.annotations().isEmpty() || inside(type).anyMatch(NullableArgumentCast::annotated);

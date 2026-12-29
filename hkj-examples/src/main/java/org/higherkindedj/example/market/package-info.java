@@ -12,6 +12,8 @@
  *   <li>{@link org.higherkindedj.hkt.vstream.VStream} — Lazy, pull-based streaming
  *   <li>{@link org.higherkindedj.hkt.vstream.VStreamPar} — Concurrent stream merging and parallel
  *       processing
+ *   <li>{@link org.higherkindedj.hkt.vstream.VStream#windowByTime} — Windows by each tick's own
+ *       time
  *   <li>{@link org.higherkindedj.hkt.vstream.VStreamThrottle} — Rate-limited emission
  *   <li>{@link org.higherkindedj.hkt.vtask.Par} — Parallel combinator (map2 for concurrent lookups)
  *   <li>{@link org.higherkindedj.hkt.vtask.Scope} — Structured concurrency for alert dispatch

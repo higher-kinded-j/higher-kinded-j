@@ -324,11 +324,12 @@ solutions/
 ├── effect/                     (2 solutions)
 │   ├── Tutorial01_EffectPathBasics_Solution.java
 │   └── Tutorial02_EffectPathAdvanced_Solution.java
-├── transformers/               (4 solutions)
+├── transformers/               (5 solutions)
 │   ├── Tutorial01_WhenPathIsNotEnough_Solution.java
 │   ├── Tutorial02_AsyncWithAbsence_Solution.java
 │   ├── Tutorial03_StackingTransformers_Solution.java
-│   └── Tutorial04_PolymorphicCapabilities_Solution.java
+│   ├── Tutorial04_PolymorphicCapabilities_Solution.java
+│   └── Tutorial05_EffectContexts_Solution.java
 ├── concurrency/                (10 solutions)
 │   ├── TutorialVTask_Solution.java
 │   ├── TutorialVTaskPath_Solution.java
@@ -391,10 +392,10 @@ solutions/
 │   ├── Tutorial05_ProgramInspection_Solution.java
 │   └── Tutorial06_AdvancedInterpreters_Solution.java
 └── resilience/                 (4 solutions)
-    ├── Tutorial01_CircuitBreaker_Solution.java
-    ├── Tutorial02_Saga_Solution.java
+    ├── Tutorial01_PathResilience_Solution.java
+    ├── Tutorial02_CircuitBreaker_Solution.java
     ├── Tutorial03_RetryBulkheadResilience_Solution.java
-    └── Tutorial04_PathResilience_Solution.java
+    └── Tutorial04_Saga_Solution.java
 ```
 
 Each solution file:

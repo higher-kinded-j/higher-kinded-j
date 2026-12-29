@@ -19,6 +19,8 @@ Traditional optics work brilliantly with clean, valid data. Real-world applicati
 
 Each extension plays the part of a null check, or an `if` on a validation result, written once around a lens or traversal call. A `null` or a failed step comes back as a `Maybe`, `Either`, `Validated` or `Try` value. The extensions catch nothing themselves: for `modifyTry`, wrap the throwing call in `Try.of`, and its exception arrives as a `Try` failure.
 
+Under NullAway, a lambda you hand an extension over a nullable focus may need its parameter declared, where it returns a generic call, as [What a nullness checker sees](../hkts/core-concepts.md#what-a-nullness-checker-sees) explains.
+
 ---
 
 ## Part 1: Lens Extensions

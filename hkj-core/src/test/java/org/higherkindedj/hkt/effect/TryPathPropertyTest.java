@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
 import java.util.function.Function;
 import net.jqwik.api.*;
@@ -164,7 +165,7 @@ class TryPathPropertyTest {
     TryPath<String> result = success.map(f);
 
     assertThat(result.run().isSuccess()).isTrue();
-    assertThat(result.getOrElse(null)).isEqualTo(f.apply(value));
+    assertThatTry(result.run()).hasValue(f.apply(value));
   }
 
   @Property
@@ -179,7 +180,7 @@ class TryPathPropertyTest {
     TryPath<Integer> result = pathA.zipWith(pathB, Integer::sum);
 
     assertThat(result.run().isSuccess()).isTrue();
-    assertThat(result.getOrElse(null)).isEqualTo(a + b);
+    assertThatTry(result.run()).hasValue(a + b);
   }
 
   @Property
@@ -205,7 +206,7 @@ class TryPathPropertyTest {
     TryPath<Integer> result = failure.recover(e -> fallbackValue);
 
     assertThat(result.run().isSuccess()).isTrue();
-    assertThat(result.getOrElse(null)).isEqualTo(fallbackValue);
+    assertThatTry(result.run()).hasValue(fallbackValue);
   }
 
   @Property
@@ -218,7 +219,7 @@ class TryPathPropertyTest {
     TryPath<Integer> result = success.recover(e -> fallbackValue);
 
     assertThat(result.run().isSuccess()).isTrue();
-    assertThat(result.getOrElse(null)).isEqualTo(value);
+    assertThatTry(result.run()).hasValue(value);
   }
 
   @Property

@@ -5,11 +5,17 @@ package org.higherkindedj.hkt.vtask;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.awaitility.Awaitility.await;
 
 import java.io.IOException;
 import java.nio.channels.spi.AbstractInterruptibleChannel;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -371,13 +377,13 @@ class CallerTimeoutTest {
   @Test
   @DisplayName("takes the timer of a task that ended in time out of the queue")
   void takesAnUnusedTimerOutOfTheQueue() {
-    int queued = CallerTimeout.TIMER.getQueue().size();
+    int queued = CallerTimeout.TIMER.waiting();
 
     for (int i = 0; i < 100; i++) {
       VTask.succeed(i).timeout(Duration.ofHours(1)).run();
     }
 
-    assertThat(CallerTimeout.TIMER.getQueue()).hasSize(queued);
+    assertThat(CallerTimeout.TIMER.waiting()).isEqualTo(queued);
   }
 
   @Test
@@ -459,6 +465,92 @@ class CallerTimeoutTest {
     } finally {
       channel.release.countDown();
       assertThat(blocked.join(BLOCKED)).as("the blocked worker stopped").isTrue();
+    }
+  }
+
+  @Test
+  @DisplayName("runs out while every carrier is kept busy by the tasks being timed out")
+  void runsOutWhileEveryCarrierIsBusy() throws Exception {
+    // More callers than carriers, each spinning until its timeout's interrupt reaches it: an
+    // interrupt sent from a virtual thread would wait for a carrier none of them gives up, as would
+    // a timer whose lock one of them is next in line for
+    int callers = 2 * Runtime.getRuntime().availableProcessors();
+    Duration giveUp = Duration.ofSeconds(3);
+    VTask<String> spinning =
+        () -> {
+          long end = System.nanoTime() + giveUp.toNanos();
+          while (!Thread.currentThread().isInterrupted() && System.nanoTime() - end < 0) {
+            Thread.onSpinWait();
+          }
+          return "gave up";
+        };
+    Queue<Duration> ranFor = new ConcurrentLinkedQueue<>();
+    List<Thread> threads = new ArrayList<>();
+
+    for (int i = 0; i < callers; i++) {
+      threads.add(
+          Thread.ofVirtual()
+              .start(
+                  () -> {
+                    long start = System.nanoTime();
+                    catchThrowable(spinning.timeout(Duration.ofMillis(50))::execute);
+                    ranFor.add(Duration.ofNanos(System.nanoTime() - start));
+                  }));
+    }
+    for (Thread thread : threads) {
+      assertThat(thread.join(giveUp.multipliedBy(2))).isTrue();
+    }
+
+    assertThat(ranFor).hasSize(callers).allSatisfy(ran -> assertThat(ran).isLessThan(giveUp));
+  }
+
+  @Test
+  @DisplayName("sends each interrupt from a daemon platform thread, kept for the next one")
+  void sendsInterruptsFromDaemonPlatformThreads() {
+    for (int i = 0; i < 3; i++) {
+      catchThrowable(
+          VTask.of(CallerTimeoutTest::ignoreBlocked).timeout(Duration.ofMillis(1))::execute);
+    }
+
+    assertThat(Thread.getAllStackTraces().keySet())
+        .filteredOn(thread -> thread.getName().equals("hkj-vtask-timeout-expiry"))
+        .isNotEmpty()
+        .allSatisfy(
+            expiry -> {
+              assertThat(expiry.isVirtual()).isFalse();
+              assertThat(expiry.isDaemon()).isTrue();
+              assertThat(expiry.getPriority()).isEqualTo(Thread.NORM_PRIORITY);
+              assertThat(expiry.getContextClassLoader())
+                  .isSameAs(CallerTimeout.class.getClassLoader());
+            });
+    assertThat(CallerTimeout.EXPIRY.getPoolSize())
+        .as("threads kept for the next expiry")
+        .isPositive();
+  }
+
+  @Test
+  @DisplayName("still runs out when no platform thread can be started for its interrupt")
+  void runsOutWhenNoPlatformThreadCanBeStarted() throws Exception {
+    ThreadFactory working = CallerTimeout.EXPIRY.getThreadFactory();
+    long keepAlive = CallerTimeout.EXPIRY.getKeepAliveTime(TimeUnit.NANOSECONDS);
+    // A parked thread would take the expiry, so the pool must have none to offer
+    CallerTimeout.EXPIRY.setKeepAliveTime(1, TimeUnit.MILLISECONDS);
+    try {
+      await().atMost(Duration.ofSeconds(5)).until(() -> CallerTimeout.EXPIRY.getPoolSize() == 0);
+      // As the pool finds it when the process is at its limit of native threads
+      CallerTimeout.EXPIRY.setThreadFactory(
+          runnable -> {
+            throw new OutOfMemoryError("unable to create native thread");
+          });
+
+      long start = System.nanoTime();
+      assertThatThrownBy(
+              VTask.of(CallerTimeoutTest::ignoreBlocked).timeout(Duration.ofMillis(10))::execute)
+          .isInstanceOf(TimeoutException.class);
+      assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+    } finally {
+      CallerTimeout.EXPIRY.setThreadFactory(working);
+      CallerTimeout.EXPIRY.setKeepAliveTime(keepAlive, TimeUnit.NANOSECONDS);
     }
   }
 

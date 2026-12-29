@@ -628,7 +628,7 @@ public VTaskPath<EnrichedUser> getEnrichedUser(@PathVariable String id) {
 
 #### The Request's Context {#the-requests-context}
 
-The path runs on a thread of its own, and the starter carries the request's registered `ScopedValue` keys onto it. Bind a key in a servlet filter, as [Establishing Security Context](../effect/context_security.md#establishing-security-context) does, and the path's steps read it:
+The path runs on a thread of its own, and the starter carries the request's registered `ScopedValue` keys, and its registered thread-locals, onto it. Bind a key in a servlet filter, as [Establishing Security Context](../effect/context_security.md#establishing-security-context) does, and the path's steps read it:
 
 <!-- verify -->
 ```java
@@ -645,7 +645,17 @@ public VTaskPath<Profile> getProfile(@PathVariable String id) {
 - **Who reads them:** every step, the work under a timeout, each task `Par` or `Scope` forks, and code that runs while the response is written, such as a serialiser.
 - **What loses them again:** work that an operator puts on a thread of its own, as `detachOnCancel` and a stream's `parEvalMapUnordered` do. [Which threads see a binding](../monads/context_scoped.md#which-threads-see-a-binding) lists these operators.
 - **Which keys cross:** the library's [`RequestContext`](../effect/context_request.md) and [`SecurityContext`](../effect/context_security.md) register theirs. [Register a key of your own](../monads/context_scoped.md#a-key-of-your-own) to carry it too. An unregistered key reads as unbound in the path, and the [`hkj-structured-jdk25` module](../tooling/preview_engine.md) does not change that.
-- **What does not cross:** a plain `ThreadLocal`, such as the logging MDC and, by default, Spring Security's `SecurityContextHolder`. Read what you need from one in the controller method, before you build the path. A lambda you give the path runs on the path's thread.
+- **What does not cross:** a `ThreadLocal` nobody registered, such as the logging MDC and, by default, Spring Security's `SecurityContextHolder`. Read what you need from it in the controller method, before you build the path, or register it. Registering suits the MDC, but not `SecurityContextHolder` as it is. A lambda you give the path runs on the path's thread.
+
+[Register a `ThreadLocal`](../monads/context_scoped.md#a-thread-local-of-your-own) in a bean, and the starter carries it as it carries a key. Spring closes the registration with the application context:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/spring/RequestContextBookTest.java:mdc_bean}}
+```
+
+The first of the three functions is `read`. The path and each fork hold the very object it gives. A `read` that gives the thread's own object, as a `ThreadLocal`'s `get` does, shares it with the request's thread. That thread goes on to serve other requests while the path runs, so copy a mutable value, as `MDC::getCopyOfContextMap` does. The starter carries only what `ContextPropagation` registers, and reads no other registry, so a `ThreadLocal` registered with Micrometer's `ContextRegistry` needs its own `ContextPropagation.registerThreadLocal` call.
+
+Spring Security's `SecurityContextHolder.getContext` makes an empty context when the thread holds none, and that context can change, so it does not suit a registration as it is. Read the user in the controller method instead, or bind it to the library's `SecurityContext` keys in a filter, as [Establishing Security Context](../effect/context_security.md#establishing-security-context) does.
 
 The starter runs a returned `IOPath` or `FreePath` on the request's thread, so it sees every binding and every `ThreadLocal`. It carries nothing to a `CompletableFuturePath`, whose work starts before the method returns.
 
@@ -672,7 +682,9 @@ public VStreamPath<User> streamUsers() {
 3. Each element is written as an SSE `data:` event with JSON payload
 4. A completion event is sent when the stream ends
 5. On error, an SSE error event is sent
-6. If the client disconnects, the request times out or an element fails to serialise, the stream is closed, so its finalisers run
+6. If the request times out, the client disconnects or an element fails to serialise, the stream is closed, so its finalisers run
+
+A timeout interrupts a pull still waiting for the next element. Let that interrupt end the pull: one that catches it and waits on keeps the stream open. A client that leaves a quiet stream is noticed only when the stream next writes, so without a timeout the stream stays open until then.
 
 #### Parameterised Streams
 
@@ -684,6 +696,25 @@ public VStreamPath<TickEvent> streamTicks(@RequestParam(defaultValue = "10") int
     // Infinite stream limited by take(count)
 }
 ```
+
+#### Events with an Id or a Name
+
+An element that is Spring's `ServerSentEvent` gives its event an id, a name, a retry time or a comment. Its data is the JSON payload, so a `String` arrives in quotes:
+
+<!-- verify -->
+```java
+@GetMapping(value = "/users/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+public VStreamPath<ServerSentEvent<User>> streamUserEvents() {
+    return vtUserService.streamAllUsers()
+        .map(user -> ServerSentEvent.builder(user).id(user.id()).event("user").build());
+}
+```
+
+A browser's `EventSource` gives a named event to `addEventListener("user", …)`, not to `onmessage`, and drops an event that has no data.
+
+It also connects again when a stream ends, and is sent the whole stream again. If the stream has finished, have the page call the `EventSource`'s `close()` when the starter's `complete` event arrives. If there is more to come, have the controller method read the `Last-Event-ID` header, which holds the last id the browser saw. The retry time is how long the browser waits before it connects again.
+
+Leave the names `complete` and `error` to the starter, which ends a stream with them. Its [own client](declarative_http_clients.md#streaming-with-vstreampath) completes at the first and fails at the second, and takes only the data of any other event.
 
 **Key advantages:**
 - No WebFlux, no Reactor, no Flux: just imperative code that streams
@@ -724,6 +755,8 @@ X-Hkj-Warnings: [{"row":17,"message":"duplicate SKU skipped"}]
 
 {"imported": 240, "skipped": 1}
 ```
+
+A server limits the size of its response headers, so `X-Hkj-Warnings` holds at most 4096 bytes. Past that it keeps the leading warnings that fit, and a second header, `X-Hkj-Warnings-Omitted`, says how many were left out. Change the limit with `hkj.web.warnings-header-max-bytes`. If a caller needs every warning, put them in the body.
 
 Disable the handler with `hkj.web.either-or-both-path-enabled: false` (default: `true`).
 
@@ -1266,11 +1299,16 @@ Track functional programming patterns in production with built-in Actuator integ
 hkj:
   actuator:
     metrics-enabled: true               # Enable metrics tracking (default: true)
+    circuit-breaker-open-status: UP     # Health status while a breaker is open (default: UP)
 
 management:
   health:
     hkj-async:
       enabled: true                     # Async executor health indicator (default: true)
+    hkj-circuit-breakers:
+      enabled: true                     # Circuit breaker health indicator (default: true)
+    hkj-virtual-threads:
+      enabled: true                     # VTaskPath and VStreamPath error rates (default: true)
   endpoints:
     web:
       exposure:
@@ -1278,6 +1316,10 @@ management:
 ```
 
 The `hkj-async` health indicator only registers when your application defines an `Executor` bean named `hkjAsyncExecutor` (see [Async Executor Configuration](#async-executor-configuration)); without that bean there is nothing to monitor. Any `Executor` is accepted: a `ThreadPoolTaskExecutor` reports full pool statistics, while other types (e.g. a virtual-thread executor) report `UP` with a `type` detail (or `DOWN` if shut down).
+
+The `hkj-circuit-breakers` indicator registers when your application defines a `CircuitBreaker` bean. It lists each breaker under its bean name, with its status and its call counts. An open breaker leaves the indicator `UP`. The breaker is guarding against a dependency that is failing, and Spring Boot answers both `DOWN` and `OUT_OF_SERVICE` with a 503, which would take this instance out of service too. To report an open breaker as another status, set `hkj.actuator.circuit-breaker-open-status`.
+
+The `hkj-virtual-threads` indicator reports `DOWN` when more than half of the `VTaskPath` responses, or of the `VStreamPath` ones, failed. Set `hkj.virtual-threads.health-error-threshold` to change that share.
 
 ### Available Metrics
 
@@ -1290,6 +1332,8 @@ The starter automatically tracks:
 - **EffectBoundary metrics:** Free-program execution counts and durations (via `ObservableEffectBoundary`)
 - **Thread pool health:** Active threads, queue size, saturation (requires a `hkjAsyncExecutor` bean)
 - **Resilience metrics:** Each `CircuitBreaker` bean's state and calls by outcome, and each `Bulkhead` bean's active calls and free permits, tagged with the bean's name
+- **Retry metrics:** `hkj.retry.retries` counts the attempts that failed and were to be tried again, and `hkj.retry.exhausted` the retries that ran out of attempts, tagged with the error's type
+- **Circuit breaker health:** Each breaker's status and call counts (requires a `CircuitBreaker` bean)
 
 ### Custom HKJ Endpoint
 
@@ -1349,7 +1393,8 @@ Response (metric keys are `either`, `validated`, `eitherT`, `vtask`, and `vstrea
       "successCount": 120,
       "errorCount": 5,
       "totalCount": 125,
-      "successRate": 0.960
+      "successRate": 0.960,
+      "abortedCount": 2
     }
   }
 }
@@ -1363,13 +1408,19 @@ Export metrics to Prometheus for monitoring and alerting:
 
 ```yaml
 management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        hkj.vtask.duration: true
   prometheus:
     metrics:
       export:
         enabled: true
 ```
 
-The Micrometer meter names are `hkj.either.invocations`, `hkj.validated.invocations`, `hkj.either_t.invocations`, `hkj.either_t.async.duration`, `hkj.vtask.invocations`, `hkj.vtask.duration`, and `hkj.vstream.invocations` (Prometheus renders the dots as underscores):
+The p95 query needs histogram buckets, which a timer publishes only where `percentiles-histogram` is on for it.
+
+The main Micrometer meters are `hkj.either.invocations`, `hkj.validated.invocations`, `hkj.vtask.invocations`, `hkj.vtask.duration` and `hkj.vstream.invocations` for the handlers, and `hkj.retry.retries` and `hkj.retry.exhausted` for retries. Prometheus renders the dots as underscores:
 
 ```promql
 # EitherPath error rate
@@ -1462,6 +1513,8 @@ void shouldHandleAsyncCompletableFuturePathResponse() throws Exception {
         .andExpect(jsonPath("$.id").value("1"));
 }
 ```
+
+Spring Boot's `MockMvc` prints every exchange, and shows the text if the test fails. The starter answers a `CompletableFuturePath`, `VTaskPath` or `VStreamPath` on a thread of its own, so the first `perform` can print while that thread writes the response. The printer then reads headers as they change, and now and then the test fails with a `NullPointerException` or a `ConcurrentModificationException` from `MockHttpServletResponse`. Put `@AutoConfigureMockMvc(print = MockMvcPrint.NONE)` on such a test class to turn the printing off.
 
 ### Slice Testing with `@WebMvcTest` {#slice-testing-with-webmvctest}
 
@@ -1570,19 +1623,19 @@ See the [Migration Guide](./migrating_to_functional_errors.md) for a complete st
 The starter uses Spring Boot 4.x auto-configuration:
 
 ```java
-@AutoConfiguration
+@AutoConfiguration(after = HkjAutoConfiguration.class)
 @ConditionalOnClass({DispatcherServlet.class, Kind.class})
 @ConditionalOnWebApplication(type = SERVLET)
-public class HkjWebMvcAutoConfiguration implements WebMvcConfigurer {
+public class HkjWebMvcAutoConfiguration {
 
-    @Override
-    public void addReturnValueHandlers(List<HandlerMethodReturnValueHandler> handlers) {
-        handlers.add(new EitherPathReturnValueHandler(properties));
-        handlers.add(new ValidationPathReturnValueHandler(properties));
-        handlers.add(new CompletableFuturePathReturnValueHandler(properties));
+    @Bean
+    static HandlersFirst hkjReturnValueHandlers(...) {
+        // a BeanPostProcessor that puts the handlers in front of Spring's own
     }
 }
 ```
+
+The handlers go in front of Spring's own, whoever sets up Spring MVC: Spring Boot, a library such as `htmx-spring-boot`, or `@EnableWebMvc`. Turn one off with its `hkj.web.*-path-enabled` property. Do that too when a `WebMvcConfigurer` of yours adds a handler for the same type, because the starter's answers first.
 
 Auto-configuration activates when:
 - `hkj-core` is on the classpath
@@ -1684,6 +1737,7 @@ Yes. With Bean Validation on the classpath, a failed `@Valid` request gets the s
 - [Either Monad](../monads/either_monad.md) - Comprehensive Either usage
 - [Validated Monad](../monads/validated_monad.md) - Validation patterns
 - [Effect Path API](../effect/path_types.md) - Path types and async composition
+- [Capstone: Placing an Order](../effect/capstone.md#spring-boundary) - One service method behind one endpoint, with a status for each of its errors
 - [Migration Guide](./migrating_to_functional_errors.md) - Step-by-step migration
 - [Bean Validation and Views](bean_validation_and_views.md) - `@Valid` requests and view-returning controllers
 - [Configuration Guide](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/CONFIGURATION.md) - Complete configuration options

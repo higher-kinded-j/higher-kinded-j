@@ -246,7 +246,7 @@ The Effect Path version pays nothing for that polymorphism it never uses, and re
 - [MTL Capabilities](mtl_capabilities.md), the conceptual reference for capability-based effects
 - [Combining Capabilities](mtl_combining.md), the full mechanics of multi-capability functions and concrete instances
 - [Stack Archetypes](archetypes.md), seven named patterns covering most enterprise composition needs
-- [Effect Path API Capstone](../effect/capstone_focus_effect.md), the equivalent worked example for the Path API
+- [Worked Example: Effects Meet Optics](../effect/capstone_focus_effect.md), the equivalent worked example for the Path API
 - [Migration Cookbook](migration_cookbook.md), side-by-side translations between the styles shown here
 ~~~
 

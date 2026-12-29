@@ -16,6 +16,7 @@ import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.reader.Reader;
 import org.higherkindedj.optics.Getter;
 import org.higherkindedj.optics.focus.FocusPath;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A fluent path wrapper for {@link Reader} computations.
@@ -57,12 +58,11 @@ import org.higherkindedj.optics.focus.FocusPath;
  * <pre>{@code
  * record AppConfig(String dbUrl, int timeout) {}
  *
- * ReaderPath<AppConfig, Connection> connect = ReaderPath.asks(AppConfig::dbUrl)
- *     .via(url -> ReaderPath.asks(cfg ->
- *         DriverManager.getConnection(url, cfg.timeout())));
+ * ReaderPath<AppConfig, String> target = ReaderPath.asks(AppConfig::dbUrl)
+ *     .via(url -> ReaderPath.asks((AppConfig cfg) -> url + "?timeout=" + cfg.timeout()));
  *
  * // Run with environment
- * Connection conn = connect.run(new AppConfig("jdbc:...", 30));
+ * String address = target.run(new AppConfig("jdbc:...", 30));
  * }</pre>
  *
  * @param <R> the environment type
@@ -402,7 +402,7 @@ public final class ReaderPath<R, A> implements Chainable<ReaderPath<? super R, ?
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof ReaderPath<?, ?> other)) return false;
     return reader.equals(other.reader);

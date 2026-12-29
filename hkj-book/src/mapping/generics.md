@@ -55,7 +55,7 @@ A chained call such as `PageMappingImpl.<String>instance().build(tags)` gives Ja
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/mapping/GenericsBook.java:threaded_inferred}}
 ```
 
-Multi-parameter and bounded specs thread too (`ResultMapping<E, A>`, `RankedMapping<T extends Number>`), and a same-typed `default` leaf (`ValidatedPrism<T, T>`) is applied to each element. A threaded spec nests as well. The processor matches `Page<Integer>` against `Page<T>`, so a field of that type uses `PageMappingImpl.<Integer>instance()`, and a generic outer spec passes its own variable straight through, as `PageMappingImpl.<T>instance()`. A bounded spec nests only where each argument lies within its bound, as [A bounded spec covers only what its bounds admit](rules.md#generic-spec-bounds) says.
+Multi-parameter and bounded specs thread too (`ResultMapping<E, A>`, `RankedMapping<T extends Number>`), and a same-typed `default` leaf (`ValidatedPrism<T, T>`) is applied to each element. A threaded spec nests as well. The processor matches `Page<Integer>` against `Page<T>`, so a field of that type uses `PageMappingImpl.<Integer>instance()`, and a generic outer spec passes its own variable straight through, as `PageMappingImpl.<T>instance()`. So the pair has to name [every type parameter the spec declares](rules.md#generic-boundaries). A bounded spec nests only where each argument lies within its bound, as [A bounded spec covers only what its bounds admit](rules.md#generic-spec-bounds) says.
 
 ---
 
@@ -77,7 +77,7 @@ A chained `of(...)` infers its type arguments from the prisms alone. Where no le
 `of(...)` takes one prism per abstract leaf, in the order the spec declares the leaves. Two leaves of the same type swap without a compile error, and each value then parses through the other's leaf, perhaps to a wrong value with no error at all. The generated `of(opens, closes)` names each parameter after its leaf, so your IDE's parameter hints show the order.
 ~~~
 
-Where a record nests an element-mapped spec, the processor composes it, so a `MailingList(Page<EmailAddress> entries)` reports `entries.items.1: not an email address`. [How an element-mapped spec nests](rules.md#element-mapped-nesting) says what supplies each prism.
+Where a record nests an element-mapped spec, or a merge fills through one, the processor composes it, so a `MailingList(Page<EmailAddress> entries)` reports `entries.items.1: not an email address`. [How an element-mapped spec nests](rules.md#element-mapped-nesting) says what supplies each prism.
 
 ~~~admonish note title="The most specific spec is used"
 Of this page's specs, the most specific maps a pair: `CustomerPageMapping` and `TagPageMapping` their own, `PageMapping` any other page of one element type, and `CodecPageMapping` the rest, as [the most specific spec is used](rules.md#generic-spec-precedence) says.

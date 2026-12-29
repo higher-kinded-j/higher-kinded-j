@@ -470,7 +470,7 @@ class VStreamEachTest {
 
       Maybe<VStream<Integer>> maybeResult = MAYBE.narrow(result);
       assertThat(maybeResult.isJust()).isTrue();
-      assertThat(maybeResult.orElse(null).toList().run()).containsExactly(2, 4, 6);
+      assertThat(maybeResult.get().toList().run()).containsExactly(2, 4, 6);
     }
 
     @Test

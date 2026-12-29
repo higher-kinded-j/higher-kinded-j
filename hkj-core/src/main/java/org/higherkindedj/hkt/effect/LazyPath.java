@@ -12,11 +12,13 @@ import org.higherkindedj.hkt.effect.capability.Combinable;
 import org.higherkindedj.hkt.effect.capability.Deferred;
 import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.id.Id;
+import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.lazy.Lazy;
 import org.higherkindedj.hkt.lazy.ThrowableSupplier;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A fluent path wrapper for {@link Lazy} computations.
@@ -338,12 +340,24 @@ public final class LazyPath<A> implements Chainable<LazyPath<?>, A>, Deferred<A>
   /**
    * Converts to an IOPath.
    *
-   * <p>The IO will force evaluation when run.
+   * <p>The IO forces evaluation when run. Checked exceptions reach the IOPath as thrown. An {@link
+   * InterruptedException} also sets the calling thread's interrupt status. A throwable outside
+   * {@link Exception} and {@link Error} is wrapped in a {@link RuntimeException}.
    *
    * @return an IOPath that produces the same value
    */
   public IOPath<A> toIOPath() {
-    return new IOPath<>(this::get);
+    return new IOPath<>(
+        IO.fromCallable(
+            () -> {
+              try {
+                return lazy.force();
+              } catch (Exception | Error failure) {
+                throw failure;
+              } catch (Throwable failure) {
+                throw new RuntimeException("LazyPath computation failed", failure);
+              }
+            }));
   }
 
   /**
@@ -386,7 +400,7 @@ public final class LazyPath<A> implements Chainable<LazyPath<?>, A>, Deferred<A>
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof LazyPath<?> other)) return false;
     return lazy.equals(other.lazy);

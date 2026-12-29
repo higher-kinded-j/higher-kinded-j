@@ -23,7 +23,7 @@ dependencies {
   testImplementation(libs.spring.boot.starter.test)
   testImplementation(libs.spring.boot.thymeleaf)
   testImplementation(libs.thymeleaf.spring6)
-  testImplementation(libs.archunit.junit5)
+  testImplementation(libs.archunit)
   testImplementation(platform(libs.junit.bom))
   testImplementation(libs.junit.jupiter)
   testRuntimeOnly(libs.junit.platform.launcher)
@@ -47,7 +47,7 @@ mavenPublishing {
     name.set("Higher-Kinded-J Spring Boot Thymeleaf")
     description.set(
       "A Thymeleaf dialect that lets Spring Boot templates read Higher-Kinded-J types, such as " +
-        "a Maybe through #maybe")
+        "a Maybe through hkj:just and #maybe")
     url.set("https://github.com/higher-kinded-j/higher-kinded-j")
 
     licenses {

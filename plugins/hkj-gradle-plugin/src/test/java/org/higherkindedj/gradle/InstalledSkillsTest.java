@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import org.higherkindedj.gradle.InstalledSkills.Notice;
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +18,24 @@ import org.junit.jupiter.api.io.TempDir;
 
 @DisplayName("InstalledSkills")
 class InstalledSkillsTest {
+
+  @Test
+  @DisplayName("folders are named once each, without a blank one, in a normal form")
+  void folders_areNormalised() {
+    assertThat(
+            InstalledSkills.folders(
+                List.of(
+                    " .claude/skills ",
+                    "./.claude/skills",
+                    ".claude/skills/",
+                    "",
+                    ".agents/skills")))
+        .containsExactly(".claude/skills", ".agents/skills");
+    assertThat(InstalledSkills.folders(List.of(".claude\\skills\\", ".\\.claude\\skills")))
+        .containsExactly(".claude/skills");
+    assertThat(InstalledSkills.folders(List.of(".", "a/..", ".agents/skills")))
+        .containsExactly(".agents/skills");
+  }
 
   @Nested
   @DisplayName("the stamp")

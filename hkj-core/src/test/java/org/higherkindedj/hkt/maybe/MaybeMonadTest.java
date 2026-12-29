@@ -66,7 +66,12 @@ class MaybeMonadTest extends MaybeTestBase {
         .<Integer>instance(monad)
         .<String>withKind(validKind)
         .withMonadOperations(
-            validKind2, validMapper, validFlatMapper, validFunctionKind, validCombiningFunction)
+            validKind2,
+            validMapper,
+            validFlatMapper,
+            validFunctionKind,
+            validCombiningFunction,
+            equalityChecker)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS, Category.EXCEPTIONS);
   }
 

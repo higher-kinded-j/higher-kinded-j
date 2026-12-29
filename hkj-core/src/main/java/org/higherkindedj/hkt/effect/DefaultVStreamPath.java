@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.effect;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Objects;
@@ -24,6 +25,8 @@ import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vstream.VStreamPar;
 import org.higherkindedj.hkt.vstream.VStreamReactive;
 import org.higherkindedj.hkt.vstream.VStreamThrottle;
+import org.higherkindedj.hkt.vstream.Watermark;
+import org.higherkindedj.hkt.vstream.Windowed;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.optics.focus.AffinePath;
 import org.higherkindedj.optics.focus.FocusPath;
@@ -290,6 +293,12 @@ public record DefaultVStreamPath<A>(VStream<A> stream) implements VStreamPath<A>
       int size, Function<? super NonEmptyList<A>, ? extends List<B>> f) {
     Objects.requireNonNull(f, "f must not be null");
     return new DefaultVStreamPath<>(stream.mapChunked(size, f));
+  }
+
+  @Override
+  public VStreamPath<Windowed<A>> windowByTime(
+      Duration size, Function<? super A, Instant> timeOf, Watermark watermark) {
+    return new DefaultVStreamPath<>(stream.windowByTime(size, timeOf, watermark));
   }
 
   @Deprecated(since = "0.6.0", forRemoval = true)

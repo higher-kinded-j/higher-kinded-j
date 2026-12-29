@@ -43,6 +43,28 @@ import re
 
 import postprocess_seo
 
+# The IndexNow key: 8 to 128 letters, digits and dashes.
+INDEXNOW_KEY_RE = re.compile(r"[A-Za-z0-9-]{8,128}")
+
+
+def indexnow_key() -> str:
+    """The site's IndexNow key, from ``indexnow-key.txt`` beside this script: the
+    file's text, less any trailing newlines."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "indexnow-key.txt")
+    if not os.path.isfile(path):
+        raise SystemExit(f"Error: {path} does not exist")
+    with open(path, encoding="utf-8", newline="") as fh:
+        key = fh.read().rstrip("\n")
+    if not INDEXNOW_KEY_RE.fullmatch(key):
+        raise SystemExit(f"Error: {path} does not hold an IndexNow key")
+    return key
+
+
+# The deploy serves the key from the root as {key}.txt, so KEPT names that file;
+# the deploy and indexnow_ping.py read the key from here too.
+INDEXNOW_KEY = indexnow_key()
+
+
 # The root files deploy-mdbook-versioned.yml writes, and those git and GitHub
 # Pages keep there. A file the deploy starts writing to the root belongs here
 # too, or a later run deletes it.
@@ -53,12 +75,14 @@ KEPT = frozenset(
         "CNAME",
         "404.html",
         "announcement.json",
+        "googleccde36dfc0d61673.html",
         "index.html",
         "llms-full.txt",
         "llms.txt",
         "preview.png",
         "robots.txt",
         "versions.json",
+        INDEXNOW_KEY + ".txt",
     }
 )
 

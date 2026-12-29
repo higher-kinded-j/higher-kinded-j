@@ -12,6 +12,7 @@ import org.higherkindedj.hkt.resilience.Retry;
 import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
+import org.higherkindedj.hkt.resilience.RetrySignal;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -78,7 +79,8 @@ public final class ExchangeRetry {
    * The exchange, repeated as this retry says. The retry a client starts with gives it back as it
    * is.
    *
-   * @param exchange makes the HTTP call; must not be null
+   * @param exchange makes the HTTP call; must not be null, and must not return null: a null result
+   *     fails that attempt, so the call is made again as for any other failure the policy retries
    * @param <T> what the exchange returns
    * @return an exchange that repeats {@code exchange} as this retry says
    * @throws NullPointerException if exchange is null
@@ -118,9 +120,10 @@ public final class ExchangeRetry {
   /**
    * An error response {@code retryOn} selected, as the policy sees it: a failure whose cause is the
    * response's exception, and whose hint is the response's {@code Retry-After}. A retry listener
-   * reads the status from its message or its cause.
+   * reads the response's exception from {@link RetrySignal#selected()}.
    */
-  private static final class SelectedResponse extends RuntimeException implements RetryAfterHint {
+  private static final class SelectedResponse extends RuntimeException
+      implements RetryAfterHint, RetrySignal {
 
     @Serial private static final long serialVersionUID = 1L;
 
@@ -130,6 +133,11 @@ public final class ExchangeRetry {
       // Stackless, as a retry throws one each attempt: the cause carries the trace
       super(null, response, false, false);
       this.response = response;
+    }
+
+    @Override
+    public Object selected() {
+      return response;
     }
 
     // Built when a listener or a log asks, never on each attempt

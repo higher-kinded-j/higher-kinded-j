@@ -111,4 +111,40 @@ public class WriterPathBenchmark {
     }
     bh.consume(p);
   }
+
+  // ========== Zips: a Join for each step ==========
+
+  /** Zips {@code steps} fresh paths on, each to the right of the chain, and reads the log once. */
+  @Benchmark
+  public void zipLeftNestedAndReadInt(Blackhole bh) {
+    WriterPath<Integer, Integer> path = WriterPath.writer(0, 1, intMonoid);
+    for (int i = 0; i < steps; i++) {
+      path = path.zipWith(WriterPath.writer(0, 1, intMonoid), (left, right) -> left);
+    }
+    bh.consume(path.written());
+  }
+
+  /** Zips {@code steps} fresh paths on, each to the left of the chain, and reads the log once. */
+  @Benchmark
+  public void zipRightNestedAndReadInt(Blackhole bh) {
+    WriterPath<Integer, Integer> path = WriterPath.writer(0, 1, intMonoid);
+    for (int i = 0; i < steps; i++) {
+      path = WriterPath.writer(0, 1, intMonoid).zipWith(path, (left, right) -> left);
+    }
+    bh.consume(path.written());
+  }
+
+  /**
+   * Zips a path with itself {@code steps} times and reads the log once. Both sides of each zip hold
+   * the same log, which is combined once for each zip.
+   */
+  @Benchmark
+  public void selfZipAndReadInt(Blackhole bh) {
+    WriterPath<Integer, Integer> path = WriterPath.writer(0, 1, intMonoid);
+    for (int i = 0; i < steps; i++) {
+      WriterPath<Integer, Integer> both = path;
+      path = path.zipWith(both, (left, right) -> left);
+    }
+    bh.consume(path.written());
+  }
 }

@@ -58,6 +58,7 @@ public class IdMonad implements Monad<IdKind.Witness> {
    *     returned {@link Kind} is guaranteed non-null, even if {@code a} is null.
    */
   @Override
+  @SuppressWarnings("NullAway") // of admits null, and an Id holds it
   public <A> Kind<IdKind.Witness, A> of(@Nullable A a) {
     return Id.of(a);
   }

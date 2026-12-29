@@ -58,9 +58,7 @@ public interface Function11<
    * @param t9 The ninth function argument.
    * @param t10 The tenth function argument.
    * @param t11 The eleventh function argument.
-   * @return The function result. The nullability of the result depends on the specific
-   *     implementation of this function and the type {@code R}.
+   * @return The function result, which may be {@code null} only if {@code R} permits it.
    */
-  @Nullable R apply(
-      T1 t1, T2 t2, T3 t3, T4 t4, T5 t5, T6 t6, T7 t7, T8 t8, T9 t9, T10 t10, T11 t11);
+  R apply(T1 t1, T2 t2, T3 t3, T4 t4, T5 t5, T6 t6, T7 t7, T8 t8, T9 t9, T10 t10, T11 t11);
 }

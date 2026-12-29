@@ -15,6 +15,7 @@
   <a href="https://central.sonatype.com/repository/maven-snapshots/io/github/higher-kinded-j/hkj-core/"><img src="https://img.shields.io/maven-metadata/v?metadataUrl=https%3A%2F%2Fcentral.sonatype.com%2Frepository%2Fmaven-snapshots%2Fio%2Fgithub%2Fhigher-kinded-j%2Fhkj-core%2Fmaven-metadata.xml&label=snapshot&color=green" alt="Latest Snapshot"></a>
   <a href="https://codespaces.new/higher-kinded-j/higher-kinded-j"><img src="https://img.shields.io/badge/open_in-Codespaces-blue?logo=github" alt="Open in GitHub Codespaces"></a>
   <a href="https://github.com/higher-kinded-j/higher-kinded-j/discussions"><img src="https://img.shields.io/github/discussions/higher-kinded-j/higher-kinded-j" alt="GitHub Discussions"></a>
+  <a href="https://deepwiki.com/higher-kinded-j/higher-kinded-j"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
   <a href="https://techhub.social/@ultramagnetic"><img src="https://img.shields.io/mastodon/follow/109367467120571209?domain=techhub.social&style=plastic&logoSize=auto" alt="Follow on Mastodon"></a>
 </div>
 
@@ -23,7 +24,7 @@ Higher-Kinded-J brings two capabilities that Java has long needed: composable er
 
 No more pyramids of nested checks. No more scattered validation logic. Just clean, flat pipelines that read like the business logic they represent.
 
-**[Read the Documentation →](https://higher-kinded-j.github.io/latest/home.html)**
+**[Read the Documentation →](https://higher-kinded-j.github.io/latest/)**
 
 ---
 
@@ -166,13 +167,13 @@ EitherPath<AppError, String> result =
         .via(code -> validatePostcode(code));
 ```
 
-Effects and structure, composition and navigation, one vocabulary. **[Discover Optics Integration →](https://higher-kinded-j.github.io/latest/effect/focus_integration.html)**
+Effects and structure, composition and navigation, one vocabulary. **[Discover Effects with Optics →](https://higher-kinded-j.github.io/latest/effect/focus_integration.html)**
 
 ---
 
 ## What's in the Library
 
-* **[Effect Path API](https://higher-kinded-j.github.io/latest/effect/ch_intro.html)**: one railway vocabulary across absence, typed errors, exceptions, accumulating validation, deferred I/O and virtual-thread concurrency, where javac [rejects a step](https://higher-kinded-j.github.io/latest/effect/capabilities.html#the-family-parameter) of another kind of Path, or one with an error the chain does not carry; `ForPath` comprehensions; [`Ref`, `Promise` and `memoize()`](https://higher-kinded-j.github.io/latest/monads/vtask_shared_state.html) for state that tasks share; and [path-native resilience](https://higher-kinded-j.github.io/latest/resilience/ch_intro.html) (`withRetry` / `withTimeout` / `withCircuitBreaker` / `withBulkhead`) that treats a business `Left` as a value, never as a failure to retry. See the [path types at a glance](https://higher-kinded-j.github.io/latest/home.html#path-types-at-a-glance).
+* **[Effect Path API](https://higher-kinded-j.github.io/latest/effect/ch_intro.html)**: one railway vocabulary across absence, typed errors, exceptions, accumulating validation, deferred I/O and virtual-thread concurrency, where javac [rejects a step](https://higher-kinded-j.github.io/latest/effect/capabilities.html#the-family-parameter) of another kind of Path, or one with an error the chain does not carry; `ForPath` comprehensions; [`Ref`, `Promise` and `memoize()`](https://higher-kinded-j.github.io/latest/monads/vtask_shared_state.html) for state that tasks share; and [path-native resilience](https://higher-kinded-j.github.io/latest/resilience/ch_intro.html) (`withRetry` / `withTimeout` / `withCircuitBreaker` / `withBulkhead`) that treats a business `Left` as a value, never as a failure to retry. See the [path types at a glance](https://higher-kinded-j.github.io/latest/#path-types-at-a-glance).
 * **[Optics](https://higher-kinded-j.github.io/latest/optics/ch_intro.html)**: the most comprehensive optics implementation available for Java. Write a record, add `@GenerateLenses` and `@GenerateFocus`, and the processor writes a typed path builder: `UserFocus.address().street().name().set("New Street", user)`. Each step is itself a path, and the lists and optionals that hold records chain the same way. Lenses, prisms, isos, affines, traversals, folds and setters; sealed types, collections and [types you don't own](https://higher-kinded-j.github.io/latest/optics/importing_optics.html) (Jackson, JOOQ, Immutables, Lombok, AutoValue, Protocol Buffers); filtered and indexed traversals; and [33 container types](https://higher-kinded-j.github.io/latest/optics/focus_containers.html) widening to the right path type automatically. Every optic type takes a `@Nullable` focus, so optics over nullable fields pass a nullness checker.
 * **[Mapping at the Boundary](https://higher-kinded-j.github.io/latest/mapping/ch_intro.html)**: `@GenerateMapping` generates both directions for records, beans and generic wires (a total `build`, and an accumulating `parse` that locates every bad field) and the PATCH write-backs. It maps [protobuf-java messages](https://higher-kinded-j.github.io/latest/mapping/beans.html#protobuf-java-messages), and the openapi-generator models and Lombok builders in the [generated-client checklist](https://higher-kinded-j.github.io/latest/mapping/beans.html#generated-client-checklist). A [stock codec vocabulary](https://higher-kinded-j.github.io/latest/mapping/codecs.html#standard-codecs) means a typical boundary needs no hand-written conversions, and specs nest [across modules](https://higher-kinded-j.github.io/latest/mapping/structure.html#across-modules). [Mapper at a Glance](https://higher-kinded-j.github.io/latest/mapping/at_a_glance.html) sets it against MapStruct and Bean Validation.
 * **[Effect Handlers](https://higher-kinded-j.github.io/latest/effect/effect_handlers_intro.html)**: define domain operations as data with `@EffectAlgebra`, compose them with `@ComposeEffects`, and interpret the same program for production, testing, dry-run or audit. Mock-free testing via `Id` interpreters; `ProgramAnalyser` inspects a program before any side effect runs.
@@ -245,7 +246,7 @@ Modern Java handed you records, sealed interfaces, and pattern matching. What it
 | **Resilience4j** annotations for retry / circuit-breaker / bulkhead | AOP-style resilience | the same policies as composable path combinators (`withRetry` / `withCircuitBreaker` / `withBulkhead`) that treat a business `Left` as a value, never as a failure to retry |
 | Hand-written `wither` / copy-constructor updates on records | manual boilerplate | generated lenses, prisms, and traversals: the most comprehensive optics available for Java |
 
-And unlike any of those tools, effects and data navigation speak **the same language**: the Effect-Optics bridge above is something no other Java library offers. For how the optics measure against Functional Java, Fugue and Derive4J, see the [comparison table](https://higher-kinded-j.github.io/latest/home.html#why-higher-kinded-j).
+And unlike any of those tools, effects and data navigation speak **the same language**: the Effect-Optics bridge above is something no other Java library offers. For how the optics measure against Functional Java, Fugue and Derive4J, see the [comparison table](https://higher-kinded-j.github.io/latest/#why-higher-kinded-j).
 
 ---
 
@@ -256,8 +257,8 @@ Nineteen interactive tutorial journeys with hands-on exercises and immediate tes
 | Journey | Focus | Exercises |
 |---------|-------|-----------|
 | [Core: Foundations](https://higher-kinded-j.github.io/latest/tutorials/coretypes/foundations_journey.html) | HKT simulation, Functor, Monad | 37 |
-| [Effect API](https://higher-kinded-j.github.io/latest/tutorials/effect/effect_journey.html) | Effect paths, ForPath, Contexts | 17 |
-| [Monad Transformers](https://higher-kinded-j.github.io/latest/tutorials/transformers/transformers_journey.html) | When Path isn't enough, async + absence, MTL | 29 |
+| [Effect API](https://higher-kinded-j.github.io/latest/tutorials/effect/effect_journey.html) | Paths on an order service, ForPath, calls that block | 17 |
+| [Monad Transformers](https://higher-kinded-j.github.io/latest/tutorials/transformers/transformers_journey.html) | When Path isn't enough, async + absence, MTL, Effect Contexts | 33 |
 | [Concurrency: VTask](https://higher-kinded-j.github.io/latest/tutorials/concurrency/vtask_journey.html) | Virtual threads, VTaskPath, Par | 28 |
 | [Optics: Focus DSL](https://higher-kinded-j.github.io/latest/tutorials/optics/focus_dsl_journey.html) | Type-safe path navigation | 90 |
 | [Optics: Boundary Mapping](https://higher-kinded-j.github.io/latest/tutorials/optics/boundary_mapping_journey.html) | Sparse updates, `@GenerateMapping`, the 422 leg, edge cases | 24 |
@@ -323,20 +324,12 @@ graph TD;
 
 Contributions are very welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
-**Areas for Contribution:**
-
-* Enhance the Effect Path API with new patterns and Path types
-* Improve annotation processor capabilities
-* Add HKT simulations for more Java types
-* Extend optics with new combinators
-* Create more examples and tutorials
-* Improve documentation
-
 **How to Contribute:**
 
-1. Fork the repository
-2. Create a feature branch
-3. Implement and test your changes
-4. Submit a Pull Request
+1. Choose an issue, and claim it before you start, with a comment or by ticking the fix box on your own report (a small fix with no issue, such as a typo, can go straight to a pull request)
+2. Fork the repository
+3. Create a feature branch
+4. Implement and test your changes
+5. Submit a Pull Request
 
-If you're unsure where to start, feel free to open a GitHub Issue first.
+Unsure where to start? [Choosing an Issue](CONTRIBUTING.md#choosing-an-issue) lays out three labelled steps, from a first change to weighing a design. [Tell Us What Interests You](CONTRIBUTING.md#tell-us-what-interests-you) lists the areas you could work in, and says how to steer us towards the one you would like.

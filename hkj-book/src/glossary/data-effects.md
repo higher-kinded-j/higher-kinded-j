@@ -118,7 +118,7 @@ Either<String, Integer> failure = Either.left("Not found");
 
 // Pattern matching with fold
 String message = success.fold(
-    error -> "AppError: " + error,
+    error -> "Error: " + error,
     value -> "Got: " + value
 );  // "Got: 42"
 
@@ -527,6 +527,36 @@ Validated<String, Integer> validated =
 **Effect Path Equivalent:** Use [ValidationPath](effect-paths.md#effect-path) for fluent composition.
 
 **Related:** [Validated Documentation](../monads/validated_monad.md), [ValidationPath](../effect/path_validation.md), [NonEmptyList](#nonemptylist), [Validated Assembly](optics.md#validated-assembly), [FieldError](optics.md#fielderror)
+
+---
+
+## VTask
+
+**Definition:** A description of work that may block or throw a checked exception, held as a `Callable` that nothing has run yet. You compose tasks first and choose afterwards how to run them: on the calling thread, on a virtual thread of its own, or at the same time as other tasks.
+
+**Structure:** `VTask<A>` gives a value of type `A` when it runs, never `null`.
+
+**Example:**
+<!-- verify -->
+```java
+// Describing work (nothing runs yet)
+VTask<Integer> task = VTask.of(() -> Integer.parseInt("42"));
+
+// Running on the calling thread
+Integer value = task.run();      // 42
+
+// Holding a failure as a value instead of throwing it
+Try<Integer> safe = task.runSafe();
+```
+
+**When To Use:**
+- Work that blocks, or that throws a checked exception
+- Running tasks at the same time, each on a virtual thread, with `Par`
+- Replacing a `Callable` submitted to an `ExecutorService`
+
+**Effect Path Equivalent:** Use [VTaskPath](effect-paths.md#vtaskpath) for fluent composition.
+
+**Related:** [IO](#io), [VTask Documentation](../monads/vtask_monad.md), [VTaskPath](../effect/path_vtask.md), [Virtual Thread](concurrency.md#virtual-thread)
 
 ---
 

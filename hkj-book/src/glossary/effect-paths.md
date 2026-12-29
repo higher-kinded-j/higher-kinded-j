@@ -39,7 +39,7 @@ var program =
 
 **Operations:** `map`, `via`, `recover`, `mapError`, `withTimeout`, `completeOnTimeout`, `race` and `withRetry`.
 
-**Related:** [CompletableFuture Monad](../monads/cf_monad.md), [Migration Cookbook (Recipe 4)](../effect/migration_cookbook.md#recipe-4-completablefuture-nesting-to-completablefuturepath), [Path](#path), [VTaskPath](#vtaskpath), [Retry](concurrency.md#retry)
+**Related:** [CompletableFuture Monad](../monads/cf_monad.md), [Coming from CompletableFuture: Recipe 4](../effect/migration_cookbook.md#recipe-4-completablefuture-nesting-to-completablefuturepath), [Path](#path), [VTaskPath](#vtaskpath), [Retry](concurrency.md#retry)
 
 ---
 
@@ -390,7 +390,7 @@ var program =
 
 **Operations:** `map`, `via`, `recover`, `supportsRecovery()`, `toMaybePath(narrower)`, `toEitherPath(narrower)`; `runKind()` returns the `Kind`.
 
-**Related:** [GenericPath documentation](../effect/path_generic.md), [Path](#path), [Monad](type-classes.md#monad), [MonadError](type-classes.md#monaderror), [mapK](#mapk)
+**Related:** [GenericPath documentation](../effect/path_source.md#genericpath), [Path](#path), [Monad](type-classes.md#monad), [MonadError](type-classes.md#monaderror), [mapK](#mapk)
 
 ---
 
@@ -406,7 +406,7 @@ String value = name.get();
 
 **Factories:** `Path.id(value)` and `Path.idPath(id)`.
 
-**Related:** [IdPath documentation](../effect/path_id.md), [Path](#path), [Monad](type-classes.md#monad)
+**Related:** [Identity](../monads/identity.md), which teaches `IdPath`, [Path](#path), [Monad](type-classes.md#monad)
 
 ---
 
@@ -432,15 +432,13 @@ public class IOConsoleInterpreter extends ConsoleOpInterpreter<IOKind.Witness> {
   private final Scanner scanner = new Scanner(System.in);
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleReadLine(ConsoleOp.ReadLine<A> op) {
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> op.k().apply(scanner.nextLine())));
+  protected <A> IO<A> handleReadLine(ConsoleOp.ReadLine<A> op) {
+    return IO.delay(() -> op.k().apply(scanner.nextLine()));
   }
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handlePrintLine(ConsoleOp.PrintLine<A> op) {
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> { System.out.println(op.message()); return op.k().apply(Unit.INSTANCE); }));
+  protected <A> IO<A> handlePrintLine(ConsoleOp.PrintLine<A> op) {
+    return IO.delay(() -> { System.out.println(op.message()); return op.k().apply(Unit.INSTANCE); });
   }
 }
 ```
@@ -523,7 +521,7 @@ record ReadLine<A>(Function<String, A> k) implements ConsoleOp<A> {
 
 **Definition:** A path over `Maybe<A>` for a value that may be absent. Absence is its only failure, so it has no error value, and `run()` returns the `Maybe`. `mapError` returns an `EitherPath`.
 
-**Factories:** `Path.just(value)`, `Path.nothing()`, and `Path.maybe(value)` for either a nullable value or an existing `Maybe`.
+**Factories:** `Path.just(value)`, `Path.nothing()`, and `Path.maybe(value)` for a nullable value, an `Optional` or an existing `Maybe`.
 
 **Related:** [MaybePath documentation](../effect/path_maybe.md), [Path](#path), [Maybe](data-effects.md#maybe), [OptionalPath](#optionalpath), [EitherPath](#eitherpath)
 
@@ -537,7 +535,7 @@ record ReadLine<A>(Function<String, A> k) implements ConsoleOp<A> {
 
 **Operations:** `map`, `via`, `filter`, `take`, `drop`, `concat`, `foldLeft` and `foldMap`.
 
-**Related:** [NonDetPath examples](../effect/forpath_examples.md#nondetpath-nondeterministic-choice), [Path](#path), [ListPath](#listpath)
+**Related:** [NonDetPath examples](../effect/forpath_comprehension.md#nondetpath-nondeterministic-choice), [Path](#path), [ListPath](#listpath)
 
 ---
 
@@ -553,7 +551,7 @@ Optional<String> value = name.run();
 
 **Factories:** `Path.optional(optional)` and `Path.present(value)`.
 
-**Related:** [OptionalPath documentation](../effect/path_optional.md), [Path](#path), [Maybe](data-effects.md#maybe)
+**Related:** [OptionalPath documentation](../effect/path_maybe.md#optionalpath), [Path](#path), [Maybe](data-effects.md#maybe)
 
 ---
 
@@ -565,6 +563,7 @@ Optional<String> value = name.run();
 ```java
 // Maybe paths
 Path.maybe(nullableValue)           // Wrap nullable, null becomes Nothing
+Path.maybe(optionalValue)           // Unwrap an Optional, empty becomes Nothing
 Path.just(nonNullValue)             // Wrap known-present value
 Path.nothing()                      // Empty MaybePath
 
@@ -756,7 +755,7 @@ EitherPath<ApiError, User> partial = fetchUser(id)
 
 **Operations:** `map`, `via` and `toLazyPath()`.
 
-**Related:** [TrampolinePath documentation](../effect/path_trampoline.md), [Path](#path), [LazyPath](#lazypath), [Trampoline Documentation](../monads/trampoline_monad.md)
+**Related:** [Trampoline](../monads/trampoline_monad.md), which teaches `TrampolinePath`, [Path](#path), [LazyPath](#lazypath)
 
 ---
 
@@ -850,7 +849,7 @@ VTask<Either<OrderError, OrderResult>> carrier = process(req).run();    // run i
 
 **Factories:** `Path.vstream(vstream)`, `Path.vstreamOf(a, b, ...)`, `Path.vstreamFromList(list)`, `Path.vstreamRange(from, to)` and `Path.vstreamIterate(seed, f)`.
 
-**Operations:** `map`, `via`, `filter`, `take`, `parEvalMap(n, f)`, `chunk(size)` and `toList()`.
+**Operations:** `map`, `via`, `filter`, `take`, `parEvalMap(n, f)`, `chunk(size)`, `windowByTime(size, timeOf, watermark)` and `toList()`.
 
 **Related:** [VStreamPath documentation](../effect/path_vstream.md), [Path](#path), [StreamPath](#streampath), [VTaskPath](#vtaskpath), [VStream](../monads/vstream.md)
 

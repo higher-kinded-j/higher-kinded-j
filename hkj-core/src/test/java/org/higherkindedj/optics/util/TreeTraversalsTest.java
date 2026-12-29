@@ -3,27 +3,61 @@
 package org.higherkindedj.optics.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.higherkindedj.hkt.either.EitherKindHelper.EITHER;
+import static org.higherkindedj.hkt.id.IdKindHelper.ID;
+import static org.higherkindedj.hkt.io.IOKindHelper.IO_OP;
+import static org.higherkindedj.hkt.vstream.VStreamKindHelper.VSTREAM;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Kind;
+import org.higherkindedj.hkt.Monad;
+import org.higherkindedj.hkt.Monoid;
+import org.higherkindedj.hkt.Monoids;
+import org.higherkindedj.hkt.Semigroup;
+import org.higherkindedj.hkt.TypeArity;
+import org.higherkindedj.hkt.Update;
+import org.higherkindedj.hkt.WitnessArity;
+import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.either.EitherMonad;
+import org.higherkindedj.hkt.id.Id;
+import org.higherkindedj.hkt.id.IdKind;
+import org.higherkindedj.hkt.id.IdMonad;
+import org.higherkindedj.hkt.io.IO;
+import org.higherkindedj.hkt.io.IOKind;
+import org.higherkindedj.hkt.io.IOMonad;
 import org.higherkindedj.hkt.list.ListKindHelper;
 import org.higherkindedj.hkt.list.ListMonad;
 import org.higherkindedj.hkt.optional.OptionalKind;
 import org.higherkindedj.hkt.optional.OptionalKindHelper;
 import org.higherkindedj.hkt.optional.OptionalMonad;
+import org.higherkindedj.hkt.test.fixtures.CountingListMonoid;
+import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.hkt.validated.ValidatedKindHelper;
+import org.higherkindedj.hkt.validated.ValidatedSelective;
+import org.higherkindedj.hkt.vstream.VStream;
+import org.higherkindedj.hkt.vstream.VStreamMonad;
 import org.higherkindedj.optics.Fold;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Traversal;
+import org.higherkindedj.optics.indexed.IndexedFold;
+import org.higherkindedj.optics.indexed.IndexedTraversal;
+import org.higherkindedj.optics.indexed.Pair;
 import org.higherkindedj.optics.laws.TraversalLaws;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -62,6 +96,11 @@ class TreeTraversalsTest {
   private static final Traversal<Category, Category> NODES = TreeTraversals.nested(CHILDREN);
   private static final Traversal<List<Row>, Row> ROWS = TreeTraversals.rows(Row::id, Row::parentId);
 
+  private static final IndexedTraversal<Trail<Category>, Category, Category> INDEXED_NODES =
+      TreeTraversals.nestedIndexed(CHILDREN);
+  private static final IndexedTraversal<Trail<Row>, List<Row>, Row> INDEXED_ROWS =
+      TreeTraversals.rowsIndexed(Row::id, Row::parentId);
+
   /** a(b(d, e), c(f)). */
   private static final Category TREE =
       Category.of(
@@ -82,6 +121,64 @@ class TreeTraversalsTest {
       seen.add(a);
       return OptionalKindHelper.OPTIONAL.widen(Optional.of(a));
     };
+  }
+
+  /** A chain of {@code length} categories, each named after its level, the leaf "0". */
+  private static Category chain(int length) {
+    Category chain = Category.leaf("0");
+    for (int level = 1; level < length; level++) {
+      chain = Category.of(String.valueOf(level), chain);
+    }
+    return chain;
+  }
+
+  /** Renames a node to the number of levels at and below it. */
+  private static Category levels(Category category) {
+    int below =
+        category.children().isEmpty() ? 0 : Integer.parseInt(category.children().getFirst().name());
+    return new Category(String.valueOf(below + 1), category.children());
+  }
+
+  /** Each focus with its depth and its ancestors, as in {@code "d 2 [a, b]"}. */
+  private static <A> List<String> located(List<Pair<Trail<A>, A>> found, Function<A, String> name) {
+    return found.stream()
+        .map(
+            pair ->
+                name.apply(pair.second())
+                    + " "
+                    + pair.first().depth()
+                    + " "
+                    + pair.first().ancestors().stream().map(name).toList())
+        .toList();
+  }
+
+  /** Holds an indexed form with its index dropped to the plain one: foci, effects and rebuild. */
+  private static <S, A> void assertReadsAndWritesAlike(
+      Traversal<S, A> dropped, Traversal<S, A> plain, S source, Function<A, A> f) {
+    assertThat(Traversals.getAll(dropped, source)).isEqualTo(Traversals.getAll(plain, source));
+    assertThat(Traversals.modify(dropped, f, source))
+        .isEqualTo(Traversals.modify(plain, f, source));
+
+    List<A> seen = new ArrayList<>();
+    List<A> plainSeen = new ArrayList<>();
+    assertThat(
+            OptionalKindHelper.OPTIONAL.narrow(
+                dropped.modifyF(recording(seen), source, OptionalMonad.INSTANCE)))
+        .contains(source);
+    plain.modifyF(recording(plainSeen), source, OptionalMonad.INSTANCE);
+    assertThat(seen).isEqualTo(plainSeen);
+  }
+
+  /** The traversal laws, for functions that read the index as well as the focus. */
+  private static <I, S, A> void assertIndexedLaws(
+      IndexedTraversal<I, S, A> traversal, S source, BiFunction<I, A, A> f, BiFunction<I, A, A> g) {
+    TraversalLaws.assertIdentity(traversal.asTraversal(), source);
+    assertThat(
+            IndexedTraversals.imodify(
+                traversal, g, IndexedTraversals.imodify(traversal, f, source)))
+        .isEqualTo(
+            IndexedTraversals.imodify(
+                traversal, (index, a) -> g.apply(index, f.apply(index, a)), source));
   }
 
   @Nested
@@ -256,11 +353,721 @@ class TreeTraversalsTest {
     }
 
     @Test
+    @DisplayName("rejects a null child")
+    void rejectsANullChild() {
+      Category holed = new Category("a", Arrays.asList(Category.leaf("b"), null));
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> Traversals.getAll(NODES, holed))
+          .withMessage("children must not contain null");
+    }
+
+    @Test
+    @DisplayName("rejects a function that returns null")
+    void rejectsAFunctionThatReturnsNull() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> Traversals.modify(NODES, category -> null, TREE))
+          .withMessage("f must not return null");
+    }
+
+    @Test
     @DisplayName("rejects a null lens")
     void rejectsANullLens() {
       assertThatNullPointerException()
           .isThrownBy(() -> TreeTraversals.nested(null))
           .withMessage("children must not be null");
+    }
+  }
+
+  @Nested
+  @DisplayName("nestedIndexed")
+  class NestedIndexed {
+
+    @Test
+    @DisplayName("gives each node its depth and its ancestors, parents before children")
+    void givesEachNodeItsTrail() {
+      assertThat(located(IndexedTraversals.toIndexedList(INDEXED_NODES, TREE), Category::name))
+          .containsExactly(
+              "a 0 []", "b 1 [a]", "d 2 [a, b]", "e 2 [a, b]", "c 1 [a]", "f 2 [a, c]");
+    }
+
+    @Test
+    @DisplayName("is nested when its index is dropped")
+    void isNestedWithoutItsIndex() {
+      assertReadsAndWritesAlike(
+          INDEXED_NODES.asTraversal(),
+          NODES,
+          TREE,
+          category -> new Category(category.name() + category.children().size(), List.of()));
+    }
+
+    @Test
+    @DisplayName("gives the ancestors as they were before the modify")
+    void givesTheOriginalAncestors() {
+      Category paths =
+          IndexedTraversals.imodify(
+              INDEXED_NODES,
+              (trail, category) ->
+                  NAME.set(String.join("", names(trail.ancestors())) + category.name(), category),
+              TREE);
+
+      assertThat(names(Traversals.getAll(NODES, paths)))
+          .containsExactly("a", "ab", "abd", "abe", "ac", "acf");
+    }
+
+    @Test
+    @DisplayName("focuses a whole level when filtered by depth")
+    void focusesALevel() {
+      Category result =
+          IndexedTraversals.imodify(
+              INDEXED_NODES.filterIndex(trail -> trail.depth() == 1),
+              (_, category) -> NAME.modify(String::toUpperCase, category),
+              TREE);
+
+      assertThat(names(Traversals.getAll(NODES, result)))
+          .containsExactly("a", "B", "d", "e", "C", "f");
+    }
+
+    @Test
+    @DisplayName("obeys the traversal laws for functions that read the depth")
+    void obeysTheLaws() {
+      assertIndexedLaws(
+          INDEXED_NODES.andThen(NAME.asTraversal()),
+          TREE,
+          (trail, name) -> name + trail.depth(),
+          (trail, name) -> trail.depth() + name);
+    }
+
+    @Test
+    @DisplayName("walks and rebuilds a tree fifty thousand levels deep")
+    void walksADeepTree() {
+      Category chain = Category.leaf("0");
+      for (int level = 1; level < 50_000; level++) {
+        chain = Category.of(String.valueOf(level), chain);
+      }
+
+      Category numbered =
+          IndexedTraversals.imodify(
+              INDEXED_NODES,
+              (trail, category) -> NAME.set(String.valueOf(trail.depth()), category),
+              chain);
+
+      List<Pair<Trail<Category>, Category>> read =
+          IndexedTraversals.toIndexedList(INDEXED_NODES, numbered);
+      assertThat(read).hasSize(50_000);
+      assertThat(read.getFirst().second().name()).isEqualTo("0");
+      assertThat(read.getLast().second().name()).isEqualTo("49999");
+      assertThat(read.getLast().first().ancestors()).hasSize(49_999);
+    }
+
+    @Test
+    @DisplayName("rejects a function that returns null")
+    void rejectsAFunctionThatReturnsNull() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> IndexedTraversals.imodify(INDEXED_NODES, (_, _) -> null, TREE))
+          .withMessage("f must not return null");
+    }
+
+    @Test
+    @DisplayName("rejects what nested rejects")
+    void rejectsWhatNestedRejects() {
+      IndexedTraversal<Trail<Category>, Category, Category> nulls =
+          TreeTraversals.nestedIndexed(Lens.of(category -> null, (category, kids) -> category));
+      Category holed = new Category("a", Arrays.asList(Category.leaf("b"), null));
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.nestedIndexed(null))
+          .withMessage("children must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> IndexedTraversals.getAll(nulls, TREE))
+          .withMessage("children must not return null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> IndexedTraversals.getAll(INDEXED_NODES, holed))
+          .withMessage("children must not contain null");
+    }
+  }
+
+  @Nested
+  @DisplayName("transform")
+  class Transform {
+
+    /** Appends the names of a node's children, as they are when the node is rewritten. */
+    private static Category absorb(Category category) {
+      return new Category(
+          category.name() + String.join("", names(category.children())), category.children());
+    }
+
+    @Test
+    @DisplayName("gives the function each node holding its rewritten children")
+    void givesEachNodeItsRewrittenChildren() {
+      Category result = TreeTraversals.transform(CHILDREN, Transform::absorb, TREE);
+
+      assertThat(names(Traversals.getAll(NODES, result)))
+          .containsExactly("abdecf", "bde", "d", "e", "cf", "f");
+    }
+
+    @Test
+    @DisplayName("keeps what the function does to a node's children, where nested replaces it")
+    void keepsTheChildrenTheFunctionReturns() {
+      Function<Category, Category> dropLeaves =
+          category ->
+              new Category(
+                  category.name(),
+                  category.children().stream().filter(kid -> !kid.children().isEmpty()).toList());
+
+      assertThat(TreeTraversals.transform(CHILDREN, dropLeaves, TREE))
+          .isEqualTo(Category.leaf("a"));
+      assertThat(Traversals.modify(NODES, dropLeaves, TREE)).isEqualTo(TREE);
+    }
+
+    @Test
+    @DisplayName("returns an equal tree for a function that returns each node")
+    void returnsAnEqualTreeForIdentity() {
+      assertThat(TreeTraversals.transform(CHILDREN, Function.identity(), TREE)).isEqualTo(TREE);
+    }
+
+    @Test
+    @DisplayName("calls the function once for a tree of one node")
+    void rewritesASingleNode() {
+      assertThat(TreeTraversals.transform(CHILDREN, Transform::absorb, Category.leaf("x")))
+          .isEqualTo(Category.leaf("x"));
+    }
+
+    @Test
+    @DisplayName("hands the function an unmodifiable list of children")
+    void handsTheFunctionUnmodifiableChildren() {
+      assertThatThrownBy(
+              () ->
+                  TreeTraversals.transform(
+                      CHILDREN,
+                      category -> {
+                        category.children().add(Category.leaf("x"));
+                        return category;
+                      },
+                      TREE))
+          .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    @DisplayName("rewrites a tree fifty thousand levels deep")
+    void rewritesADeepTree() {
+      Category chain = Category.leaf("0");
+      for (int level = 1; level < 50_000; level++) {
+        chain = Category.of(String.valueOf(level), chain);
+      }
+
+      Category counted =
+          TreeTraversals.transform(
+              CHILDREN,
+              category ->
+                  new Category(
+                      category.children().isEmpty()
+                          ? "1"
+                          : String.valueOf(
+                              Integer.parseInt(category.children().getFirst().name()) + 1),
+                      category.children()),
+              chain);
+
+      assertThat(counted.name()).isEqualTo("50000");
+    }
+
+    @Test
+    @DisplayName("rejects a function that returns null")
+    void rejectsAFunctionThatReturnsNull() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transform(CHILDREN, category -> null, TREE))
+          .withMessage("f must not return null");
+    }
+
+    @Test
+    @DisplayName("rejects a lens that returns null")
+    void rejectsALensThatReturnsNull() {
+      Lens<Category, List<Category>> nulls =
+          Lens.of(category -> null, (category, kids) -> category);
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transform(nulls, Function.identity(), TREE))
+          .withMessage("children must not return null");
+    }
+
+    @Test
+    @DisplayName("rejects a null child")
+    void rejectsANullChild() {
+      Category holed = new Category("a", Arrays.asList(Category.leaf("b"), null));
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transform(CHILDREN, Function.identity(), holed))
+          .withMessage("children must not contain null");
+    }
+
+    @Test
+    @DisplayName("rejects a null lens and a null function")
+    void rejectsNullArguments() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transform(null, Function.identity(), TREE))
+          .withMessage("children must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transform(CHILDREN, null, TREE))
+          .withMessage("f must not be null");
+    }
+  }
+
+  @Nested
+  @DisplayName("transformM")
+  class TransformM {
+
+    private final List<String> called = new ArrayList<>();
+
+    /** Logs a node's name when its effect runs, and appends the names of its children. */
+    private Kind<IOKind.Witness, Category> logged(Category category) {
+      return IO_OP.widen(
+          IO.delay(
+              () -> {
+                called.add(category.name());
+                return Transform.absorb(category);
+              }));
+    }
+
+    private <F extends WitnessArity<TypeArity.Unary>> Kind<F, Category> levelled(
+        Monad<F> monad, int length) {
+      return TreeTraversals.transformM(
+          CHILDREN, category -> monad.of(levels(category)), chain(length), monad);
+    }
+
+    @Test
+    @DisplayName("runs a node's effects after its children's, siblings in list order")
+    void runsEffectsChildrenFirst() {
+      IO_OP
+          .narrow(TreeTraversals.transformM(CHILDREN, this::logged, TREE, IOMonad.INSTANCE))
+          .unsafeRunSync();
+
+      assertThat(called).containsExactly("d", "e", "b", "f", "c", "a");
+    }
+
+    @Test
+    @DisplayName("gives the function each node holding its rewritten children")
+    void givesEachNodeItsRewrittenChildren() {
+      Category result =
+          ID.unwrap(
+              TreeTraversals.transformM(
+                  CHILDREN,
+                  category -> Id.of(Transform.absorb(category)),
+                  TREE,
+                  IdMonad.instance()));
+
+      assertThat(names(Traversals.getAll(NODES, result)))
+          .containsExactly("abdecf", "bde", "d", "e", "cf", "f");
+    }
+
+    @Test
+    @DisplayName("hands the function an unmodifiable list of children")
+    void handsTheFunctionUnmodifiableChildren() {
+      assertThatThrownBy(
+              () ->
+                  TreeTraversals.transformM(
+                      CHILDREN,
+                      category -> {
+                        category.children().add(Category.leaf("x"));
+                        return Id.of(category);
+                      },
+                      TREE,
+                      IdMonad.instance()))
+          .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    @DisplayName("stops calling the function at the first Left")
+    void stopsAtTheFirstLeft() {
+      Either<String, Category> result =
+          EITHER.narrow(
+              TreeTraversals.transformM(
+                  CHILDREN,
+                  category -> {
+                    called.add(category.name());
+                    return EITHER.widen(
+                        category.name().equals("b")
+                            ? Either.<String, Category>left("no b")
+                            : Either.<String, Category>right(category));
+                  },
+                  TREE,
+                  EitherMonad.<String>instance()));
+
+      assertThat(result).isEqualTo(Either.left("no b"));
+      assertThat(called).containsExactly("d", "e", "b");
+    }
+
+    @Test
+    @DisplayName("stops calling the function at the first empty Optional")
+    void stopsAtTheFirstEmptyOptional() {
+      Kind<OptionalKind.Witness, Category> result =
+          TreeTraversals.transformM(
+              CHILDREN,
+              category -> {
+                called.add(category.name());
+                return OptionalKindHelper.OPTIONAL.widen(
+                    Optional.of(category).filter(found -> !found.name().equals("e")));
+              },
+              TREE,
+              OptionalMonad.INSTANCE);
+
+      assertThat(OptionalKindHelper.OPTIONAL.narrow(result)).isEmpty();
+      assertThat(called).containsExactly("d", "e");
+    }
+
+    @Test
+    @DisplayName("calls the function again for each earlier result of a List")
+    void callsTheFunctionForEachEarlierResult() {
+      Category pair = Category.of("a", Category.leaf("b"));
+
+      List<Category> results =
+          ListKindHelper.LIST.narrow(
+              TreeTraversals.transformM(
+                  CHILDREN,
+                  category -> {
+                    called.add(category.name());
+                    return ListKindHelper.LIST.widen(
+                        List.of(category, NAME.modify(String::toUpperCase, category)));
+                  },
+                  pair,
+                  ListMonad.INSTANCE));
+
+      assertThat(results)
+          .containsExactly(
+              Category.of("a", Category.leaf("b")),
+              Category.of("A", Category.leaf("b")),
+              Category.of("a", Category.leaf("B")),
+              Category.of("A", Category.leaf("B")));
+      assertThat(called).containsExactly("b", "a", "a");
+    }
+
+    @Test
+    @DisplayName("calls the function of a lazy monad only when its value is run")
+    void defersTheFunctionUntilTheValueIsRun() {
+      IO<Category> value =
+          IO_OP.narrow(
+              TreeTraversals.transformM(
+                  CHILDREN,
+                  category -> {
+                    called.add(category.name());
+                    return IO_OP.widen(IO.delay(() -> category));
+                  },
+                  TREE,
+                  IOMonad.INSTANCE));
+
+      assertThat(called).isEmpty();
+      value.unsafeRunSync();
+      assertThat(called).containsExactly("d", "e", "b", "f", "c", "a");
+    }
+
+    @Test
+    @DisplayName("refuses a null from the function of a lazy monad when its value is run")
+    void refusesANullFromALazyFunctionWhenRun() {
+      IO<Category> value =
+          IO_OP.narrow(
+              TreeTraversals.transformM(CHILDREN, category -> null, TREE, IOMonad.INSTANCE));
+
+      assertThatNullPointerException()
+          .isThrownBy(value::unsafeRunSync)
+          .withMessage("f must not return null");
+    }
+
+    @Test
+    @DisplayName("gives the same result each time its value is run")
+    void runsAValueTwice() {
+      IO<Category> value =
+          IO_OP.narrow(TreeTraversals.transformM(CHILDREN, this::logged, TREE, IOMonad.INSTANCE));
+
+      Category first = value.unsafeRunSync();
+      Category second = value.unsafeRunSync();
+
+      assertThat(second).isEqualTo(first);
+      assertThat(first.name()).isEqualTo("abdecf");
+      assertThat(called)
+          .containsExactly("d", "e", "b", "f", "c", "a", "d", "e", "b", "f", "c", "a");
+    }
+
+    @Test
+    @DisplayName("gives the same result to a run started from inside its own function")
+    void runsAValueFromInsideItsFunction() {
+      List<IO<Category>> self = new ArrayList<>();
+      List<Category> inner = new ArrayList<>();
+      self.add(
+          IO_OP.narrow(
+              TreeTraversals.transformM(
+                  CHILDREN,
+                  category ->
+                      IO_OP.widen(
+                          IO.delay(
+                              () -> {
+                                if (category.name().equals("e") && called.isEmpty()) {
+                                  called.add("e");
+                                  inner.add(self.getFirst().unsafeRunSync());
+                                }
+                                return Transform.absorb(category);
+                              })),
+                  TREE,
+                  IOMonad.INSTANCE)));
+
+      Category outer = self.getFirst().unsafeRunSync();
+
+      assertThat(outer).isEqualTo(TreeTraversals.transform(CHILDREN, Transform::absorb, TREE));
+      assertThat(inner).containsExactly(outer);
+    }
+
+    @Test
+    @DisplayName("rewrites a tree fifty thousand levels deep under Id")
+    void rewritesADeepTreeUnderId() {
+      assertThat(ID.unwrap(levelled(IdMonad.instance(), 50_000)).name()).isEqualTo("50000");
+    }
+
+    @Test
+    @DisplayName("rewrites a tree fifty thousand levels deep under IO")
+    void rewritesADeepTreeUnderIO() {
+      assertThat(IO_OP.narrow(levelled(IOMonad.INSTANCE, 50_000)).unsafeRunSync().name())
+          .isEqualTo("50000");
+    }
+
+    @Test
+    @DisplayName("rewrites a tree fifty thousand levels deep under VStream")
+    void rewritesADeepTreeUnderVStream() {
+      VStream<Category> stream = VSTREAM.narrow(levelled(VStreamMonad.INSTANCE, 50_000));
+
+      assertThat(stream.toList().run()).extracting(Category::name).containsExactly("50000");
+    }
+
+    @Test
+    @DisplayName("rejects a function that returns null, or an effect holding null")
+    void rejectsAFunctionThatReturnsNull() {
+      assertThatNullPointerException()
+          .isThrownBy(
+              () -> TreeTraversals.transformM(CHILDREN, category -> null, TREE, IdMonad.instance()))
+          .withMessage("f must not return null");
+      assertThatNullPointerException()
+          .isThrownBy(
+              () ->
+                  TreeTraversals.transformM(
+                      CHILDREN, category -> Id.of(null), TREE, IdMonad.instance()))
+          .withMessage("f must not return null");
+    }
+
+    @Test
+    @DisplayName("rejects what transform rejects, and a null monad")
+    void rejectsNullArguments() {
+      Function<Category, Kind<IdKind.Witness, Category>> same = Id::of;
+      Lens<Category, List<Category>> nulls =
+          Lens.of(category -> null, (category, kids) -> category);
+      Category holed = new Category("a", Arrays.asList(Category.leaf("b"), null));
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transformM(null, same, TREE, IdMonad.instance()))
+          .withMessage("children must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transformM(CHILDREN, null, TREE, IdMonad.instance()))
+          .withMessage("f must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transformM(CHILDREN, same, TREE, null))
+          .withMessage("monad must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transformM(nulls, same, TREE, IdMonad.instance()))
+          .withMessage("children must not return null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transformM(CHILDREN, same, holed, IdMonad.instance()))
+          .withMessage("children must not contain null");
+    }
+  }
+
+  @Nested
+  @DisplayName("rewrite")
+  class Rewrite {
+
+    private static final String SAME_NODE =
+        "rule must not return the node it was given: return Optional.empty() to leave it as it is";
+
+    private final List<String> offered = new ArrayList<>();
+
+    /** Records each node offered, and renames it as {@code renames} says, where it does. */
+    private Function<Category, Optional<Category>> renaming(Map<String, String> renames) {
+      return category -> {
+        offered.add(category.name());
+        return Optional.ofNullable(renames.get(category.name()))
+            .map(name -> new Category(name, category.children()));
+      };
+    }
+
+    @Test
+    @DisplayName("offers the rule children first, and returns an unchanged tree as it was")
+    void offersChildrenFirst() {
+      assertThat(TreeTraversals.rewrite(CHILDREN, renaming(Map.of()), TREE)).isSameAs(TREE);
+      assertThat(offered).containsExactly("d", "e", "b", "f", "c", "a");
+    }
+
+    @Test
+    @DisplayName("gives the rule each node holding its rewritten children")
+    void givesEachNodeItsRewrittenChildren() {
+      Category result =
+          TreeTraversals.rewrite(
+              CHILDREN,
+              category ->
+                  category.name().endsWith("!")
+                      ? Optional.empty()
+                      : Optional.of(
+                          new Category(
+                              Transform.absorb(category).name() + "!", category.children())),
+              TREE);
+
+      assertThat(result.name()).isEqualTo("abd!e!!cf!!!");
+    }
+
+    @Test
+    @DisplayName("tries the rule on its own results until it gives empty")
+    void triesTheRuleOnItsResults() {
+      Category result =
+          TreeTraversals.rewrite(
+              CHILDREN, renaming(Map.of("p", "q", "q", "r")), Category.leaf("p"));
+
+      assertThat(result).isEqualTo(Category.leaf("r"));
+      assertThat(offered).containsExactly("p", "q", "r");
+    }
+
+    @Test
+    @DisplayName("rewrites a result's new children before trying the rule on it again")
+    void rewritesNewChildrenFirst() {
+      Function<Category, Optional<Category>> renaming = renaming(Map.of("x", "y"));
+
+      Category result =
+          TreeTraversals.rewrite(
+              CHILDREN,
+              category -> {
+                Optional<Category> renamed = renaming.apply(category);
+                return category.name().equals("r")
+                    ? Optional.of(Category.of("t", Category.leaf("x")))
+                    : renamed;
+              },
+              Category.of("r", Category.leaf("s")));
+
+      assertThat(result).isEqualTo(Category.of("t", Category.leaf("y")));
+      assertThat(offered).containsExactly("s", "r", "x", "y", "t");
+    }
+
+    @Test
+    @DisplayName("does not walk again the finished subtrees a result reuses")
+    void doesNotWalkAReusedSubtreeAgain() {
+      Category result = TreeTraversals.rewrite(CHILDREN, renaming(Map.of("a", "z")), TREE);
+
+      assertThat(result.children()).isEqualTo(TREE.children());
+      assertThat(offered).containsExactly("d", "e", "b", "f", "c", "a", "z");
+    }
+
+    @Test
+    @DisplayName("takes a finished subtree a rule returns without offering it again")
+    void takesAFinishedResultAsItIs() {
+      Category child = Category.leaf("b");
+
+      Category result =
+          TreeTraversals.rewrite(
+              CHILDREN,
+              category -> {
+                offered.add(category.name());
+                return category.children().stream().findFirst();
+              },
+              Category.of("a", child));
+
+      assertThat(result).isSameAs(child);
+      assertThat(offered).containsExactly("b", "a");
+    }
+
+    @Test
+    @DisplayName("remembers finished nodes by identity, not by equals")
+    void remembersByIdentity() {
+      TreeTraversals.rewrite(
+          CHILDREN, renaming(Map.of()), Category.of("a", Category.leaf("x"), Category.leaf("x")));
+
+      assertThat(offered).containsExactly("x", "x", "a");
+    }
+
+    @Test
+    @DisplayName("refuses a rule that returns the node it was given")
+    void refusesTheSameNode() {
+      // once only, so that a walk which takes the node back ends and does not run for ever
+      assertThatIllegalArgumentException()
+          .isThrownBy(
+              () ->
+                  TreeTraversals.rewrite(
+                      CHILDREN,
+                      category ->
+                          Optional.of(category)
+                              .filter(it -> offered.add(it.name()) && offered.size() == 1),
+                      TREE))
+          .withMessage(SAME_NODE);
+    }
+
+    @Test
+    @DisplayName("refuses the same node at the top of a deep tree without printing it")
+    void refusesTheSameNodeOfADeepTree() {
+      Category deep = chain(50_000);
+
+      assertThatIllegalArgumentException()
+          .isThrownBy(
+              () ->
+                  TreeTraversals.rewrite(
+                      CHILDREN,
+                      category ->
+                          Optional.of(category)
+                              .filter(it -> it.name().equals("49999") && offered.isEmpty())
+                              .map(
+                                  it -> {
+                                    offered.add(it.name());
+                                    return it;
+                                  }),
+                      deep))
+          .withMessage(SAME_NODE);
+    }
+
+    @Test
+    @DisplayName("rewrites every node of a tree fifty thousand levels deep")
+    void rewritesADeepTree() {
+      Category result =
+          TreeTraversals.rewrite(
+              CHILDREN,
+              category ->
+                  category.name().startsWith("=")
+                      ? Optional.empty()
+                      : Optional.of(new Category("=" + category.name(), category.children())),
+              chain(50_000));
+
+      assertThat(Traversals.getAll(NODES, result))
+          .hasSize(50_000)
+          .allMatch(category -> category.name().startsWith("="));
+    }
+
+    @Test
+    @DisplayName("rejects a rule that returns null")
+    void rejectsARuleThatReturnsNull() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.rewrite(CHILDREN, category -> null, TREE))
+          .withMessage("rule must not return null");
+    }
+
+    @Test
+    @DisplayName("rejects a null lens, a null rule, and what transform rejects of a tree")
+    void rejectsNullArguments() {
+      Function<Category, Optional<Category>> none = category -> Optional.empty();
+      Lens<Category, List<Category>> nulls =
+          Lens.of(category -> null, (category, kids) -> category);
+      Category holed = new Category("a", Arrays.asList(Category.leaf("b"), null));
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.rewrite(null, none, TREE))
+          .withMessage("children must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.rewrite(CHILDREN, null, TREE))
+          .withMessage("rule must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.rewrite(nulls, none, TREE))
+          .withMessage("children must not return null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.rewrite(CHILDREN, none, holed))
+          .withMessage("children must not contain null");
     }
   }
 
@@ -425,6 +1232,16 @@ class TreeTraversalsTest {
     }
 
     @Test
+    @DisplayName("rejects a null row")
+    void rejectsANullRow() {
+      List<Row> holed = Arrays.asList(SHUFFLED.getFirst(), null);
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> Traversals.getAll(ROWS, holed))
+          .withMessage("rows must not contain null");
+    }
+
+    @Test
     @DisplayName("obeys the traversal laws over a forest")
     void obeysTheLawsOverAForest() {
       TraversalLaws.assertTraversalLaws(
@@ -522,6 +1339,14 @@ class TreeTraversalsTest {
     }
 
     @Test
+    @DisplayName("rejects a function that returns null")
+    void rejectsAFunctionThatReturnsNull() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> Traversals.modify(ROWS, row -> null, SHUFFLED))
+          .withMessage("f must not return null");
+    }
+
+    @Test
     @DisplayName("rejects null functions")
     void rejectsNullFunctions() {
       assertThatNullPointerException()
@@ -531,6 +1356,181 @@ class TreeTraversalsTest {
           .isThrownBy(() -> TreeTraversals.<String, Row>rows(Row::id, null))
           .withMessage("parentKey must not be null");
     }
+  }
+
+  @Nested
+  @DisplayName("rowsIndexed")
+  class RowsIndexed {
+
+    private static List<String> locatedRows(Row... rows) {
+      return located(IndexedTraversals.toIndexedList(INDEXED_ROWS, List.of(rows)), Row::label);
+    }
+
+    @Test
+    @DisplayName("gives each row its depth and its ancestors, depth-first")
+    void givesEachRowItsTrail() {
+      assertThat(
+              located(IndexedTraversals.toIndexedList(INDEXED_ROWS, FlatRows.SHUFFLED), Row::label))
+          .containsExactly(
+              "a 0 []", "c 1 [a]", "f 2 [a, c]", "b 1 [a]", "d 2 [a, b]", "e 2 [a, b]");
+    }
+
+    @Test
+    @DisplayName("is rows when its index is dropped, over a forest, a cycle and an empty list")
+    void isRowsWithoutItsIndex() {
+      Function<Row, Row> shout = row -> LABEL.modify(String::toUpperCase, row);
+      List<Row> cycle =
+          List.of(Row.under("q", "p"), Row.under("p", "q"), Row.root("a"), Row.under("p", "r"));
+
+      assertReadsAndWritesAlike(INDEXED_ROWS.asTraversal(), ROWS, FlatRows.SHUFFLED, shout);
+      assertReadsAndWritesAlike(INDEXED_ROWS.asTraversal(), ROWS, cycle, shout);
+      assertReadsAndWritesAlike(INDEXED_ROWS.asTraversal(), ROWS, List.of(), shout);
+    }
+
+    @Test
+    @DisplayName("gives the ancestors as they were, and writes each row back in place")
+    void givesTheOriginalAncestorsAndWritesInPlace() {
+      List<Row> paths =
+          IndexedTraversals.imodify(
+              INDEXED_ROWS.andThen(LABEL.asTraversal()),
+              (trail, label) -> String.join("", ids(trail.ancestors())) + label,
+              FlatRows.SHUFFLED);
+
+      assertThat(paths)
+          .extracting(Row::label)
+          .containsExactly("acf", "abd", "ac", "abe", "a", "ab");
+    }
+
+    @Test
+    @DisplayName("starts at depth zero a row whose parent is not in the list")
+    void startsAnAbsentParentsRowAtZero() {
+      assertThat(locatedRows(Row.under("b", "d"), Row.under("a", "b")))
+          .containsExactly("b 0 []", "d 1 [b]");
+    }
+
+    @Test
+    @DisplayName("starts at depth zero, with no ancestors, a row that no root reaches")
+    void startsAnUnreachedRowAtZero() {
+      assertThat(
+              locatedRows(
+                  Row.under("q", "p"),
+                  Row.under("p", "q"),
+                  Row.under("a", "b"),
+                  Row.root("a"),
+                  Row.under("p", "r")))
+          .containsExactly("a 0 []", "b 1 [a]", "p 0 []", "q 1 [p]", "r 1 [p]");
+      assertThat(locatedRows(Row.under("p", "r"), Row.under("q", "p"), Row.under("p", "q")))
+          .as("a row hanging off the cycle, listed before it")
+          .containsExactly("r 0 []", "p 0 []", "q 1 [p]");
+      assertThat(locatedRows(Row.under("s", "s"), Row.under("s", "t")))
+          .as("a row that is its own parent")
+          .containsExactly("s 0 []", "t 1 [s]");
+    }
+
+    @Test
+    @DisplayName("puts the children of a shared key under the first row to carry it")
+    void putsChildrenUnderTheFirstOfASharedKey() {
+      assertThat(
+              locatedRows(
+                  Row.under("k", "c"),
+                  new Row("k", Optional.empty(), "first"),
+                  new Row("k", Optional.empty(), "second")))
+          .containsExactly("first 0 []", "c 1 [first]", "second 0 []");
+    }
+
+    @Test
+    @DisplayName("obeys the traversal laws for functions that read the depth")
+    void obeysTheLaws() {
+      List<Row> cycle =
+          List.of(Row.under("q", "p"), Row.under("p", "q"), Row.root("a"), Row.under("a", "b"));
+
+      for (List<Row> rows : List.of(FlatRows.SHUFFLED, cycle)) {
+        assertIndexedLaws(
+            INDEXED_ROWS.andThen(LABEL.asTraversal()),
+            rows,
+            (trail, label) -> label + trail.depth(),
+            (trail, label) -> trail.depth() + label);
+      }
+    }
+
+    @Test
+    @DisplayName("walks a chain fifty thousand rows deep")
+    void walksADeepChain() {
+      List<Row> chain =
+          IntStream.range(0, 50_000)
+              .mapToObj(
+                  i -> i == 0 ? Row.root("0") : Row.under(String.valueOf(i - 1), String.valueOf(i)))
+              .toList()
+              .reversed();
+
+      List<Row> numbered =
+          IndexedTraversals.imodify(
+              INDEXED_ROWS, (trail, row) -> LABEL.set("depth " + trail.depth(), row), chain);
+
+      assertThat(numbered).hasSize(50_000);
+      assertThat(numbered.getFirst().label()).isEqualTo("depth 49999");
+      assertThat(numbered.getLast().label()).isEqualTo("depth 0");
+    }
+
+    @Test
+    @DisplayName("rejects a function that returns null")
+    void rejectsAFunctionThatReturnsNull() {
+      assertThatNullPointerException()
+          .isThrownBy(
+              () -> IndexedTraversals.imodify(INDEXED_ROWS, (_, _) -> null, FlatRows.SHUFFLED))
+          .withMessage("f must not return null");
+    }
+
+    @Test
+    @DisplayName("rejects what rows rejects")
+    void rejectsWhatRowsRejects() {
+      List<Row> holed = Arrays.asList(Row.root("a"), null);
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.<String, Row>rowsIndexed(null, Row::parentId))
+          .withMessage("key must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.<String, Row>rowsIndexed(Row::id, null))
+          .withMessage("parentKey must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> IndexedTraversals.getAll(INDEXED_ROWS, holed))
+          .withMessage("rows must not contain null");
+    }
+  }
+
+  /** Counts the elements it copies, so a quadratic join shows without timing it. */
+  private static Semigroup<List<Integer>> copyCounting(AtomicLong copied) {
+    return (first, second) -> {
+      copied.addAndGet(first.size() + second.size());
+      List<Integer> joined = new ArrayList<>(first);
+      joined.addAll(second);
+      return joined;
+    };
+  }
+
+  /** A list monoid whose {@code combineAll} reads its elements twice, keeping each reading. */
+  private static <A> Monoid<List<A>> readingTwice(List<List<A>> readings) {
+    return new Monoid<>() {
+      @Override
+      public List<A> empty() {
+        return List.of();
+      }
+
+      @Override
+      public List<A> combine(List<A> first, List<A> second) {
+        throw new AssertionError("a reachable fold combines through combineAll");
+      }
+
+      @Override
+      public List<A> combineAll(Iterable<List<A>> elements) {
+        for (int reading = 0; reading < 2; reading++) {
+          List<A> read = new ArrayList<>();
+          elements.forEach(read::addAll);
+          readings.add(read);
+        }
+        return readings.getLast();
+      }
+    };
   }
 
   @Nested
@@ -696,6 +1696,86 @@ class TreeTraversalsTest {
     }
 
     @Test
+    @DisplayName("combines through the monoid's combineAll, and never one node at a time")
+    void combinesThroughCombineAll() {
+      CountingListMonoid<String> counting = new CountingListMonoid<>();
+
+      assertThat(TYPES.foldMap(counting, List::of, "a"))
+          .containsExactly("a", "b", "d", "e", "c", "f");
+      assertThat(counting.combineCalls()).isZero();
+      assertThat(counting.combineAllCalls()).isOne();
+    }
+
+    @Test
+    @DisplayName("copies failed effects a linear number of times in modifyF")
+    void combinesFailuresInLinearTime() {
+      int n = 5_000;
+      AtomicLong copied = new AtomicLong();
+      Fold<Integer, Integer> fold =
+          TreeTraversals.reachable(i -> i < n - 1 ? List.of(i + 1) : List.of());
+
+      var result =
+          fold.modifyF(
+              i -> ValidatedKindHelper.VALIDATED.widen(Validated.invalid(List.of(i))),
+              0,
+              ValidatedSelective.instance(copyCounting(copied)));
+
+      assertThat(ValidatedKindHelper.VALIDATED.narrow(result).getError())
+          .isEqualTo(IntStream.range(0, n).boxed().toList());
+      assertThat(copied.get()).isLessThanOrEqualTo(25L * n);
+    }
+
+    @Test
+    @DisplayName("builds an update over a long chain that applies without overflowing")
+    void combinesUpdatesOverADeepChain() {
+      Fold<Integer, Integer> fold =
+          TreeTraversals.reachable(n -> n < 99_999 ? List.of(n + 1) : List.of());
+
+      Update<Integer> update = fold.foldMap(Monoids.<Integer>update(), _ -> count -> count + 1, 0);
+
+      assertThat(update.apply(0)).isEqualTo(100_000);
+    }
+
+    @Test
+    @DisplayName("gives the same nodes to a combineAll that reads them twice")
+    void readsTheSameNodesTwice() {
+      List<List<String>> readings = new ArrayList<>();
+
+      TYPES.foldMap(readingTwice(readings), List::of, "a");
+
+      List<String> nodes = List.of("a", "b", "d", "e", "c", "f");
+      assertThat(readings).containsExactly(nodes, nodes);
+    }
+
+    @Test
+    @DisplayName("throws for a combineAll that reads past the last node")
+    void throwsPastTheLastNode() {
+      Monoid<Integer> greedy =
+          new Monoid<>() {
+            @Override
+            public Integer empty() {
+              return 0;
+            }
+
+            @Override
+            public Integer combine(Integer first, Integer second) {
+              return first + second;
+            }
+
+            @Override
+            public Integer combineAll(Iterable<Integer> elements) {
+              Iterator<Integer> read = elements.iterator();
+              while (true) {
+                read.next();
+              }
+            }
+          };
+
+      assertThatExceptionOfType(NoSuchElementException.class)
+          .isThrownBy(() -> TYPES.foldMap(greedy, _ -> 1, "a"));
+    }
+
+    @Test
     @DisplayName("rejects a key function that returns null")
     void rejectsAKeyThatReturnsNull() {
       Fold<String, String> fold =
@@ -715,6 +1795,17 @@ class TreeTraversalsTest {
       assertThatNullPointerException()
           .isThrownBy(() -> fold.getAll("a"))
           .withMessage("children must not return null");
+    }
+
+    @Test
+    @DisplayName("rejects a lookup that returns a null child")
+    void rejectsANullChild() {
+      Fold<String, String> fold =
+          TreeTraversals.reachable(Function.identity(), node -> Arrays.asList("b", null));
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> fold.getAll("a"))
+          .withMessage("children must not contain null");
     }
 
     @Test
@@ -738,6 +1829,192 @@ class TreeTraversalsTest {
       assertThatNullPointerException()
           .isThrownBy(() -> TreeTraversals.<String>reachable(null))
           .withMessage("children must not be null");
+    }
+  }
+
+  @Nested
+  @DisplayName("reachableIndexed")
+  class ReachableIndexed {
+
+    private static final IndexedFold<Trail<String>, String, String> TYPES =
+        TreeTraversals.reachableIndexed(Function.identity(), Reachable::childrenOf);
+
+    private static IndexedFold<Trail<String>, String, String> over(
+        Map<String, List<String>> edges) {
+      return TreeTraversals.reachableIndexed(type -> edges.getOrDefault(type, List.of()));
+    }
+
+    private static List<String> locatedFrom(
+        String start, IndexedFold<Trail<String>, String, String> fold) {
+      return located(fold.toIndexedList(start), Function.identity());
+    }
+
+    @Test
+    @DisplayName("gives each node its depth and its ancestors, parents first")
+    void givesEachNodeItsTrail() {
+      assertThat(locatedFrom("a", TYPES))
+          .containsExactly(
+              "a 0 []", "b 1 [a]", "d 2 [a, b]", "e 2 [a, b]", "c 1 [a]", "f 2 [a, c]");
+    }
+
+    @Test
+    @DisplayName("is reachable when its index is dropped, in every overload")
+    void isReachableWithoutItsIndex() {
+      Function<String, String> key = Function.identity();
+
+      assertThat(TYPES.asFold().getAll("a")).isEqualTo(Reachable.TYPES.getAll("a"));
+      assertThat(TreeTraversals.reachableIndexed(Reachable::childrenOf).getAll("a"))
+          .isEqualTo(TreeTraversals.reachable(Reachable::childrenOf).getAll("a"));
+      assertThat(TreeTraversals.reachableIndexed(Reachable::childrenOf, 1).getAll("a"))
+          .isEqualTo(TreeTraversals.reachable(Reachable::childrenOf, 1).getAll("a"));
+      assertThat(TreeTraversals.reachableIndexed(key, Reachable::childrenOf, 1).getAll("a"))
+          .isEqualTo(TreeTraversals.reachable(key, Reachable::childrenOf, 1).getAll("a"));
+    }
+
+    @Test
+    @DisplayName("tells nodes apart by key and not by equality")
+    void tellsNodesApartByKey() {
+      IndexedFold<Trail<Row>, Row, Row> fold =
+          TreeTraversals.reachableIndexed(
+              Row::id, row -> List.of(new Row(row.id(), Optional.empty(), "again")));
+
+      assertThat(fold.getAll(Row.root("a"))).containsExactly(Row.root("a"));
+    }
+
+    @Test
+    @DisplayName("ends a walk where the lookup loops back")
+    void endsAWalkAtALoop() {
+      assertThat(locatedFrom("a", over(Map.of("a", List.of("b"), "b", List.of("a", "c")))))
+          .containsExactly("a 0 []", "b 1 [a]", "c 2 [a, b]");
+    }
+
+    @Test
+    @DisplayName("counts depth along the path it takes, where another is shorter")
+    void countsDepthAlongThePathTaken() {
+      assertThat(
+              locatedFrom(
+                  "a", over(Map.of("a", List.of("b", "d"), "b", List.of("c"), "c", List.of("d")))))
+          .containsExactly("a 0 []", "b 1 [a]", "c 2 [a, b]", "d 3 [a, b, c]");
+    }
+
+    @Test
+    @DisplayName("obeys the fold law: folding is folding the list of what it finds")
+    void foldsAsItsListDoes() {
+      BiFunction<Trail<String>, String, String> label = (trail, type) -> trail.depth() + type;
+
+      assertThat(TYPES.<String>ifoldMap(Monoids.string(), label, "a"))
+          .isEqualTo(
+              TYPES.toIndexedList("a").stream()
+                  .map(found -> label.apply(found.first(), found.second()))
+                  .reduce("", String::concat))
+          .isEqualTo("0a1b2d2e1c2f");
+    }
+
+    @Test
+    @DisplayName("stops looking up once a search has its answer, and at the depth limit")
+    void stopsLookingUp() {
+      List<String> lookedUp = new ArrayList<>();
+      Function<String, List<String>> lookup =
+          type -> {
+            lookedUp.add(type);
+            return Reachable.childrenOf(type);
+          };
+      IndexedFold<Trail<String>, String, String> fold = TreeTraversals.reachableIndexed(lookup);
+
+      assertThat(lookedUp).as("before the fold is run").isEmpty();
+      assertThat(fold.findWithIndex((trail, _) -> trail.depth() == 2, "a"))
+          .hasValueSatisfying(found -> assertThat(found.second()).isEqualTo("d"));
+      assertThat(lookedUp).containsExactly("a", "b");
+
+      lookedUp.clear();
+      assertThat(TreeTraversals.reachableIndexed(lookup, 1).length("a")).isEqualTo(3);
+      assertThat(lookedUp).containsExactly("a");
+    }
+
+    @Test
+    @DisplayName("walks a chain a hundred thousand nodes deep")
+    void walksADeepChain() {
+      IndexedFold<Trail<Integer>, Integer, Integer> fold =
+          TreeTraversals.reachableIndexed(n -> n < 99_999 ? List.of(n + 1) : List.of());
+
+      assertThat(fold.findWithIndex((trail, _) -> trail.depth() == 99_999, 0))
+          .hasValueSatisfying(found -> assertThat(found.first().ancestors()).hasSize(99_999));
+    }
+
+    @Test
+    @DisplayName("combines through the monoid's combineAll, and never one node at a time")
+    void combinesThroughCombineAll() {
+      CountingListMonoid<Integer> counting = new CountingListMonoid<>();
+
+      assertThat(TYPES.ifoldMap(counting, (trail, _) -> List.of(trail.depth()), "a"))
+          .containsExactly(0, 1, 2, 2, 1, 2);
+      assertThat(counting.combineCalls()).isZero();
+      assertThat(counting.combineAllCalls()).isOne();
+    }
+
+    @Test
+    @DisplayName("copies failed effects a linear number of times in imodifyF")
+    void combinesFailuresInLinearTime() {
+      int n = 5_000;
+      AtomicLong copied = new AtomicLong();
+      IndexedFold<Trail<Integer>, Integer, Integer> fold =
+          TreeTraversals.reachableIndexed(i -> i < n - 1 ? List.of(i + 1) : List.of());
+
+      var result =
+          fold.imodifyF(
+              (trail, _) ->
+                  ValidatedKindHelper.VALIDATED.widen(Validated.invalid(List.of(trail.depth()))),
+              0,
+              ValidatedSelective.instance(copyCounting(copied)));
+
+      assertThat(ValidatedKindHelper.VALIDATED.narrow(result).getError())
+          .isEqualTo(IntStream.range(0, n).boxed().toList());
+      assertThat(copied.get()).isLessThanOrEqualTo(25L * n);
+    }
+
+    @Test
+    @DisplayName("builds an update over a long chain that applies without overflowing")
+    void combinesUpdatesOverADeepChain() {
+      IndexedFold<Trail<Integer>, Integer, Integer> fold =
+          TreeTraversals.reachableIndexed(n -> n < 99_999 ? List.of(n + 1) : List.of());
+
+      Update<Integer> update =
+          fold.ifoldMap(Monoids.<Integer>update(), (_, _) -> count -> count + 1, 0);
+
+      assertThat(update.apply(0)).isEqualTo(100_000);
+    }
+
+    @Test
+    @DisplayName("gives the same nodes and trails to a combineAll that reads them twice")
+    void readsTheSameTrailsTwice() {
+      List<List<String>> readings = new ArrayList<>();
+
+      TYPES.ifoldMap(
+          readingTwice(readings),
+          (trail, type) -> List.of(type + " " + trail.depth() + " " + trail.ancestors()),
+          "a");
+
+      List<String> located =
+          List.of("a 0 []", "b 1 [a]", "d 2 [a, b]", "e 2 [a, b]", "c 1 [a]", "f 2 [a, c]");
+      assertThat(readings).containsExactly(located, located);
+    }
+
+    @Test
+    @DisplayName("rejects what reachable rejects")
+    void rejectsWhatReachableRejects() {
+      assertThatNullPointerException()
+          .isThrownBy(
+              () -> TreeTraversals.<String, String>reachableIndexed(null, Reachable::childrenOf))
+          .withMessage("key must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.<String>reachableIndexed(null))
+          .withMessage("children must not be null");
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> TreeTraversals.reachableIndexed(Reachable::childrenOf, -1))
+          .withMessage("maxDepth must not be negative: -1");
+      assertThatNullPointerException()
+          .isThrownBy(() -> over(Map.of("a", Arrays.asList("b", null))).getAll("a"))
+          .withMessage("children must not contain null");
     }
   }
 }

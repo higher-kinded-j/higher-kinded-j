@@ -59,7 +59,12 @@ public enum NonEmptyListTraverse implements Traverse<NonEmptyListKind.Witness> {
    * element order, and the resulting list is non-empty by construction.
    *
    * <p>The tail is traversed via the proven {@link ListTraverse}, then combined with the head's
-   * effect using {@link Applicative#map2}.
+   * effect using {@link Applicative#map2Lazy}.
+   *
+   * <p>{@code f} runs on the elements in order. Under an applicative whose {@link
+   * Applicative#map2Lazy} stops at a failure, such as {@code Either}'s or {@code Maybe}'s, it does
+   * not run on the elements after the first one that fails. Under any other, such as {@code
+   * Validated}'s or a transformer's, it runs on every element.
    *
    * @param <G> the applicative context witness
    * @param <A> the input element type
@@ -85,12 +90,10 @@ public enum NonEmptyListTraverse implements Traverse<NonEmptyListKind.Witness> {
     Kind<G, B> headEffect = (Kind<G, B>) f.apply(nel.head());
 
     Kind<ListKind.Witness, A> tailKind = LIST.widen(nel.tail());
-    Kind<G, Kind<ListKind.Witness, B>> tailEffect =
-        ListTraverse.INSTANCE.traverse(applicative, f, tailKind);
 
-    return applicative.map2(
+    return applicative.map2Lazy(
         headEffect,
-        tailEffect,
+        () -> ListTraverse.INSTANCE.<G, A, B>traverse(applicative, f, tailKind),
         (head, tailList) -> NON_EMPTY_LIST.widen(NonEmptyList.of(head, LIST.narrow(tailList))));
   }
 

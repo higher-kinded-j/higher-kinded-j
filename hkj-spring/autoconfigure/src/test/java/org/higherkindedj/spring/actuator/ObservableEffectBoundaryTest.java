@@ -49,7 +49,9 @@ class ObservableEffectBoundaryTest {
     @Test
     @DisplayName(
         "Should record one outcome when a cancel lands while the success is being recorded")
+    @SuppressWarnings("migration-nudge") // lifts an IO instruction directly, to block in it
     void recordsOneOutcomeWhenACancelRacesTheSuccess() throws Exception {
+      CountDownLatch programMayFinish = new CountDownLatch(1);
       CountDownLatch recordingSuccess = new CountDownLatch(1);
       CountDownLatch successMayFinish = new CountDownLatch(1);
       HkjMetricsService slowSuccess =
@@ -69,7 +71,24 @@ class ObservableEffectBoundaryTest {
           new ObservableEffectBoundary<>(
               EffectBoundary.of(Natural.<IOKind.Witness>identity()), slowSuccess);
 
-      CompletableFuture<String> future = racing.runAsync(Free.<IOKind.Witness, String>pure("done"));
+      // The program waits until runAsync has returned, so its success is recorded on the program's
+      // thread, not inside runAsync on this one
+      Free<IOKind.Witness, String> program =
+          Free.liftF(
+              IO_OP.widen(
+                  IO.delay(
+                      () -> {
+                        try {
+                          programMayFinish.await(5, TimeUnit.SECONDS);
+                        } catch (InterruptedException e) {
+                          Thread.currentThread().interrupt();
+                        }
+                        return "done";
+                      })),
+              IOMonad.INSTANCE);
+
+      CompletableFuture<String> future = racing.runAsync(program);
+      programMayFinish.countDown();
       assertThat(recordingSuccess.await(5, TimeUnit.SECONDS)).isTrue();
       // The success is still being recorded, so the future is not yet complete and the cancel lands
       assertThat(future.cancel(true)).isTrue();

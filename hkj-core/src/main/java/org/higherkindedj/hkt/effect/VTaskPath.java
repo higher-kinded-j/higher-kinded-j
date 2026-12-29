@@ -22,6 +22,7 @@ import org.higherkindedj.hkt.resilience.CircuitOpenException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.higherkindedj.hkt.vtask.VTaskKind;
 import org.higherkindedj.optics.focus.AffinePath;
 import org.higherkindedj.optics.focus.FocusPath;
@@ -281,11 +282,11 @@ public sealed interface VTaskPath<A> extends VTaskKind<A>, Effectful<VTaskPath<?
   /**
    * Returns a VTaskPath that gives up on this computation when cancelled, rather than wait for it
    * to stop, as {@link VTask#detachOnCancel()} describes. The computation runs on a fresh virtual
-   * thread, which does not see the caller's {@code ScopedValue} bindings; when the wait is
-   * cancelled, it is interrupted, and the cancellation takes effect at once. Apply it inside the
-   * timeout or breaker: {@code detachOnCancel().withTimeout(duration)} fails when the budget runs
-   * out, even over a call that blocks where an interrupt cannot reach it, while {@code
-   * withTimeout(duration).detachOnCancel()} changes nothing for that timeout.
+   * thread, which does not see the caller's {@code ScopedValue} bindings, nor hold its registered
+   * thread-locals; when the wait is cancelled, it is interrupted, and the cancellation takes effect
+   * at once. Apply it inside the timeout or breaker: {@code detachOnCancel().withTimeout(duration)}
+   * fails when the budget runs out, even over a call that blocks where an interrupt cannot reach
+   * it, while {@code withTimeout(duration).detachOnCancel()} changes nothing for that timeout.
    *
    * @return a new VTaskPath that stops waiting for this computation when cancelled
    */
@@ -512,7 +513,7 @@ public sealed interface VTaskPath<A> extends VTaskKind<A>, Effectful<VTaskPath<?
   /**
    * Races this path against another, returning the first to succeed.
    *
-   * <p>The slower path is cancelled. If both fail, the failure of one of them is propagated.
+   * <p>Once one succeeds, the other is cancelled. If both fail, the first failure is propagated.
    *
    * @param other the other VTaskPath; must not be null
    * @return a new VTaskPath that returns the first successful result
@@ -543,9 +544,9 @@ public sealed interface VTaskPath<A> extends VTaskKind<A>, Effectful<VTaskPath<?
    *   <li>Use IOPath-specific features like {@code bracket} or {@code withResource}
    * </ul>
    *
-   * <p><b>Note:</b> an {@code IO} cannot throw a checked exception, so one that the computation
-   * throws reaches the IOPath wrapped in a {@link
-   * org.higherkindedj.hkt.vtask.VTaskExecutionException}.
+   * <p>The task's checked exceptions reach the IOPath as thrown. An {@link InterruptedException}
+   * also sets the calling thread's interrupt status. A throwable outside {@link Exception} and
+   * {@link Error} is wrapped in a {@link VTaskExecutionException}.
    *
    * <p>Example:
    *

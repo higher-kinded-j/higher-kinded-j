@@ -141,7 +141,8 @@ class ClassFileReprocessingTest {
 
   /**
    * A record whose containers are declared nullable, JSpecify's way and JSR-305's, so that each
-   * traversal checks for a null container before its body, and a container that is not.
+   * traversal checks for a null container before its body, and a container that is not; and a
+   * record whose list of itself holds nullable nodes, so that it draws no whole-tree traversal.
    */
   private static final List<JavaFileObject> NULLABLE_TRAVERSALS =
       List.of(
@@ -162,6 +163,45 @@ class ClassFileReprocessingTest {
                   String @Nullable [] labels,
                   @javax.annotation.Nullable Map<String, String> notes,
                   List<String> plain) {}
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.Branch",
+              """
+              package com.example;
+
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateTraversals;
+              import org.jspecify.annotations.Nullable;
+
+              @GenerateTraversals
+              public record Branch(List<@Nullable Branch> children) {}
+              """));
+
+  /**
+   * A record with a list of itself whose accessor also implements an interface method returning
+   * {@code Object}, so its class file holds a bridge method of the accessor's name.
+   */
+  private static final List<JavaFileObject> BRIDGED_TREE =
+      List.of(
+          JavaFileObjects.forSourceString(
+              "com.example.HasChildren",
+              """
+              package com.example;
+
+              public interface HasChildren {
+                Object children();
+              }
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.Bridged",
+              """
+              package com.example;
+
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateTraversals;
+
+              @GenerateTraversals
+              public record Bridged(List<Bridged> children) implements HasChildren {}
               """));
 
   private static final JavaFileObject ISO =
@@ -493,6 +533,32 @@ class ClassFileReprocessingTest {
                 @Wither("withAmount")
                 Lens<Fee, Long> amount();
               }
+              """),
+          // Gradle hands the spec over by name and not its mix-in, which carries no annotation the
+          // processors claim, so javac reads each from its class file by another way.
+          source(
+              "com.example.Amounts",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.Lens;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+              import org.higherkindedj.optics.annotations.Wither;
+
+              public interface Amounts<S> extends OpticsSpec<S> {
+                @Wither("withAmount")
+                Lens<S, Long> amount();
+              }
+              """),
+          source(
+              "com.example.MixedFeeOpticsSpec",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.annotations.ImportOptics;
+
+              @ImportOptics
+              public interface MixedFeeOpticsSpec extends Amounts<Fee> {}
               """));
 
   private static final JavaFileObject ASSEMBLY =
@@ -676,6 +742,7 @@ class ClassFileReprocessingTest {
         arguments("@GenerateMapping, every golden case", MappingGoldenFileTest.fixtures()),
         arguments("@GenerateIsos", List.of(ISO)),
         arguments("@GenerateTraversals, nullable containers", NULLABLE_TRAVERSALS),
+        arguments("@GenerateTraversals, a list of itself behind a bridge method", BRIDGED_TREE),
         arguments("@GenerateErrorEnvelope", ENVELOPE),
         arguments("@PathSource", PATH_SOURCE),
         arguments("@GenerateLenses", List.of(LENSES)),
@@ -738,8 +805,9 @@ class ClassFileReprocessingTest {
   }
 
   @Test
-  @DisplayName("a traversal read from a class file checks each nullable container, as from source")
-  void aTraversalReadFromAClassFileChecksEachNullableContainer() throws Exception {
+  @DisplayName(
+      "a traversal read from a class file reads each nullable container and node, as from source")
+  void aTraversalReadFromAClassFileReadsEachNullableContainerAndNode() throws Exception {
     Run fromClassFiles =
         Reprocessing.fromClassNames(tmp.resolve("class-files"), NULLABLE_TRAVERSALS, PARAMETERS);
 
@@ -749,6 +817,10 @@ class ClassFileReprocessingTest {
         .contains("if (source.labels() == null)")
         .contains("if (source.notes() == null)")
         .doesNotContain("if (source.plain() == null)");
+    // A list of nullable nodes keeps its traversal and draws no whole-tree one
+    assertThat(fromClassFiles.generated().get("com/example/BranchTraversals.java"))
+        .contains("children()")
+        .doesNotContain("childrenNested");
   }
 
   /** Each generator's annotation, the sources it generates from, and the class it writes. */
@@ -772,6 +844,7 @@ class ClassFileReprocessingTest {
         arguments("@ImportOptics", IMPORT_OPTICS, "com.example.CoordinateLenses"),
         arguments("@ImportOptics", IMPORT_OPTICS, "com.example.StatusPrisms"),
         arguments("@ImportOptics", IMPORT_OPTICS, "com.example.FeeOptics"),
+        arguments("@ImportOptics", IMPORT_OPTICS, "com.example.MixedFeeOptics"),
         arguments("@GenerateAssembly", List.of(ASSEMBLY), "com.example.SignupAssembly"),
         arguments(
             "@GenerateAccumulators",
@@ -1305,6 +1378,78 @@ class ClassFileReprocessingTest {
       assertThat(fromSource.generated()).containsKey("com/example/FeeOptics.java");
       assertThat(fromClassFiles).isEqualTo(fromSource);
     }
+
+    @Test
+    @DisplayName("a warning suppressed on a mix-in stays quiet where only the spec is recompiled")
+    void aWarningSuppressedOnAMixinStaysQuiet() throws Exception {
+      // The mix-in is read from the class file the last build wrote, which kept no
+      // @SuppressWarnings, so a warning here would be one the source keeps quiet.
+      JavaFileObject spec =
+          source(
+              "com.example.FeeOpticsSpec",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+
+              @ImportOptics
+              public interface FeeOpticsSpec extends OpticsSpec<Fee>, Amounts<Fee> {}
+              """);
+      List<JavaFileObject> sources =
+          List.of(
+              source(
+                  "com.example.Fee",
+                  """
+                  package com.example;
+
+                  public final class Fee {
+                    private final long amount;
+                    private final String currency;
+
+                    public Fee(long amount, String currency) {
+                      this.amount = amount;
+                      this.currency = currency;
+                    }
+
+                    public Fee(long amount) {
+                      this(amount, "GBP");
+                    }
+
+                    public long amount() {
+                      return amount;
+                    }
+
+                    public String currency() {
+                      return currency;
+                    }
+                  }
+                  """),
+              source(
+                  "com.example.Amounts",
+                  """
+                  package com.example;
+
+                  import org.higherkindedj.optics.Lens;
+                  import org.higherkindedj.optics.annotations.ViaConstructor;
+
+                  public interface Amounts<S> {
+                    @SuppressWarnings("shorter-constructor")
+                    @ViaConstructor(parameterOrder = {"amount"})
+                    Lens<S, Long> amount();
+                  }
+                  """),
+              spec);
+
+      Run fromSource = Reprocessing.fromSource(tmp.resolve("source"), sources, List.of());
+      Run recompiled =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"), sources, List.of(spec), List.of(), List::of);
+
+      assertThat(fromSource.diagnostics()).isEmpty();
+      assertThat(fromSource.generated()).containsKey("com/example/FeeOptics.java");
+      assertThat(recompiled).isEqualTo(fromSource);
+    }
   }
 
   @Nested
@@ -1313,9 +1458,9 @@ class ClassFileReprocessingTest {
   class EffectLibraries {
 
     /** A type-use annotation of a dependency the consumer's classpath lacks. */
-    private static final JavaFileObject NUL =
+    private static final JavaFileObject NIL =
         JavaFileObjects.forSourceString(
-            "dep.Nul",
+            "dep.Nil",
             """
             package dep;
 
@@ -1323,7 +1468,7 @@ class ClassFileReprocessingTest {
             import java.lang.annotation.Target;
 
             @Target(ElementType.TYPE_USE)
-            public @interface Nul {}
+            public @interface Nil {}
             """);
 
     private static JavaFileObject source(String qualifiedName, String text) {
@@ -1449,9 +1594,9 @@ class ClassFileReprocessingTest {
       return Stream.of(
           arguments(
               "an inherited @PathVia method's parameter annotation",
-              "dep.Nul",
+              "dep.Nil",
               List.of(
-                  NUL,
+                  NIL,
                   source(
                       "lib.UserApi",
                       """
@@ -1462,16 +1607,16 @@ class ClassFileReprocessingTest {
 
                       public interface UserApi {
                         @PathVia
-                        Optional<String> findById(@dep.Nul Long id);
+                        Optional<String> findById(@dep.Nil Long id);
                       }
                       """)),
               List.of(api("lib.UserApi")),
               "app.ApiPaths"),
           arguments(
               "a type argument of a supertype's clause",
-              "dep.Nul",
+              "dep.Nil",
               List.of(
-                  NUL,
+                  NIL,
                   source(
                       "lib.Named",
                       """
@@ -1481,7 +1626,7 @@ class ClassFileReprocessingTest {
                       import java.util.function.Supplier;
                       import org.higherkindedj.hkt.effect.annotation.PathVia;
 
-                      public interface Named extends Supplier<@dep.Nul String> {
+                      public interface Named extends Supplier<@dep.Nil String> {
                         @PathVia
                         Optional<String> findByName(String name);
                       }
@@ -1490,9 +1635,9 @@ class ClassFileReprocessingTest {
               "app.ApiPaths"),
           arguments(
               "an operation's component annotation, in an algebra a composition names",
-              "dep.Nul",
+              "dep.Nil",
               List.of(
-                  NUL, algebra("LogOp", "@dep.Nul String text"), algebra("DbOp", "String text")),
+                  NIL, algebra("LogOp", "@dep.Nil String text"), algebra("DbOp", "String text")),
               List.of(APP_EFFECTS),
               "app.AppEffectsSupport"),
           arguments(
@@ -1540,11 +1685,11 @@ class ClassFileReprocessingTest {
               "app.AppEffectsSupport"),
           arguments(
               "a type argument of a @PathSource witness's supertype",
-              "dep.Nul",
+              "dep.Nil",
               List.of(
-                  NUL,
+                  NIL,
                   source("lib.Tagged", "package lib;\n\npublic interface Tagged<T> {}\n"),
-                  boxKind("WitnessArity<TypeArity.Unary>, Tagged<@dep.Nul String>")),
+                  boxKind("WitnessArity<TypeArity.Unary>, Tagged<@dep.Nil String>")),
               List.of(BOX),
               "app.BoxPath"),
           arguments(
@@ -2695,6 +2840,27 @@ class ClassFileReprocessingTest {
       return declared("Holder", annotation + "\npublic record Holder(" + type + " held) {}\n");
     }
 
+    /** A {@code @ViaConstructor} lens over a {@code LaterLine<String>} that {@code order} takes. */
+    private static Arguments rebuiltOverLaterLine(String shape, String attributes, String order) {
+      return arguments(
+          "an @ImportOptics @ViaConstructor lens over it, given type arguments, " + shape,
+          List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+          List.of(
+              declared("Order", order),
+              declared(
+                  "OrderOpticsSpec",
+                  """
+                  @ImportOptics
+                  public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                    @ViaConstructor%s
+                    Lens<Order, LaterLine<String>> line();
+                  }
+                  """
+                      .formatted(attributes))),
+          "com/example/OrderOptics.java",
+          "Lens<Order, LaterLine<String>> line()");
+    }
+
     private static String algebra(String name) {
       return """
           @EffectAlgebra
@@ -2728,6 +2894,35 @@ class ClassFileReprocessingTest {
         public record LaterLine(String id) {}
         """;
 
+    /** A type a spec below is over, whose class file names {@code LaterLine}. */
+    private static final JavaFileObject HELD =
+        declared(
+            "Held",
+            """
+            public record Held(LaterLine line) {
+              public Held withLine(LaterLine line) {
+                return new Held(line);
+              }
+            }
+            """);
+
+    /** A mix-in with one lens, whose focus is {@code LaterLine}. */
+    private static final String LINES =
+        """
+        public interface Lines<S> {
+          @Wither("withLine")
+          Lens<S, LaterLine> line();
+        }
+        """;
+
+    private static final JavaFileObject HELD_SPEC =
+        declared(
+            "HeldOpticsSpec",
+            """
+            @ImportOptics
+            public interface HeldOpticsSpec extends OpticsSpec<Held>, Lines<Held> {}
+            """);
+
     static Stream<Arguments> generatedAsFromSource() {
       return Stream.of(
           arguments(
@@ -2744,6 +2939,183 @@ class ClassFileReprocessingTest {
               List.of(holder("@GenerateLenses", "LaterLine")),
               "com/example/LaterLineFocus.java",
               "FocusPath<LaterLine, String> id()"),
+          arguments(
+              "an @ImportOptics @Wither lens over it, given type arguments",
+              List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+              List.of(
+                  declared(
+                      "Order",
+                      """
+                      public class Order {
+                        private LaterLine<String> line;
+                        public Order withLine(LaterLine<String> line) { return this; }
+                        public LaterLine<String> line() { return line; }
+                      }
+                      """),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @Wither("withLine")
+                        Lens<Order, LaterLine<String>> line();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Lens<Order, LaterLine<String>> line()"),
+          arguments(
+              "an @ImportOptics @ViaConstructor lens over it, given type arguments",
+              List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+              List.of(
+                  declared(
+                      "Order",
+                      """
+                      public class Order {
+                        private LaterLine<String> line;
+                        public Order(LaterLine<String> line) { this.line = line; }
+                        public LaterLine<String> line() { return line; }
+                      }
+                      """),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @ViaConstructor(parameterOrder = "line")
+                        Lens<Order, LaterLine<String>> line();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Lens<Order, LaterLine<String>> line()"),
+          arguments(
+              "an @ImportOptics @ViaCopyAndSet lens over it, given type arguments",
+              List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+              List.of(
+                  declared(
+                      "Order",
+                      """
+                      public class Order {
+                        private LaterLine<String> line;
+                        public Order() {}
+                        public Order(Order other) { this.line = other.line; }
+                        public void setLine(LaterLine<String> line) { this.line = line; }
+                        public LaterLine<String> line() { return line; }
+                      }
+                      """),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @ViaCopyAndSet(setter = "setLine")
+                        Lens<Order, LaterLine<String>> line();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Lens<Order, LaterLine<String>> line()"),
+          arguments(
+              "an @ImportOptics @ViaBuilder lens over it, given type arguments",
+              List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+              List.of(
+                  declared(
+                      "Order",
+                      """
+                      public class Order {
+                        private LaterLine<String> line;
+                        public Builder toBuilder() { return new Builder(); }
+                        public static class Builder {
+                          public Builder line(LaterLine<String> line) { return this; }
+                          public Order build() { return new Order(); }
+                        }
+                        public LaterLine<String> line() { return line; }
+                      }
+                      """),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @ViaBuilder
+                        Lens<Order, LaterLine<String>> line();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Lens<Order, LaterLine<String>> line()"),
+          arguments(
+              "an @ImportOptics @MatchWhen prism over it, given type arguments",
+              List.of(
+                  first(
+                      "LaterLine",
+                      """
+                      public record LaterLine<T>(T id) implements Order {
+                        public boolean late() { return true; }
+                        public LaterLine<String> asLate() { return new LaterLine<>("late"); }
+                      }
+                      """)),
+              List.of(
+                  declared(
+                      "Order",
+                      "public interface Order { boolean late(); LaterLine<String> asLate(); }\n"),
+                  declared(
+                      "OrderOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface OrderOpticsSpec extends OpticsSpec<Order> {
+                        @MatchWhen(predicate = "late", getter = "asLate")
+                        org.higherkindedj.optics.Prism<Order, LaterLine<String>> late();
+                      }
+                      """)),
+              "com/example/OrderOptics.java",
+              "Prism<Order, LaterLine<String>> late()"),
+          rebuiltOverLaterLine(
+              "with no parameterOrder",
+              "",
+              """
+              public record Order(LaterLine<String> line, int quantity) {}
+              """),
+          rebuiltOverLaterLine(
+              "ahead of a variable-arity array passed whole",
+              "(parameterOrder = {\"line\", \"quantities\"})",
+              """
+              public class Order {
+                public Order(LaterLine<String> line, int... quantities) {}
+                public LaterLine<String> line() { return null; }
+                public int[] quantities() { return null; }
+              }
+              """),
+          rebuiltOverLaterLine(
+              "as an element of a variable-arity array",
+              "(parameterOrder = {\"quantity\", \"line\"})",
+              """
+              public class Order {
+                @SafeVarargs
+                public Order(int quantity, LaterLine<String>... line) {}
+                public LaterLine<String> line() { return null; }
+                public int quantity() { return 0; }
+              }
+              """),
+          rebuiltOverLaterLine(
+              "through one of two constructors that take it",
+              "(parameterOrder = {\"line\", \"code\"})",
+              """
+              public class Order {
+                public Order(LaterLine<String> line, Object code) {}
+                public Order(LaterLine<String> line, String code) {}
+                public LaterLine<String> line() { return null; }
+                public String code() { return null; }
+              }
+              """),
+          rebuiltOverLaterLine(
+              "through one of two variable-arity constructors that take it",
+              "(parameterOrder = {\"line\", \"code\"})",
+              """
+              public class Order {
+                public Order(LaterLine<String> line, Object... codes) {}
+                public Order(LaterLine<String> line, String... codes) {}
+                public LaterLine<String> line() { return null; }
+                public String code() { return null; }
+              }
+              """),
           arguments(
               "@GenerateFocus on a record a navigator steps into",
               List.of(
@@ -2992,6 +3364,31 @@ class ClassFileReprocessingTest {
               "com/example/LaterLineTraversals.java",
               "tags()"),
           arguments(
+              "@GenerateTraversals on a record with a list of itself",
+              List.of(
+                  first(
+                      "LaterNode",
+                      """
+                      @GenerateTraversals
+                      public record LaterNode(String id, java.util.List<LaterNode> children) {}
+                      """)),
+              List.of(holder("@GenerateLenses", "LaterNode")),
+              "com/example/LaterNodeTraversals.java",
+              "childrenNested()"),
+          arguments(
+              "@GenerateTraversals on a record with a list of nullable nodes",
+              List.of(
+                  first(
+                      "SparseNode",
+                      """
+                      @GenerateTraversals
+                      public record SparseNode(
+                          java.util.List<@org.jspecify.annotations.Nullable SparseNode> children) {}
+                      """)),
+              List.of(holder("@GenerateLenses", "SparseNode")),
+              "com/example/SparseNodeTraversals.java",
+              "children()"),
+          arguments(
               "@GenerateFocus on a record nested in it, which a Focus record names",
               List.of(
                   first(
@@ -3095,6 +3492,12 @@ class ClassFileReprocessingTest {
                   customerSpec("  @Wither(\"withTown\") Lens<Customer, String> town();\n")),
               "com/example/CustomerOptics.java",
               "source.withTown(newValue)"),
+          arguments(
+              "an @ImportOptics spec whose mix-in names it in an optic",
+              List.of(first("LaterLine", "public record LaterLine(String id) {}\n")),
+              List.of(HELD, declared("Lines", LINES), HELD_SPEC),
+              "com/example/HeldOptics.java",
+              "Lens<Held, LaterLine> line()"),
           arguments(
               "@ImportOptics on a class, listing a class",
               List.of(
@@ -3266,6 +3669,16 @@ class ClassFileReprocessingTest {
               deprecatedLine("@GenerateTraversals", "@Deprecated"),
               "LaterLineTraversals.java",
               List.of(both)),
+          allowedFor(
+              "a deprecated constructor, @GenerateTraversals with a recursive list",
+              """
+              @GenerateTraversals
+              public record LaterLine(java.util.List<LaterLine> children) {
+                @Deprecated public LaterLine {}
+              }
+              """,
+              "LaterLineTraversals.java",
+              List.of(both, "childrenNested()")),
           arguments(
               "a deprecated constructor beside an overload, @ImportOptics",
               List.of(
@@ -3562,6 +3975,45 @@ class ClassFileReprocessingTest {
           .startsWith("ERROR: @ViaConstructor: 'Customer' has no method 'name()'");
     }
 
+    @Test
+    @DisplayName("a class list is imported where what makes its importer a spec is hidden")
+    void aClassListIsImportedWhereItsSpecIsHidden() throws IOException {
+      // The list is added to an interface that built without it. A clean build refuses it. With
+      // Base hidden, this importer looks the same as one that is no spec, whose list a clean build
+      // imports, so a refusal here would refuse that one too.
+      JavaFileObject holder = holder("@GenerateLenses", "Base");
+      JavaFileObject unlisted = declared("Imports", "public interface Imports extends Base {}\n");
+      JavaFileObject listing =
+          declared(
+              "Imports",
+              """
+              @ImportOptics({Named.class})
+              public interface Imports extends Base {}
+              """);
+      List<Written> writes =
+          List.of(first("Base", "public interface Base extends OpticsSpec<Named> {}\n"));
+
+      Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"),
+              List.of(NAMED, holder, listing),
+              PARAMETERS,
+              writingEach(writes));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"),
+              List.of(NAMED, holder, unlisted),
+              List.of(listing),
+              PARAMETERS,
+              writingEach(writes));
+
+      assertThat(fromSource.succeeded()).isFalse();
+      assertThat(fromSource.diagnostics())
+          .anyMatch(line -> line.contains("and also lists classes to import"));
+      assertThat(fromClassFiles.succeeded()).isTrue();
+      assertThat(fromClassFiles.generated()).containsKey("com/example/NamedLenses.java");
+    }
+
     /**
      * A refusal of a type javac hides, as each says it, with what it refuses and where to declare.
      */
@@ -3644,6 +4096,25 @@ class ClassFileReprocessingTest {
               + optic
               + "}\n");
     }
+
+    private static final JavaFileObject NAMED =
+        declared(
+            "Named",
+            """
+            public record Named(String name) {
+              public Named withName(String name) {
+                return new Named(name);
+              }
+            }
+            """);
+
+    private static final String NAMES =
+        """
+        public interface Names<S> {
+          @Wither("withName")
+          Lens<S, String> name();
+        }
+        """;
 
     static Stream<Arguments> refusedWithWhy() {
       return Stream.of(
@@ -3883,6 +4354,89 @@ class ClassFileReprocessingTest {
                   "LaterLine"),
               "com/example/LaterLineOptics.java"),
           arguments(
+              "an @ImportOptics spec extending it",
+              List.of(first("Names", NAMES)),
+              List.of(
+                  NAMED,
+                  declared(
+                      "NamedOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface NamedOpticsSpec extends OpticsSpec<Named>, Names<Named> {}
+                      """)),
+              refusal(
+                  "@ImportOptics: the spec 'com.example.NamedOpticsSpec' cannot be read in this"
+                      + " compilation. javac shows annotation processors none of the supertypes or"
+                      + " methods of 'com.example.Names', which it extends.",
+                  "the spec",
+                  "Names"),
+              "com/example/NamedOptics.java"),
+          arguments(
+              "an @ImportOptics spec that reaches OpticsSpec only through it",
+              // Its supertypes are hidden, so nothing says that this one is a spec.
+              List.of(first("Base", "public interface Base extends OpticsSpec<Named> {}\n")),
+              List.of(
+                  NAMED,
+                  declared(
+                      "NamedOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface NamedOpticsSpec extends Base {
+                        @Wither("withName")
+                        Lens<Named, String> name();
+                      }
+                      """)),
+              refusal(
+                  "@ImportOptics: the spec 'com.example.NamedOpticsSpec' cannot be read in this"
+                      + " compilation. javac shows annotation processors none of the supertypes or"
+                      + " methods of 'com.example.Base', which it extends.",
+                  "the spec",
+                  "Base"),
+              "com/example/NamedOptics.java"),
+          arguments(
+              "an @ImportOptics spec that reaches OpticsSpec through a mix-in extending it",
+              // The spec resolves in the first round, and only its mix-in's class file names Base.
+              List.of(first("Base", "public interface Base extends OpticsSpec<Named> {}\n")),
+              List.of(
+                  NAMED,
+                  declared("Middle", "public interface Middle extends Base {}\n"),
+                  declared(
+                      "NamedOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface NamedOpticsSpec extends Middle {
+                        @Wither("withName")
+                        Lens<Named, String> name();
+                      }
+                      """)),
+              refusal(
+                  "@ImportOptics: the spec 'com.example.NamedOpticsSpec' cannot be read in this"
+                      + " compilation. javac shows annotation processors none of the supertypes or"
+                      + " methods of 'com.example.Base', which it extends.",
+                  "the spec",
+                  "Base"),
+              "com/example/NamedOptics.java"),
+          arguments(
+              "an @ImportOptics spec inheriting its optics through a mix-in extending it",
+              // Middle's class file alone names it, and without it the spec has no optic to miss.
+              List.of(first("Names", NAMES)),
+              List.of(
+                  NAMED,
+                  declared("Middle", "public interface Middle extends Names<Named> {}\n"),
+                  declared(
+                      "NamedOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface NamedOpticsSpec extends OpticsSpec<Named>, Middle {}
+                      """)),
+              refusal(
+                  "@ImportOptics: the spec 'com.example.NamedOpticsSpec' cannot be read in this"
+                      + " compilation. javac shows annotation processors none of the supertypes or"
+                      + " methods of 'com.example.Names', which it extends.",
+                  "the spec",
+                  "Names"),
+              "com/example/NamedOptics.java"),
+          arguments(
               "an @ImportOptics spec naming it only as an @InstanceOf target",
               // No signature names LaterCircle, so the spec waits for it through the annotation.
               List.of(
@@ -3899,6 +4453,35 @@ class ClassFileReprocessingTest {
                         @InstanceOf(LaterCircle.class)
                         org.higherkindedj.optics.Prism<Shape, Round> round();
                       }
+                      """)),
+              refusal(
+                  "@ImportOptics: the spec 'com.example.ShapeOpticsSpec' cannot be read in this"
+                      + " compilation. javac shows annotation processors none of the supertypes of"
+                      + " its @InstanceOf target 'com.example.LaterCircle'.",
+                  "the spec",
+                  "LaterCircle"),
+              "com/example/ShapeOptics.java"),
+          arguments(
+              "an @ImportOptics spec inheriting an optic that names it as an @InstanceOf target",
+              List.of(
+                  first(
+                      "LaterCircle", "public record LaterCircle(double r) implements Round {}\n")),
+              List.of(
+                  declared("Shape", "public interface Shape {}\n"),
+                  declared("Round", "public interface Round extends Shape {}\n"),
+                  declared(
+                      "Rounds",
+                      """
+                      public interface Rounds<S> {
+                        @InstanceOf(LaterCircle.class)
+                        org.higherkindedj.optics.Prism<S, Round> round();
+                      }
+                      """),
+                  declared(
+                      "ShapeOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface ShapeOpticsSpec extends OpticsSpec<Shape>, Rounds<Shape> {}
                       """)),
               refusal(
                   "@ImportOptics: the spec 'com.example.ShapeOpticsSpec' cannot be read in this"
@@ -3943,6 +4526,36 @@ class ClassFileReprocessingTest {
                   "@ImportOptics: the spec 'com.example.ShapeOpticsSpec' cannot be read in this"
                       + " compilation. javac shows annotation processors none of the supertypes its"
                       + " @InstanceOf target 'com.example.Circle' has through 'com.example.Round'.",
+                  "the spec",
+                  "Round"),
+              "com/example/ShapeOptics.java"),
+          arguments(
+              "an @ImportOptics spec whose @MatchWhen focus is the source type through it",
+              List.of(first("Round", "public interface Round extends Shape {}\n")),
+              List.of(
+                  declared(
+                      "Shape", "public interface Shape { boolean round(); Circle asCircle(); }\n"),
+                  declared(
+                      "Circle",
+                      """
+                      public record Circle(double r) implements Round {
+                        public boolean round() { return true; }
+                        public Circle asCircle() { return this; }
+                      }
+                      """),
+                  declared(
+                      "ShapeOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface ShapeOpticsSpec extends OpticsSpec<Shape> {
+                        @MatchWhen(predicate = "round", getter = "asCircle")
+                        org.higherkindedj.optics.Prism<Shape, Circle> circle();
+                      }
+                      """)),
+              refusal(
+                  "@ImportOptics: the spec 'com.example.ShapeOpticsSpec' cannot be read in this"
+                      + " compilation. javac shows annotation processors none of the supertypes"
+                      + " 'com.example.Circle' has through 'com.example.Round'.",
                   "the spec",
                   "Round"),
               "com/example/ShapeOptics.java"),

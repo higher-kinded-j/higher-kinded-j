@@ -8,10 +8,8 @@ import org.higherkindedj.example.payment.effect.PaymentGatewayOpInterpreter;
 import org.higherkindedj.example.payment.model.AuthorisationToken;
 import org.higherkindedj.example.payment.model.ChargeResult;
 import org.higherkindedj.example.payment.model.TransactionId;
-import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.io.IOKind;
-import org.higherkindedj.hkt.io.IOKindHelper;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -25,24 +23,22 @@ public final class ProductionGatewayInterpreter
     extends PaymentGatewayOpInterpreter<IOKind.Witness> {
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleAuthorise(PaymentGatewayOp.Authorise<A> op) {
+  protected <A> IO<A> handleAuthorise(PaymentGatewayOp.Authorise<A> op) {
     Objects.requireNonNull(op, "op cannot be null");
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(
-            () -> op.k().apply(new AuthorisationToken("auth-" + System.nanoTime(), op.amount()))));
+    return IO.delay(
+        () -> op.k().apply(new AuthorisationToken("auth-" + System.nanoTime(), op.amount())));
   }
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleCharge(PaymentGatewayOp.Charge<A> op) {
+  protected <A> IO<A> handleCharge(PaymentGatewayOp.Charge<A> op) {
     Objects.requireNonNull(op, "op cannot be null");
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> op.k().apply(ChargeResult.success(TransactionId.generate(), op.amount()))));
+    return IO.delay(
+        () -> op.k().apply(ChargeResult.success(TransactionId.generate(), op.amount())));
   }
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleRefund(PaymentGatewayOp.Refund<A> op) {
+  protected <A> IO<A> handleRefund(PaymentGatewayOp.Refund<A> op) {
     Objects.requireNonNull(op, "op cannot be null");
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> op.k().apply(ChargeResult.success(op.transactionId(), op.amount()))));
+    return IO.delay(() -> op.k().apply(ChargeResult.success(op.transactionId(), op.amount())));
   }
 }

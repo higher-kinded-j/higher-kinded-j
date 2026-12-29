@@ -143,7 +143,7 @@ EitherPath<AppError, String> result =
 
 This is the unification Java has been missing: effects and structure, composition and navigation, one vocabulary.
 
-**[Discover Optics Integration →](effect/focus_integration.md)**
+**[Discover Effects with Optics →](effect/focus_integration.md)**
 
 ---
 
@@ -399,7 +399,7 @@ Twenty-one Path types share one vocabulary. Most applications start with `Either
 | `VTaskPath<A>` | Virtual thread-based concurrency with Par combinators |
 | `VStreamPath<A>` | Lazy pull-based streaming of effectful elements |
 
-Each Path wraps its underlying effect and shares the railway vocabulary its effect supports, from `map` and `via` to recovery and the bridge to the Focus DSL. See [Core Paths](effect/effect_path_overview.md) for the railway model behind them.
+Each Path wraps its underlying effect and shares the railway vocabulary its effect supports, from `map` and `via` to recovery and the bridge to the Focus DSL. See [The Railway](effect/effect_path_overview.md) for the railway model behind them.
 ~~~
 
 ---
@@ -414,15 +414,15 @@ The fastest way to master Higher-Kinded-J is through our **interactive tutorial 
 | **[Core: Foundations](tutorials/coretypes/foundations_journey.md)** | HKT simulation, Functor, Applicative, Monad | 37 |
 | **[Core: Error Handling](tutorials/coretypes/error_handling_journey.md)** | MonadError, concrete types, real-world patterns | 26 |
 | **[Core: Advanced](tutorials/coretypes/advanced_journey.md)** | Natural Transformations, Coyoneda, Free Applicative | 26 |
-| **[Effect API](tutorials/effect/effect_journey.md)** | Effect paths, ForPath, Effect Contexts | 17 |
-| **[Monad Transformers](tutorials/transformers/transformers_journey.md)** | When Path isn't enough, async + absence, stacking, MTL | 29 |
+| **[Effect API](tutorials/effect/effect_journey.md)** | Paths on an order service, ForPath, calls that block | 17 |
+| **[Monad Transformers](tutorials/transformers/transformers_journey.md)** | When Path isn't enough, async + absence, stacking, MTL, Effect Contexts | 33 |
 | **[Expression: ForState](tutorials/expression/forstate_journey.md)** | Named fields, guards, pattern matching, zoom | 13 |
 | **[Expression: ForPath Parallel](tutorials/expression/forpath_parallel_journey.md)** | Applicative parallel composition for Path types | 9 |
 | **[Concurrency: VTask](tutorials/concurrency/vtask_journey.md)** | Virtual threads, VTaskPath, Par combinators | 28 |
 | **[Concurrency: Scope & Resource](tutorials/concurrency/scope_resource_journey.md)** | Structured concurrency, resource management | 20 |
 | **[Context](tutorials/context/ch_intro.md)** | `ScopedValue` contexts for requests, security and tracing | 59 |
 | **[Effect Handlers](tutorials/effecthandlers/ch_intro.md)** | Effect algebras, programs as values, several interpreters | 19 |
-| **[Resilience Patterns](tutorials/resilience/resilience_journey.md)** | Circuit breaker, saga, retry, bulkhead | 24 |
+| **[Resilience Patterns](tutorials/resilience/resilience_journey.md)** | Circuit breaker, retry, bulkhead, saga | 25 |
 | **[Optics: Lens & Prism](tutorials/optics/lens_prism_journey.md)** | Lens basics, Prism, Affine | 33 |
 | **[Optics: Traversals](tutorials/optics/traversals_journey.md)** | Traversals, composition, practical applications | 28 |
 | **[Optics: Fluent & Free](tutorials/optics/fluent_free_journey.md)** | Fluent API, Free Monad DSL | 22 |
@@ -443,11 +443,21 @@ If you want working code immediately, start with the **[Quickstart](quickstart.m
 ~~~
 
 ~~~admonish note title="Effect Path API (start here)" collapsible=true
-1. **[Quickstart](effect/quickstart.md):** Three runnable examples showing MaybePath, EitherPath, and ForPath in about 150 lines
-2. **[Core Paths](effect/effect_path_overview.md):** The railway model, the seven core path types, composition, and basic ForPath comprehensions
-3. **[Optics Integration](effect/focus_integration.md):** Bridging Effect Paths with the Focus DSL
-4. **[Advanced Paths](effect/advanced_topics.md):** Free monads, effect handlers, contexts, ForPath parallelism, and resilience
-5. **[Reference](effect/capabilities.md):** Capability type classes, type conversions, compiler errors, and production readiness
+**Ship**, read in order:
+
+1. **[Quickstart](effect/quickstart.md):** One service method with a typed error, and what it returns
+2. **[The Railway](effect/effect_path_overview.md):** The railway model. Then EitherPath, ValidationPath, ForPath comprehensions, VTaskPath and VResultPath, each its own page, read in order, a capstone that places an order in one method, and twelve questions to check what you took from them
+
+**On demand**, when a task calls for it:
+
+3. **[Path Types Overview](effect/path_types.md):** Choosing a Path type, and a page for each of the others
+4. **[Composition Patterns](effect/composition.md):** Combining steps, translations from try/catch, and the Cookbook
+5. **[Effects with Optics](effect/focus_integration.md):** Bridging Effect Paths with the Focus DSL
+6. **[Advanced Paths](effect/advanced_topics.md):** Reader, State and Writer paths, request context, effect handlers and resilience
+
+**Look it up**, when you hold a question:
+
+7. **[Look It Up](effect/look_it_up.md):** Capability type classes, type conversions, compiler errors, and production readiness
 ~~~
 
 ~~~admonish note title="Optics" collapsible=true
@@ -514,9 +524,10 @@ For the cases where the Path API does not fit (a different outer monad, polymorp
 1. **[Path or Transformer?](transformers/when_to_drop_to_transformers.md):** The triage page; read this first to know whether the rest of the chapter applies to you
 2. **[Quickstart](transformers/quickstart.md):** Three runnable transformer examples in about 150 lines
 3. **[Stack Archetypes](transformers/archetypes.md):** Seven named patterns covering the most common composition problems
-4. **[MTL Capabilities](transformers/mtl_capabilities.md):** Stack-independent capability abstractions for polymorphic library code
-5. **[Capstone](transformers/transformer_capstone.md):** End-to-end multi-capability workflow combining typed errors, configuration, audit, and async
-6. **[Common Compiler Errors](transformers/common_errors.md):** Five common errors and the fix for each
+4. **[Effect Contexts](effect/effect_contexts.md):** Common transformers behind a Path-like API: `ErrorContext`, the Optional contexts, `ConfigContext` and `MutableContext`
+5. **[MTL Capabilities](transformers/mtl_capabilities.md):** Stack-independent capability abstractions for polymorphic library code
+6. **[Capstone](transformers/transformer_capstone.md):** End-to-end multi-capability workflow combining typed errors, configuration, audit, and async
+7. **[Common Compiler Errors](transformers/common_errors.md):** Five common errors and the fix for each
 ~~~
 
 ~~~admonish note title="Effect Handlers" collapsible=true

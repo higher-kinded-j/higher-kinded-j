@@ -8,8 +8,12 @@ This guide covers the Spring Boot Actuator integration for higher-kinded-j, prov
 - [Quick Start](#quick-start)
 - [Components](#components)
   - [HkjMetricsService](#hkjmetricsservice)
+  - [HkjResilienceMetrics](#hkjresiliencemetrics)
+  - [HkjRetryMetrics](#hkjretrymetrics)
   - [HkjMetricsEndpoint](#hkjmetricsendpoint)
   - [HkjAsyncHealthIndicator](#hkjasynchealthindicator)
+  - [HkjCircuitBreakerHealthIndicator](#hkjcircuitbreakerhealthindicator)
+  - [HkjVirtualThreadHealthIndicator](#hkjvirtualthreadhealthindicator)
 - [Configuration](#configuration)
 - [Metrics Details](#metrics-details)
 - [Health Checks](#health-checks)
@@ -23,7 +27,7 @@ The higher-kinded-j Actuator integration provides:
 
 - **Metrics tracking** for Either, Validated, VTask, VStream, and EffectBoundary operations
 - **Custom actuator endpoint** exposing HKJ configuration and metrics
-- **Health indicator** for async executor monitoring
+- **Health indicators** for the async executor, virtual threads and each circuit breaker
 - **Micrometer integration** for metrics export to monitoring systems
 
 ### Benefits
@@ -43,7 +47,7 @@ The Actuator integration is included in `hkj-spring-boot-starter`:
 
 ```xml
 <dependency>
-    <groupId>org.higherkindedj</groupId>
+    <groupId>io.github.higher-kinded-j</groupId>
     <artifactId>hkj-spring-boot-starter</artifactId>
     <version>${hkj.version}</version>
 </dependency>
@@ -110,6 +114,7 @@ The `HkjMetricsService` tracks metrics for all functional constructs using Micro
 | `hkj.vtask.duration` | Timer | VTask virtual thread operation duration |
 | `hkj.vstream.invocations` | Counter | VStream invocations (tagged: success/error) |
 | `hkj.vstream.errors` | Counter | VStream errors (tagged: error_type) |
+| `hkj.vstream.aborted` | Counter | VStream errors where the request ended and the stream did not fail |
 | `hkj.vstream.elements` | Summary | Number of elements emitted per VStream |
 
 #### Usage
@@ -154,6 +159,21 @@ Binds every `CircuitBreaker` and `Bulkhead` bean in the application to Micromete
 | `hkj.bulkhead.available` | Gauge | Permits the bulkhead has free |
 
 Each meter reads the breaker's or bulkhead's own counts when it is scraped, so the counters start from whatever the breaker had counted when it was bound.
+
+### HkjRetryMetrics
+
+Counts the retries of every `RetryPolicy`, whether it is a bean or built in code, on every Path and generated HTTP client. It registers when `hkj.actuator.metrics-enabled` is true (the default).
+
+| Metric Name | Type | Description |
+|-------------|------|-------------|
+| `hkj.retry.retries` | Counter | Attempts that failed and were to be tried again (tagged: error_type) |
+| `hkj.retry.exhausted` | Counter | Retries that ran out of attempts (tagged: error_type) |
+
+`error_type` is the simple class name of the failure. For a retry that selects typed errors it is the error's class, and for an HTTP error response the class of the exception that carries it, such as `ServiceUnavailable`. A failure, or a typed error, wrapped in a `CompletionException`, an `ExecutionException` or a `VTaskExecutionException` is tagged as the failure inside. An anonymous class has no simple name, so its full class name is used. An enum constant is tagged with its enum's name, even when the constant has a body. A counter appears once it has something to count.
+
+`hkj.retry.exhausted` counts whatever the caller then received, a fallback value or a `Left` included. A policy of one attempt, such as `RetryPolicy.fixed(1, delay)`, counts too, though nothing was retried. A failure the policy does not retry is not counted, so an exception under `RetryPolicy.noRetry()` never is. A typed error or HTTP error response is counted even then when the `retryOn` predicate given to `withRetry` selects it, since that predicate decides it, not the policy. A retry stopped with attempts left, by an interrupt or an open circuit, is not counted, but an open circuit's rejection on the last attempt is. For the rejections of a `CircuitBreaker` bean, read `hkj.circuit_breaker.calls`.
+
+The counts cover the whole JVM, so two application contexts in one JVM each count the other's retries. Closing a context stops its counting.
 
 ### HkjMetricsEndpoint
 
@@ -211,7 +231,8 @@ GET /actuator/hkj
       "successCount": 120,
       "errorCount": 5,
       "totalCount": 125,
-      "successRate": 0.960
+      "successRate": 0.960,
+      "abortedCount": 2
     }
   }
 }
@@ -274,6 +295,80 @@ Monitors the health of the async thread pool executor used by CompletableFutureP
 - **queueCapacity**: Maximum queue size
 - **queueRemainingCapacity**: Available queue slots
 
+### HkjCircuitBreakerHealthIndicator
+
+Reports every `CircuitBreaker` bean in the application, under its bean name. It registers only when the application defines at least one.
+
+#### Health Statuses
+
+| Status | Condition |
+|--------|-----------|
+| `UP` | No breaker is open; a half-open breaker is letting a trial call through |
+| `UP`, or the configured status | A breaker is open |
+
+An open breaker is guarding against a dependency that is failing, which restarting or removing this instance would not mend. Spring Boot answers both `DOWN` and `OUT_OF_SERVICE` with a 503, so by default an open breaker leaves the indicator `UP` and shows only in the details. Set `hkj.actuator.circuit-breaker-open-status` to `OUT_OF_SERVICE` or `DOWN` to fail the health check while a breaker is open.
+
+#### Health Response
+
+```json
+{
+  "status": "UP",
+  "components": {
+    "hkjCircuitBreaker": {
+      "status": "UP",
+      "details": {
+        "paymentsBreaker": {
+          "status": "OPEN",
+          "successfulCalls": 120,
+          "failedCalls": 5,
+          "rejectedCalls": 17,
+          "lastStateChange": "2026-12-06T10:15:30Z"
+        }
+      }
+    }
+  }
+}
+```
+
+### HkjVirtualThreadHealthIndicator
+
+Reports the error rates of `VTaskPath` and `VStreamPath` responses, read from the metrics. It is registered whenever `HkjMetricsService` is.
+
+#### Health Statuses
+
+| Status | Condition |
+|--------|-----------|
+| `UP` | Neither error rate is above the threshold |
+| `DOWN` | The error rate of the tasks, or of the streams, is above the threshold |
+
+The threshold is `hkj.virtual-threads.health-error-threshold`, 0.5 by default.
+
+A stream cut off once its response had started, by its timeout or by its client going away, did not fail: an endless stream ends no other way. It counts neither as a success nor as an error here, and shows as `vstream.abortedCount`. The `vstream` figures at `/actuator/hkj` still include it in `errorCount`. A stream that answered 504 is an error in both, as a `VTaskPath` that did is.
+
+#### Health Response
+
+```json
+{
+  "status": "UP",
+  "components": {
+    "hkjVirtualThread": {
+      "status": "UP",
+      "details": {
+        "vtask.successCount": 340.0,
+        "vtask.errorCount": 15.0,
+        "vtask.totalCount": 355.0,
+        "vtask.successRate": 0.958,
+        "vstream.successCount": 120.0,
+        "vstream.errorCount": 5.0,
+        "vstream.abortedCount": 12.0,
+        "vstream.totalCount": 125.0,
+        "vstream.successRate": 0.96
+      }
+    }
+  }
+}
+```
+
 ## Configuration
 
 ### Complete Configuration Options
@@ -294,12 +389,17 @@ hkj:
   # Actuator integration
   actuator:
     metrics-enabled: true
+    circuit-breaker-open-status: UP   # Health status while a breaker is open
 
 # Spring Boot Actuator
 management:
   health:
     hkj-async:
       enabled: true   # Requires a user-defined "hkjAsyncExecutor" bean
+    hkj-circuit-breakers:
+      enabled: true   # Registers only when there is a CircuitBreaker bean
+    hkj-virtual-threads:
+      enabled: true   # Registers when HKJ metrics are enabled
   endpoints:
     web:
       exposure:
@@ -321,7 +421,7 @@ Disable metrics if not needed:
 ```yaml
 hkj:
   actuator:
-    metrics-enabled: false  # Metrics service will not be created
+    metrics-enabled: false  # No HKJ meter will be registered
 ```
 
 Disable async health checks:
@@ -348,9 +448,9 @@ Track success and error rates for synchronous Either operations.
 
 ```promql
 # Prometheus query for Either error rate
-rate(hkj_either_invocations_total{result="error"}[5m])
+sum(rate(hkj_either_invocations_total{result="error"}[5m]))
   /
-rate(hkj_either_invocations_total[5m])
+sum(rate(hkj_either_invocations_total[5m]))
 
 # Track specific error types
 sum by (error_type) (hkj_either_errors_total)
@@ -369,9 +469,9 @@ Track validation success and accumulated error counts.
 
 ```promql
 # Prometheus query for validation success rate
-rate(hkj_validated_invocations_total{result="valid"}[5m])
+sum(rate(hkj_validated_invocations_total{result="valid"}[5m]))
   /
-rate(hkj_validated_invocations_total[5m])
+sum(rate(hkj_validated_invocations_total[5m]))
 
 # Average errors per invalid validation
 rate(hkj_validated_error_count_sum[5m])
@@ -396,9 +496,9 @@ Track virtual thread async operations with success rates and durations.
 
 ```promql
 # Prometheus query for VTask error rate
-rate(hkj_vtask_invocations_total{result="error"}[5m])
+sum(rate(hkj_vtask_invocations_total{result="error"}[5m]))
   /
-rate(hkj_vtask_invocations_total[5m])
+sum(rate(hkj_vtask_invocations_total[5m]))
 
 # VTask p95 latency
 histogram_quantile(0.95,
@@ -407,6 +507,8 @@ histogram_quantile(0.95,
 # VTask error type distribution
 sum by (error_type) (hkj_vtask_errors_total)
 ```
+
+The p95 query needs `percentiles-histogram` on for `hkj.vtask.duration`, as [Configure Endpoint](#2-configure-endpoint) shows.
 
 ### VStream Metrics
 
@@ -417,13 +519,21 @@ Track SSE streaming operations on virtual threads with element counts.
 - Track VStream error rates
 - Measure average elements per stream
 
+`error_type` is the simple class name of the exception that ended the stream. A checked exception arrives wrapped, so its type is `VTaskExecutionException`. Three types are not exceptions:
+
+- `timeout`: the stream timed out before its response started, and the client got a 504.
+- `StreamAborted`: the request timed out later, or completed, before the stream ended.
+- `ClientDisconnected`: the client had gone when the stream wrote.
+
+A healthy endless stream ends in one of the last two, which `hkj.vstream.aborted` counts as well. Leave them out of an alert, as the last query below does.
+
 **Example Queries:**
 
 ```promql
 # Prometheus query for VStream success rate
-rate(hkj_vstream_invocations_total{result="success"}[5m])
+sum(rate(hkj_vstream_invocations_total{result="success"}[5m]))
   /
-rate(hkj_vstream_invocations_total[5m])
+sum(rate(hkj_vstream_invocations_total[5m]))
 
 # Average elements per stream
 rate(hkj_vstream_elements_sum[5m])
@@ -432,6 +542,9 @@ rate(hkj_vstream_elements_count[5m])
 
 # VStream error type distribution
 sum by (error_type) (hkj_vstream_errors_total)
+
+# Streams that failed, without those that only ended with their request
+sum(rate(hkj_vstream_errors_total{error_type!~"StreamAborted|ClientDisconnected"}[5m]))
 ```
 
 ## Health Checks
@@ -535,11 +648,17 @@ management:
     web:
       exposure:
         include: health,info,metrics,prometheus,hkj
+  metrics:
+    distribution:
+      percentiles-histogram:
+        hkj.vtask.duration: true
   prometheus:
     metrics:
       export:
         enabled: true
 ```
+
+The p95 queries, the dashboard panel and the slow-VTask alert need histogram buckets, which a timer publishes only where `percentiles-histogram` is on for it. Without them, the alert never fires.
 
 #### 3. Scrape Configuration
 
@@ -579,7 +698,7 @@ Example Grafana queries for HKJ metrics:
       "title": "Either Success Rate",
       "targets": [
         {
-          "expr": "rate(hkj_either_invocations_total{result=\"success\"}[5m]) / rate(hkj_either_invocations_total[5m])"
+          "expr": "sum(rate(hkj_either_invocations_total{result=\"success\"}[5m])) / sum(rate(hkj_either_invocations_total[5m]))"
         }
       ]
     },
@@ -615,9 +734,9 @@ groups:
       # Alert when Either error rate exceeds 50%
       - alert: HighEitherErrorRate
         expr: |
-          rate(hkj_either_invocations_total{result="error"}[5m])
+          sum(rate(hkj_either_invocations_total{result="error"}[5m]))
             /
-          rate(hkj_either_invocations_total[5m]) > 0.5
+          sum(rate(hkj_either_invocations_total[5m])) > 0.5
         for: 5m
         annotations:
           summary: "High Either error rate"
@@ -703,6 +822,7 @@ spring:
     user:
       name: admin
       password: ${ACTUATOR_PASSWORD}
+      roles: ACTUATOR_ADMIN
 ```
 
 ```java
@@ -712,15 +832,18 @@ public class ActuatorSecurityConfig {
     @Bean
     public SecurityFilterChain actuatorSecurity(HttpSecurity http) throws Exception {
         http
-            .requestMatcher(EndpointRequest.toAnyEndpoint())
+            .securityMatcher(EndpointRequest.toAnyEndpoint())
             .authorizeHttpRequests(authz -> authz
                 .requestMatchers(EndpointRequest.to("health")).permitAll()
-                .anyRequest().hasRole("ACTUATOR_ADMIN"));
+                .anyRequest().hasRole("ACTUATOR_ADMIN"))
+            .httpBasic(Customizer.withDefaults());
 
         return http.build();
     }
 }
 ```
+
+This chain covers only the actuator endpoints. Spring Boot protects every path by default, but stops once the application defines a `SecurityFilterChain`, so give your other paths a chain of their own.
 
 ## Testing
 

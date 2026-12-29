@@ -11,6 +11,7 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.OrderError;
 import org.higherkindedj.example.book.optics.cast.Customer;
 import org.higherkindedj.example.book.optics.cast.EmailAddress;
@@ -80,6 +81,8 @@ public final class EitherBook {
       case Either.Right(Order order) -> "order is " + order.status();
       case Either.Left(OrderError.NotFound(UUID id)) -> "no order " + id;
       case Either.Left(OrderError.AlreadyShipped(UUID id)) -> "order " + id + " has shipped";
+      case Either.Left(CheckoutError unpaid) ->
+          "order " + unpaid.orderId() + " was not checked out";
     };
   }
 

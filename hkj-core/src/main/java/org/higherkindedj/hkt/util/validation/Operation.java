@@ -6,6 +6,7 @@ public enum Operation {
   AP("ap"),
   MAP("map"),
   MAP_2("map2"),
+  MAP_2_LAZY("map2Lazy"),
   MAP_3("map3"),
   MAP_4("map4"),
   MAP_5("map5"),

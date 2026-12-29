@@ -55,11 +55,11 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * the processor an error type in its place, named as the source wrote it, so a type the source
  * imports reads as its simple name alone. A companion generated against it writes that name with no
  * import, and stops compiling once the real type is written, or misreads the shape it stands for: a
- * fold takes it for something to iterate. An annotation naming such a type, or a constant such a
- * type declares, is read no better: a type-use annotation is left off the generated code, and an
- * attribute of the processor's own annotation cannot be read at all. So an element whose companion
- * would read anything javac could not resolve waits, and is looked at again in the next round,
- * where javac supplies what was written.
+ * fold takes it for one value, though it may be something to iterate. An annotation naming such a
+ * type, or a constant such a type declares, is read no better: a type-use annotation is left off
+ * the generated code, and an attribute of the processor's own annotation cannot be read at all. So
+ * an element whose companion would read anything javac could not resolve waits, and is looked at
+ * again in the next round, where javac supplies what was written.
  *
  * <p>What is read is the element's annotations, then, for a type, its declaration, and for a
  * method, its return type. A declaration is the bounds of its type parameters, the types of its
@@ -333,6 +333,17 @@ final class WaitingOptics {
       }
       waiting.add(keyOf(processingEnv.getElementUtils(), element));
       return false;
+    }
+
+    /**
+     * The type javac hides from the processors though a round brought it, where it hides {@code
+     * type} (see {@link HiddenTypes#hiding}).
+     *
+     * @param type a type a generator reads
+     * @return the outermost type, the one a processor writes, or empty (non-null)
+     */
+    Optional<TypeElement> hiding(TypeMirror type) {
+      return reader.exempt.hiding(type);
     }
 
     /**
@@ -637,13 +648,12 @@ final class WaitingOptics {
     }
 
     /**
-     * Whether javac hides a type javac could not resolve, though a round brought it or the type
-     * enclosing it (see {@link HiddenTypes#hiding}). No later round resolves it.
+     * The outermost type where javac hides a type it could not resolve, though a round brought it
+     * or the type enclosing it (see {@link HiddenTypes#hiding}). No later round resolves it.
      */
-    boolean hidden(TypeMirror type) {
+    Optional<TypeElement> hiding(TypeMirror type) {
       return HiddenTypes.hiding(
-              type, outermost -> brought.contains(outermost.getQualifiedName().toString()))
-          .isPresent();
+          type, outermost -> brought.contains(outermost.getQualifiedName().toString()));
     }
   }
 
@@ -836,7 +846,7 @@ final class WaitingOptics {
       if (part.getKind() == TypeKind.ERROR) {
         Element named = ((DeclaredType) part).asElement();
         String name = named.toString();
-        if (exempt.hidden(part)) {
+        if (exempt.hiding(part).isPresent()) {
           // No later round resolves it, but javac shows what a navigator reads of it, which is read
           // as a declaration in source is, so the element waits with it.
           if (carriesOptics(named)) {

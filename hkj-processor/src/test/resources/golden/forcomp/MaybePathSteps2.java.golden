@@ -16,6 +16,7 @@ import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.maybe.MaybeKind;
 import org.higherkindedj.hkt.maybe.MaybeKindHelper;
 import org.higherkindedj.hkt.maybe.MaybeMonad;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.tuple.Tuple;
 import org.higherkindedj.hkt.tuple.Tuple2;
 import org.higherkindedj.hkt.tuple.Tuple3;
@@ -76,10 +77,8 @@ public final class MaybePathSteps2<A, B> {
     Kind<MaybeKind.Witness, Tuple3<A, B, C>> newComp =
         MONAD.flatMap(
             t ->
-                matcher
-                    .apply(t)
-                    .map(c -> MONAD.of(Tuple.of(t._1(), t._2(), c)))
-                    .orElseGet(MONAD::zero),
+                Maybe.fromOptional(matcher.apply(t))
+                    .fold(MONAD::zero, c -> MONAD.of(Tuple.of(t._1(), t._2(), c))),
             this.computation);
     return new MaybePathSteps3<>(newComp);
   }

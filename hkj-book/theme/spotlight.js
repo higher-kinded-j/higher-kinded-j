@@ -5,7 +5,8 @@
     // others shown two at a time, with a button that shows the next two. The pool's order is
     // shuffled once per visit, from a seed kept for the browser tab's session, so the home page and
     // the release page it echoes show the same pair, and a reader who comes back to a page finds the
-    // cards they left. "The Home Page Band" in docs/STYLE-GUIDE.md says how a band is written.
+    // cards they left. Reloading the page moves on to the next two, as the button does, so a few
+    // reloads show every card. "The Home Page Band" in docs/STYLE-GUIDE.md says how a band is written.
     //
     // Without this script the band shows its first two cards from the pool, as the stylesheet
     // says. A band of two cards or fewer, as every release before 0.6.0 has, is left alone, so a
@@ -55,6 +56,14 @@
         return order;
     }
 
+    /**
+     * Whether the reader reloaded the page, rather than following a link or going back to it
+     */
+    function reloaded() {
+        const [navigation] = performance.getEntriesByType('navigation');
+        return navigation !== undefined && navigation.type === 'reload';
+    }
+
     function titleOf(card) {
         const title = card.querySelector('strong');
         return (title ? title.textContent : card.textContent).trim();
@@ -71,6 +80,10 @@
         const turnKey = TURN_KEY + (eyebrow ? eyebrow.textContent.trim() : '');
         let turn = Number(read(turnKey));
         if (!Number.isInteger(turn) || turn < 0 || turn >= turns) turn = 0;
+        if (reloaded()) {
+            turn = (turn + 1) % turns;
+            write(turnKey, String(turn));
+        }
 
         const foot = document.createElement('div');
         foot.className = 'hkj-spotlight-foot';

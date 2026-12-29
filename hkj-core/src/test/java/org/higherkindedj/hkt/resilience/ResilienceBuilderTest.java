@@ -157,6 +157,16 @@ class ResilienceBuilderTest {
     }
 
     @Test
+    @DisplayName("withTimeout() refuses a null duration, naming it")
+    void withTimeoutRefusesANullDuration() {
+      ResilienceBuilder<String> builder = Resilience.builder(VTask.succeed("hello"));
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> builder.withTimeout(null))
+          .withMessage("duration must not be null");
+    }
+
+    @Test
     @DisplayName("A timeout that runs out during a retry leaves no attempt running")
     void timeoutOverRetryLeavesNoAttemptRunning() {
       AtomicInteger attempts = new AtomicInteger(0);

@@ -111,7 +111,8 @@ public final class Scope<T, R> {
   /**
    * Creates a scope that returns the first successful result.
    *
-   * <p>As soon as any subtask succeeds, its result is returned and other tasks are cancelled.
+   * <p>As soon as any subtask succeeds, its result is returned and other tasks are cancelled. If
+   * all fail, the join fails with the first failure.
    *
    * @param <T> the type of values produced by subtasks
    * @return a new Scope builder configured for any-succeed semantics
@@ -255,7 +256,8 @@ public final class Scope<T, R> {
    *
    * <p>The scope is opened on the thread that runs the VTask, so its subtasks see that thread's
    * bindings of each {@link ScopedValue} key registered with {@link ContextPropagation#register};
-   * on the {@code hkj-structured-jdk25} engine, every binding.
+   * on the {@code hkj-structured-jdk25} engine, every binding. They also hold that thread's value
+   * of each thread-local registered with {@link ContextPropagation#registerThreadLocal}.
    *
    * @return a VTask that executes the scope and returns the result
    */

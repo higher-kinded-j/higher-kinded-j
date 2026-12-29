@@ -230,6 +230,9 @@ final class ForStepGenerator {
     sb.append("import org.higherkindedj.hkt.TypeArity;\n");
     sb.append("import org.higherkindedj.hkt.WitnessArity;\n");
     appendFunctionImport(sb, n);
+    if (!terminal) {
+      sb.append("import org.higherkindedj.hkt.maybe.Maybe;\n");
+    }
     appendTupleImports(sb, n, maxArity);
     sb.append("import org.higherkindedj.optics.annotations.Generated;\n");
     sb.append("\n");
@@ -355,16 +358,14 @@ final class ForStepGenerator {
       sb.append(">> newComputation =\n");
       sb.append("        monad.flatMap(\n");
       sb.append("            t ->\n");
-      sb.append("                matcher\n");
-      sb.append("                    .apply(t)\n");
-      sb.append("                    .map(")
+      sb.append("                Maybe.fromOptional(matcher.apply(t))\n");
+      sb.append("                    .fold(monad::zero, ")
           .append(nextType.toLowerCase(Locale.ROOT))
           .append(" -> monad.of(Tuple.of(");
       for (int i = 0; i < n; i++) {
         sb.append("t._").append(i + 1).append("(), ");
       }
-      sb.append(nextType.toLowerCase(Locale.ROOT)).append(")))\n");
-      sb.append("                    .orElseGet(monad::zero),\n");
+      sb.append(nextType.toLowerCase(Locale.ROOT)).append("))),\n");
       sb.append("            this.computation);\n");
       sb.append("    return new ").append(nextClassName).append("<>(monad, newComputation);\n");
       sb.append("  }\n\n");

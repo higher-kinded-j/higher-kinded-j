@@ -5,7 +5,9 @@ package org.higherkindedj.hkt.either;
 import static org.higherkindedj.hkt.either.EitherKindHelper.EITHER;
 import static org.higherkindedj.hkt.util.validation.Operation.*;
 
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.MonadError;
 import org.higherkindedj.hkt.function.Function3;
@@ -118,6 +120,37 @@ public class EitherMonad<L> extends EitherFunctor<L>
 
     Either<L, B> resultEither = eitherF.flatMap(eitherA::map);
     return EITHER.widen(resultEither);
+  }
+
+  /**
+   * Combines two values as {@code map2} does, without calling {@code fb} when {@code fa} is a
+   * {@code Left}, which is then the result.
+   *
+   * @param fa The first value. Must not be null.
+   * @param fb Supplies the second value. Must not be null, even when it is not called.
+   * @param f Combines the two values. Must not be null, even when it is not called.
+   * @param <A> The type of the first value.
+   * @param <B> The type of the second value.
+   * @param <C> The type of the result.
+   * @return The combined value, or {@code fa}'s own failure. Never null.
+   * @throws NullPointerException if {@code fa}, {@code fb} or {@code f} is null, or if {@code fb}
+   *     is called and supplies null.
+   */
+  @Override
+  public <A, B, C> Kind<EitherKind.Witness<L>, C> map2Lazy(
+      Kind<EitherKind.Witness<L>, A> fa,
+      Supplier<? extends Kind<EitherKind.Witness<L>, ? extends B>> fb,
+      BiFunction<? super A, ? super B, ? extends C> f) {
+    Validation.kind().requireNonNull(fa, MAP_2_LAZY, "first");
+    Validation.function().require(fb, "fb", MAP_2_LAZY);
+    Validation.function().require(f, "combining function", MAP_2_LAZY);
+
+    if (EITHER.narrow(fa).isLeft()) {
+      @SuppressWarnings("unchecked") // a failure holds no A
+      Kind<EitherKind.Witness<L>, C> failure = (Kind<EitherKind.Witness<L>, C>) fa;
+      return failure;
+    }
+    return MonadError.super.map2Lazy(fa, fb, f);
   }
 
   // map is inherited from EitherFunctor and is correct.

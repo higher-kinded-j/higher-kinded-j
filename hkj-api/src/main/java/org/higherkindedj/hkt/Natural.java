@@ -68,58 +68,67 @@ import org.jspecify.annotations.NullMarked;
  * instructions F into a target monad M:
  *
  * <pre>{@code
- * // Define DSL operations
- * sealed interface ConsoleOp<A> { ... }
- * record ReadLine<A>() implements ConsoleOp<String> {}
- * record PrintLine<A>(String line) implements ConsoleOp<Unit> {}
- *
- * // Interpreter as natural transformation
- * Natural<ConsoleOp.Witness, IO.Witness> consoleToIO = new Natural<>() {
+ * // ConsoleOp is the example in @EffectAlgebra's Javadoc. Each operation has a continuation, k,
+ * // and the interpreter passes the operation's result to it.
+ * Natural<ConsoleOpKind.Witness, IOKind.Witness> consoleToIO = new Natural<>() {
  *   @Override
- *   public <A> Kind<IO.Witness, A> apply(Kind<ConsoleOp.Witness, A> fa) {
- *     return switch (ConsoleOpKindHelper.narrow(fa)) {
- *       case ReadLine<?> r -> IO.of(() -> scanner.nextLine());
- *       case PrintLine<?> p -> IO.of(() -> { System.out.println(p.line()); return Unit.UNIT; });
+ *   public <A> Kind<IOKind.Witness, A> apply(Kind<ConsoleOpKind.Witness, A> fa) {
+ *     return switch (CONSOLE_OP.narrow(fa)) {
+ *       case ConsoleOp.ReadLine<A> r -> IO_OP.delay(() -> r.k().apply(scanner.nextLine()));
+ *       case ConsoleOp.PrintLine<A> p -> IO_OP.delay(() -> {
+ *         System.out.println(p.message());
+ *         return p.k().apply(Unit.INSTANCE);
+ *       });
  *     };
  *   }
  * };
  *
  * // Use with Free monad
- * Free<ConsoleOp.Witness, String> program = ...;
- * IO<String> executable = program.foldMap(consoleToIO, ioMonad);
+ * Free<ConsoleOpKind.Witness, String> program = ...;
+ * IO<String> executable = IO_OP.narrow(program.foldMap(consoleToIO, ioMonad));
  * }</pre>
  *
  * <h3>2. Type Conversions</h3>
  *
- * <pre>{@code
- * // Maybe to Either
- * Natural<Maybe.Witness, Either.Witness<String>> maybeToEither =
- *     fa -> MaybeKindHelper.narrow(fa)
- *         .fold(
- *             () -> Either.left("No value"),
- *             Either::right
- *         );
+ * <p>{@code apply} is a generic method, and a Java lambda cannot be generic. So write the
+ * conversion as a generic method, and pass it as a method reference:
  *
- * // Maybe to List
- * Natural<Maybe.Witness, List.Witness> maybeToList =
- *     fa -> MaybeKindHelper.narrow(fa)
- *         .fold(
- *             () -> List.empty(),
- *             List::of
- *         );
+ * <pre>{@code
+ * public final class Conversions {
+ *
+ *   // Maybe to Either
+ *   static <A> Kind<EitherKind.Witness<String>, A> maybeToEither(Kind<MaybeKind.Witness, A> fa) {
+ *     return EITHER.widen(MAYBE.narrow(fa).fold(() -> Either.left("No value"), Either::right));
+ *   }
+ *
+ *   // Maybe to List
+ *   static <A> Kind<ListKind.Witness, A> maybeToList(Kind<MaybeKind.Witness, A> fa) {
+ *     return LIST.widen(MAYBE.narrow(fa).fold(() -> List.of(), value -> List.of(value)));
+ *   }
+ * }
+ *
+ * Natural<MaybeKind.Witness, EitherKind.Witness<String>> toEither = Conversions::maybeToEither;
+ * Natural<MaybeKind.Witness, ListKind.Witness> toList = Conversions::maybeToList;
  * }</pre>
  *
  * <h3>3. Monad Transformer Lifting</h3>
  *
  * <pre>{@code
  * // Lift M[A] into EitherT[M, E, A]
- * Natural<M, EitherT.Witness<M, E>> liftToEitherT =
- *     ma -> EitherT.liftF(ma, monadM);
+ * static <M extends WitnessArity<TypeArity.Unary>, E>
+ *     Natural<M, EitherTKind.Witness<M, E>> liftToEitherT(Monad<M> monadM) {
+ *   return new Natural<>() {
+ *     @Override
+ *     public <A> Kind<EitherTKind.Witness<M, E>, A> apply(Kind<M, A> ma) {
+ *       return EITHER_T.widen(EitherT.liftF(monadM, ma));
+ *     }
+ *   };
+ * }
  * }</pre>
  *
  * <h2>Composition</h2>
  *
- * <p>Natural transformations compose horizontally:
+ * <p>Natural transformations compose, one after the other:
  *
  * <pre>{@code
  * Natural<F, G> fg = ...;
@@ -173,14 +182,10 @@ public interface Natural<F extends WitnessArity<?>, G extends WitnessArity<?>> {
    *
    * <pre>{@code
    * // Natural transformation from Maybe to List
-   * Natural<Maybe.Witness, List.Witness> maybeToList = new Natural<>() {
+   * Natural<MaybeKind.Witness, ListKind.Witness> maybeToList = new Natural<>() {
    *   @Override
-   *   public <A> Kind<List.Witness, A> apply(Kind<Maybe.Witness, A> fa) {
-   *     Maybe<A> maybe = MaybeKindHelper.MAYBE.narrow(fa);
-   *     return maybe.fold(
-   *         () -> ListKindHelper.LIST.widen(List.empty()),
-   *         value -> ListKindHelper.LIST.widen(List.of(value))
-   *     );
+   *   public <A> Kind<ListKind.Witness, A> apply(Kind<MaybeKind.Witness, A> fa) {
+   *     return LIST.widen(MAYBE.narrow(fa).fold(() -> List.of(), value -> List.of(value)));
    *   }
    * };
    * }</pre>
@@ -214,11 +219,11 @@ public interface Natural<F extends WitnessArity<?>, G extends WitnessArity<?>> {
    * <p><b>Example:</b>
    *
    * <pre>{@code
-   * Natural<Maybe.Witness, Either.Witness<String>> maybeToEither = ...;
-   * Natural<Either.Witness<String>, IO.Witness> eitherToIO = ...;
+   * Natural<MaybeKind.Witness, EitherKind.Witness<String>> maybeToEither = ...;
+   * Natural<EitherKind.Witness<String>, IOKind.Witness> eitherToIO = ...;
    *
    * // Compose to get Maybe ~> IO directly
-   * Natural<Maybe.Witness, IO.Witness> maybeToIO = maybeToEither.andThen(eitherToIO);
+   * Natural<MaybeKind.Witness, IOKind.Witness> maybeToIO = maybeToEither.andThen(eitherToIO);
    * }</pre>
    *
    * @param after The natural transformation to apply after this one. Must not be null.

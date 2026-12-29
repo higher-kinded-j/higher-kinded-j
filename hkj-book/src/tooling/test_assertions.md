@@ -17,6 +17,16 @@
 
 ### Gradle
 
+With the [HKJ Gradle plugin](gradle_plugin.md), one setting adds it at the same version as the rest of the library:
+
+```kotlin
+hkj {
+    testAssertions = true
+}
+```
+
+Without the plugin, add the dependency by hand:
+
 ```kotlin
 dependencies {
     testImplementation("io.github.higher-kinded-j:hkj-test:LATEST_VERSION")

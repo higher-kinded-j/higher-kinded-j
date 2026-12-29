@@ -13,6 +13,7 @@ import org.higherkindedj.hkt.resilience.Retry;
 import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
+import org.higherkindedj.hkt.resilience.RetrySignal;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.jspecify.annotations.Nullable;
 
@@ -43,8 +44,8 @@ final class RailwayRetry {
    * Left} is likewise returned, with the thread's interrupt status set.
    *
    * <p>Retry listeners registered via {@link RetryPolicy#onRetry} fire for typed retries too; the
-   * event's exception is an internal signal whose message names the selected error. The policy's
-   * own {@link RetryPolicy#delayFrom hint} reads that signal too, which gives the hint of a {@code
+   * event's exception is a {@link RetrySignal} that gives the selected error. The policy's own
+   * {@link RetryPolicy#delayFrom hint} reads that signal too, which gives the hint of a {@code
    * Left} that implements {@link RetryAfterHint}, so {@code delayFrom(RetryAfterHint::read)} reads
    * a selected {@code Left} as it reads a failure.
    */
@@ -178,7 +179,8 @@ final class RailwayRetry {
    * the single retry loop in {@link Retry} serves both channels. Never escapes {@link
    * #executeEither} or {@link #retryTaskEither} unwrapped.
    */
-  static final class LeftRetrySignal extends RuntimeException implements RetryAfterHint {
+  static final class LeftRetrySignal extends RuntimeException
+      implements RetryAfterHint, RetrySignal {
     private final Either<?, ?> outcome;
 
     LeftRetrySignal(Either<?, ?> outcome) {
@@ -189,6 +191,11 @@ final class RailwayRetry {
     @SuppressWarnings("unchecked") // the signal carries the Either it was constructed with
     private <E, A> Either<E, A> outcome() {
       return (Either<E, A>) outcome;
+    }
+
+    @Override
+    public Object selected() {
+      return outcome.getLeft();
     }
 
     // A policy that reads hints reads the selected Left's, as it reads a failure's

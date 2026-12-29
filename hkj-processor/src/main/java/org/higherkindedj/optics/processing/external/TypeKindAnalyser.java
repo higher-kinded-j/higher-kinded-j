@@ -13,6 +13,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -26,10 +29,13 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Types;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.NamingConvention;
 import org.higherkindedj.optics.processing.internal.SubtypePrismGenerator;
+import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
@@ -48,14 +54,27 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
 public class TypeKindAnalyser {
 
   private final Types typeUtils;
+  private final Predicate<? super TypeMirror> generated;
+
+  /**
+   * Creates a new TypeKindAnalyser for types that name no class an importer generates.
+   *
+   * @param typeUtils the type utilities from the processing environment
+   */
+  public TypeKindAnalyser(Types typeUtils) {
+    this(typeUtils, type -> false);
+  }
 
   /**
    * Creates a new TypeKindAnalyser.
    *
    * @param typeUtils the type utilities from the processing environment
+   * @param generated whether a type javac has not resolved is a class an importer generates, which
+   *     extends nothing, so no wither handing one back hands back its own class
    */
-  public TypeKindAnalyser(Types typeUtils) {
+  public TypeKindAnalyser(Types typeUtils, Predicate<? super TypeMirror> generated) {
     this.typeUtils = typeUtils;
+    this.generated = generated;
   }
 
   /**
@@ -238,7 +257,7 @@ public class TypeKindAnalyser {
    *       draw}, and {@code with2D} names no field a lens method can be named after
    *   <li>Take exactly one parameter
    *   <li>Hand back the declaring class under its own type arguments, as {@link
-   *       ProcessorUtils#returnsOwner} reads it
+   *       ProcessorUtils#returnsOwner} reads it, naming no class an importer generates
    *   <li>Be public and non-static
    * </ul>
    *
@@ -276,7 +295,8 @@ public class TypeKindAnalyser {
       // Must hand back the declaring class as declared: the lens returns the result as that type,
       // so a raw return would be an unchecked conversion, and 'Tagged<String>' from a 'Tagged<T>'
       // no conversion at all.
-      if (!ProcessorUtils.returnsOwner(typeUtils, classType, method)) {
+      if (returnsGenerated(classElement, method)
+          || !ProcessorUtils.returnsOwner(typeUtils, classType, method)) {
         continue;
       }
 
@@ -371,6 +391,156 @@ public class TypeKindAnalyser {
     return afterWith.substring(0, 1).toLowerCase(Locale.ROOT) + afterWith.substring(1);
   }
 
+  /**
+   * Whether a wither hands back a class an importer generates and has not written yet, a type
+   * variable such a class bounds, or its own class over one, itself or as a supertype of what it
+   * hands back. javac's error type for such a class passes for a subtype of anything, so {@link
+   * ProcessorUtils#returnsOwner} would take the wither for one that hands back its own class. Any
+   * other error type is left to that test, since a class another processor writes may be a subtype.
+   */
+  private boolean returnsGenerated(TypeElement classElement, ExecutableElement wither) {
+    TypeMirror returned = wither.getReturnType();
+    return switch (returned.getKind()) {
+      case DECLARED, ERROR, TYPEVAR ->
+          HiddenTypes.hierarchyOf(typeUtils, returned).stream()
+              .flatMap(
+                  met ->
+                      classElement.equals(typeUtils.asElement(met))
+                          ? WrittenType.partsOf(met)
+                          : Stream.of(met))
+              .anyMatch(generated);
+      default -> false;
+    };
+  }
+
+  /**
+   * Whether an accessor's return and a wither's parameter are the same type. javac's error type,
+   * which it gives for a class an importer has not written yet and for one it hides (see {@link
+   * HiddenTypes}), passes for any type, so a type naming one is compared part by part, and the
+   * class itself by its name.
+   */
+  private boolean sameType(TypeMirror read, TypeMirror taken) {
+    if (read.getKind() != taken.getKind()) {
+      return false;
+    }
+    return switch (read.getKind()) {
+      case ERROR ->
+          sameUnresolvedName(writtenName(read), writtenName(taken))
+              && sameArguments((DeclaredType) read, (DeclaredType) taken, argument -> true);
+      case DECLARED ->
+          namesUnresolved(read) || namesUnresolved(taken)
+              ? sameDeclared((DeclaredType) read, (DeclaredType) taken)
+              : typeUtils.isSameType(read, taken);
+      case ARRAY ->
+          sameType(((ArrayType) read).getComponentType(), ((ArrayType) taken).getComponentType());
+      // isSameType holds for no two wildcards.
+      case WILDCARD ->
+          sameBound(upperBound((WildcardType) read), upperBound((WildcardType) taken))
+              && sameBound(
+                  ((WildcardType) read).getSuperBound(), ((WildcardType) taken).getSuperBound());
+      // The enclosing type of a type nothing encloses.
+      case NONE -> true;
+      default -> typeUtils.isSameType(read, taken);
+    };
+  }
+
+  private static boolean namesUnresolved(TypeMirror type) {
+    return WrittenType.partsOf(type).anyMatch(part -> part.getKind() == TypeKind.ERROR);
+  }
+
+  /**
+   * Whether two declared types are the same, where either names an unresolved type. An argument
+   * naming one is compared here, and the rest are left to javac, which reads {@code ?} as bounded
+   * by what its type parameter is.
+   */
+  private boolean sameDeclared(DeclaredType read, DeclaredType taken) {
+    if (!read.asElement().equals(taken.asElement())
+        || !sameType(read.getEnclosingType(), taken.getEnclosingType())
+        || !sameArguments(read, taken, TypeKindAnalyser::namesUnresolved)) {
+      return false;
+    }
+    TypeElement element = (TypeElement) read.asElement();
+    List<? extends TypeMirror> readArguments = read.getTypeArguments();
+    List<? extends TypeMirror> takenArguments = taken.getTypeArguments();
+    if (!argumentCounts(read).equals(argumentCounts(element.asType()))) {
+      // A class inside a raw one, or a class file compiled against another version of the class.
+      // getDeclaredType refuses either, and javac reports it.
+      return sameArguments(read, taken, argument -> true);
+    }
+    TypeMirror[] resolved =
+        IntStream.range(0, readArguments.size())
+            .mapToObj(
+                at ->
+                    namesUnresolved(readArguments.get(at))
+                        ? readArguments.get(at)
+                        : takenArguments.get(at))
+            .toArray(TypeMirror[]::new);
+    // getDeclaredType takes the arguments of a class inside a generic one only with that one's.
+    DeclaredType enclosing =
+        read.getEnclosingType().getKind() == TypeKind.DECLARED
+            ? (DeclaredType) read.getEnclosingType()
+            : null;
+    return typeUtils.isSameType(
+        typeUtils.getDeclaredType(enclosing, element, readArguments.toArray(TypeMirror[]::new)),
+        typeUtils.getDeclaredType(enclosing, element, resolved));
+  }
+
+  /** How many type arguments a type has, and then each type enclosing it. */
+  private static List<Integer> argumentCounts(TypeMirror type) {
+    return Stream.iterate(
+            type,
+            each -> each.getKind() == TypeKind.DECLARED,
+            each -> ((DeclaredType) each).getEnclosingType())
+        .map(each -> ((DeclaredType) each).getTypeArguments().size())
+        .toList();
+  }
+
+  /**
+   * Whether two types have as many arguments, and each pair in which {@code compared} holds for
+   * either is the same.
+   */
+  private boolean sameArguments(
+      DeclaredType read, DeclaredType taken, Predicate<TypeMirror> compared) {
+    List<? extends TypeMirror> readArguments = read.getTypeArguments();
+    List<? extends TypeMirror> takenArguments = taken.getTypeArguments();
+    return readArguments.size() == takenArguments.size()
+        && IntStream.range(0, readArguments.size())
+            .filter(
+                at -> compared.test(readArguments.get(at)) || compared.test(takenArguments.get(at)))
+            .allMatch(at -> sameType(readArguments.get(at), takenArguments.get(at)));
+  }
+
+  /**
+   * The upper bound a wildcard writes, or null where it writes none or {@code Object}, as {@code ?}
+   * and {@code ? extends Object} are one type.
+   */
+  private static TypeMirror upperBound(WildcardType wildcard) {
+    TypeMirror bound = wildcard.getExtendsBound();
+    return bound != null
+            && ProcessorUtils.qualifiedTypeName(bound).equals(Object.class.getCanonicalName())
+        ? null
+        : bound;
+  }
+
+  /** Whether two wildcard bounds are the same, either null where the wildcard has none. */
+  private boolean sameBound(TypeMirror read, TypeMirror taken) {
+    return read == null || taken == null ? read == taken : sameType(read, taken);
+  }
+
+  /**
+   * Whether two names javac could not resolve may be one class. javac keeps each as it was written,
+   * so {@code AddressLenses} and {@code com.example.AddressLenses} may be the same class, and are
+   * taken to be.
+   */
+  private static boolean sameUnresolvedName(String read, String taken) {
+    return read.equals(taken) || read.endsWith("." + taken) || taken.endsWith("." + read);
+  }
+
+  /** An unresolved type's name as it was written, without its type arguments or annotations. */
+  private static String writtenName(TypeMirror unresolved) {
+    return ProcessorUtils.qualifiedTypeName(unresolved).replaceFirst("<.*", "");
+  }
+
   private ExecutableElement findGetterMethod(
       TypeElement classElement, String fieldName, String witherName, VariableElement witherParam) {
     TypeMirror expectedType = witherParam.asType();
@@ -396,7 +566,7 @@ public class TypeKindAnalyser {
           continue;
         }
         // Return type must match wither parameter type
-        if (typeUtils.isSameType(method.getReturnType(), expectedType)) {
+        if (sameType(method.getReturnType(), expectedType)) {
           return method;
         }
       }

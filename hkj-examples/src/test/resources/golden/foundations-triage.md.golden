@@ -10,7 +10,7 @@
 | A `List` checked with `isEmpty()` before `getFirst()` | [NonEmptyList](nonemptylist_monad.md) | None: a Path holds it, as [`ValidationPath`](../effect/path_validation.md) holds its errors |
 | **Absence** | | |
 | A method that may return `null` | [Maybe](maybe_monad.md) | [`MaybePath`](../effect/path_maybe.md) |
-| A method you call already returns an `Optional` | [Optional](optional_monad.md) | [`OptionalPath`](../effect/path_optional.md) |
+| A method you call already returns an `Optional` | [Optional](optional_monad.md) | [`OptionalPath`](../effect/path_maybe.md#optionalpath) |
 | **Deferred** | | |
 | A method that performs its side effect as soon as it is called | [IO](io_monad.md) | [`IOPath`](../effect/path_io.md) |
 | A field filled in on first use, behind a `null` check | [Lazy](lazy_monad.md) | `LazyPath`, shown in [On a `LazyPath`](lazy_monad.md#on-a-lazypath) |

@@ -19,6 +19,7 @@ import org.higherkindedj.hkt.effect.capability.Combinable;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Escape hatch for using custom monads in Path composition.
@@ -72,7 +73,7 @@ public final class GenericPath<F extends WitnessArity<TypeArity.Unary>, A>
 
   private final Kind<F, A> value;
   private final Monad<F> monad;
-  private final MonadError<F, ?> monadError; // null if not provided
+  private final @Nullable MonadError<F, ?> monadError;
 
   /**
    * Creates a new GenericPath wrapping the given Kind with the specified Monad instance.
@@ -81,10 +82,10 @@ public final class GenericPath<F extends WitnessArity<TypeArity.Unary>, A>
    * @param monad the Monad instance for this type; must not be null
    * @param monadError the optional MonadError instance; may be null
    */
-  private GenericPath(Kind<F, A> value, Monad<F> monad, MonadError<F, ?> monadError) {
+  private GenericPath(Kind<F, A> value, Monad<F> monad, @Nullable MonadError<F, ?> monadError) {
     this.value = Objects.requireNonNull(value, "value must not be null");
     this.monad = Objects.requireNonNull(monad, "monad must not be null");
-    this.monadError = monadError; // nullable
+    this.monadError = monadError;
   }
 
   // ===== Factory Methods =====
@@ -118,7 +119,7 @@ public final class GenericPath<F extends WitnessArity<TypeArity.Unary>, A>
    */
   public static <F extends WitnessArity<TypeArity.Unary>, E, A> GenericPath<F, A> of(
       Kind<F, A> value, MonadError<F, E> monadError) {
-    Objects.requireNonNull(monadError, "monad must not be null");
+    Objects.requireNonNull(monadError, "monadError must not be null");
     return new GenericPath<>(value, monadError, monadError);
   }
 
@@ -151,7 +152,7 @@ public final class GenericPath<F extends WitnessArity<TypeArity.Unary>, A>
    */
   public static <F extends WitnessArity<TypeArity.Unary>, E, A> GenericPath<F, A> pure(
       A value, MonadError<F, E> monadError) {
-    Objects.requireNonNull(monadError, "monad must not be null");
+    Objects.requireNonNull(monadError, "monadError must not be null");
     return new GenericPath<>(monadError.of(value), monadError, monadError);
   }
 
@@ -502,7 +503,7 @@ public final class GenericPath<F extends WitnessArity<TypeArity.Unary>, A>
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof GenericPath<?, ?> other)) return false;
     return value.equals(other.value);

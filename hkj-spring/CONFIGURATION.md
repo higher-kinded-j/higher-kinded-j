@@ -190,6 +190,26 @@ hkj:
     either-or-both-path-enabled: false  # Disable EitherOrBothPath handler
 ```
 
+### `hkj.web.warnings-header-max-bytes`
+
+The most bytes the `X-Hkj-Warnings` header may hold.
+
+- **Type:** `int`
+- **Default:** `4096`
+- **Effect:** When the warnings are a JSON array that is too long, the header holds the leading ones that fit, and `X-Hkj-Warnings-Omitted` holds how many were left out. A warning that is not an array cannot be shortened, so it is left out and counted as one. The status and the body do not change.
+
+A server fails the whole response when its headers are too large: Tomcat allows 8 KB for all of them together. To send more, raise the server's limit as well (`server.tomcat.max-http-response-header-size`). A proxy in front of the server may allow less.
+
+**Example:**
+```yaml
+hkj:
+  web:
+    warnings-header-max-bytes: 16000
+server:
+  tomcat:
+    max-http-response-header-size: 32KB
+```
+
 ### `hkj.web.free-path-enabled`
 
 Enable or disable the `FreePathReturnValueHandler` (Free-monad programs interpreted through the `EffectBoundary` bean). See [EFFECT_BOUNDARY.md](EFFECT_BOUNDARY.md) for the companion keys `free-path-failure-status` and `free-path-include-exception-details`.
@@ -547,7 +567,7 @@ Default timeout for `CompletableFuturePath` responses in milliseconds.
 
 - **Type:** `long`
 - **Default:** `30000` (30 seconds)
-- **Effect:** Maximum time to wait for the future to complete before the `DeferredResult` times out (HTTP 504). The starter then cancels the future, which interrupts the work only when the path wraps a future that can be interrupted, as `Path.future(task.runAsync())` does, `withTimeout` included. A `map` or `via` makes a new future, which breaks the chain. Set to 0 for no timeout.
+- **Effect:** Maximum time to wait for the future to complete before the `DeferredResult` times out (HTTP 504). The starter then cancels the future, which interrupts the work only when the path wraps a future that can be interrupted, as `Path.future(task.runAsync())` does, `withTimeout` included. A `map` or `via` makes a new future, which breaks the chain. A response begun before the timeout is written in full. From the timeout on, it holds one of the container's threads until the write ends, however long that takes. Set to 0 for no timeout.
 
 **Example:**
 ```yaml
@@ -566,7 +586,7 @@ Default timeout for VTaskPath responses in milliseconds.
 
 - **Type:** `long`
 - **Default:** `30000` (30 seconds)
-- **Effect:** Maximum time to wait for VTask completion before timing out the DeferredResult (HTTP 504). The starter then interrupts the task, without waiting for it: a sleep, a wait or a blocking socket read in the task fails, though a task that catches the interrupt and carries on keeps running. Set to 0 for no timeout.
+- **Effect:** Maximum time to wait for VTask completion before timing out the DeferredResult (HTTP 504). The starter then interrupts the task, without waiting for it: a sleep, a wait or a blocking socket read in the task fails, though a task that catches the interrupt and carries on keeps running. A response begun before the timeout is written in full. From the timeout on, it holds one of the container's threads until the write ends, however long that takes. Set to 0 for no timeout.
 
 **Example:**
 ```yaml
@@ -581,7 +601,7 @@ Default timeout for VStreamPath streaming responses in milliseconds.
 
 - **Type:** `long`
 - **Default:** `60000` (60 seconds)
-- **Effect:** Maximum time for the entire SSE stream before it is terminated. Set to 0 for no timeout.
+- **Effect:** Maximum time for the entire SSE stream before it is terminated: with HTTP 504 if the response has not started, and by ending the response if it has. The starter then interrupts a pull still waiting for an element and closes the stream, so its finalisers run. A pull that catches the interrupt and carries on keeps the stream open. Set to 0 for no timeout.
 
 **Example:**
 ```yaml
@@ -589,6 +609,14 @@ hkj:
   virtual-threads:
     stream-timeout-ms: 120000  # 2 minutes
 ```
+
+### `hkj.virtual-threads.health-error-threshold`
+
+The error rate above which the `hkjVirtualThread` health component reports `DOWN`.
+
+- **Type:** `double`, from `0.0` to `1.0`
+- **Default:** `0.5`
+- **Effect:** Applies to `VTaskPath` and `VStreamPath` responses separately. See [ACTUATOR.md](ACTUATOR.md#hkjvirtualthreadhealthindicator).
 
 ## Effect Boundary Configuration
 
@@ -641,8 +669,8 @@ in one JVM, such as two test contexts, share the converter of whichever started 
 
 This property applies when `hkj-spring-boot-thymeleaf` is on the classpath beside Thymeleaf's
 Spring integration, which `spring-boot-starter-thymeleaf` brings. The module registers
-`HkjDialect`, which gives every template the Higher-Kinded-J expression objects, such as `#maybe`.
-See the book's
+`HkjDialect`, which gives every template the Higher-Kinded-J attributes, such as `hkj:just`, and
+expression objects, such as `#maybe`. See the book's
 [Thymeleaf and htmx](https://higher-kinded-j.github.io/latest/spring/thymeleaf_and_htmx.html)
 page.
 
@@ -651,7 +679,8 @@ page.
 - **Type:** `boolean`
 - **Default:** `true`
 - **Effect:** When `false`, the module registers no `HkjDialect`, so a template that writes
-  `#maybe` fails to render. An application that declares its own `HkjDialect` bean keeps it,
+  `#maybe` fails to render, and `hkj:just` neither guards its element nor binds a
+  name. An application that declares its own `HkjDialect` bean keeps it,
   whatever `hkj.thymeleaf.enabled` says.
 
 Spring Boot adds every dialect bean to the template engine it configures, in a `@WebMvcTest` or
@@ -1126,7 +1155,7 @@ any of these block you, please open an issue.
 | `MaybePath` Nothing payload | Single configurable status (`hkj.web.maybe-nothing-status`); no header or declared status, since there is no error value to query | Wrap the result in `EitherPath<DomainError, T>` to gain mapping + headers |
 | Per-request strategy override | The `ErrorStatusCodeStrategy` and `ErrorStatusResolver` beans are process-wide | Inspect request context inside the resolver or strategy implementation if needed |
 | `@ResponseStatus` on the handler method | Honoured for `Right` / `Valid` / success values only; error status comes from the [resolution order](#error-status-resolution-order). Spring's `@ResponseStatus` on an error type is not read | Put `@ErrorStatus` on the error type, or register a resolver |
-| Client error decoding | Default `@HkjHttpClient` decoder expects the `{"success":false,"error":…}` envelope | Register a custom `ResponseErrorDecoder` / `ResponseErrorDecoderFactory` bean for foreign servers ([HTTP Client Reference](HTTP_CLIENT.md#error-decoding)) |
+| Client error decoding | Default `@HkjHttpClient` decoder binds the `error` node of the `{"success":false,"error":…}` envelope, or a body without one whole, and throws for a body that does not bind | Mark a static method of the error type `@OnUndecodable` for the odd response that does not bind, such as an empty 401. A foreign JSON object that binds never reaches it. Or register a custom `ResponseErrorDecoder` / `ResponseErrorDecoderFactory` bean for foreign servers ([HTTP Client Reference](HTTP_CLIENT.md#undecodable-bodies-onundecodable)) |
 
 ## See Also
 

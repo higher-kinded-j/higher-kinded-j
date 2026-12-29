@@ -123,10 +123,17 @@ public final class ValidationPath<E, A>
   /**
    * Returns the success value if valid, otherwise returns the provided default.
    *
-   * @param defaultValue the value to return if this path is invalid
-   * @return the success value or the default
+   * <p>A {@code null} is not a default: {@code getOrElse(null)} throws. To leave the path for code
+   * that takes {@code null}, use {@link #fold(Function, Function)}, as in {@code path.<@Nullable
+   * String>fold(_ -> null, value -> value)}.
+   *
+   * @param defaultValue the non-null value to return if this path is invalid. Checked even when the
+   *     path is valid.
+   * @return the success value or the default. Never null.
+   * @throws NullPointerException if {@code defaultValue} is null.
    */
   public A getOrElse(A defaultValue) {
+    Objects.requireNonNull(defaultValue, "defaultValue must not be null");
     return value.fold(_ -> defaultValue, a -> a);
   }
 
@@ -606,15 +613,14 @@ public final class ValidationPath<E, A>
     Objects.requireNonNull(errorIfAbsent, "errorIfAbsent must not be null");
     return via(
         a ->
-            path.getOptional(a)
-                .<ValidationPath<E, @NonNull B>>map(b -> Path.valid(b, semigroup))
-                .orElseGet(() -> Path.invalid(errorIfAbsent, semigroup)));
+            Maybe.fromOptional(path.getOptional(a))
+                .fold(() -> Path.invalid(errorIfAbsent, semigroup), b -> Path.valid(b, semigroup)));
   }
 
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof ValidationPath<?, ?> other)) return false;
     return value.equals(other.value);

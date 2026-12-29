@@ -105,8 +105,8 @@ class FoldableBookTest {
   }
 
   @Test
-  @DisplayName("traverse with Either keeps the first error, yet runs the check on every line")
-  void eitherRunsTheCheckOnEveryLine() {
+  @DisplayName("traverse with Either keeps the first error, and runs the check on no line after it")
+  void eitherStopsTheCheckAtTheFirstError() {
     List<String> checked = new ArrayList<>();
     Either<List<String>, List<LineItem>> firstError =
         EITHER
@@ -121,7 +121,7 @@ class FoldableBookTest {
             .map(LIST::narrow);
 
     assertThat(firstError).isEqualTo(Either.left(List.of("CHAIR: quantity must be positive")));
-    assertThat(checked).containsExactly("LAMP", "CHAIR", "DESK");
+    assertThat(checked).containsExactly("LAMP", "CHAIR");
   }
 
   @Test

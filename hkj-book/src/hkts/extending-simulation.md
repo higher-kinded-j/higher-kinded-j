@@ -147,7 +147,7 @@ Once the instance exists, `GenericPath.of` turns a `Kind` of your type into a Pa
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/owntype/OwnTypeBook.java:path}}
 ```
 
-`via` takes a step that returns another Path, here built from the `Result` that `verified` returns. `runKind` hands back the `Kind`, and `RESULT.narrow` the `Result`. The Path's `recover` and `recoverWith` need a `MonadError`: built from a `Monad` alone, as here, they throw `UnsupportedOperationException`. Give `GenericPath.of` a `MonadError` instance, and they work. [Generic Paths](../effect/path_generic.md) covers the rest. [Recovery with `errorType`](../effect/path_source.md#recovery-with-errortype) shows a `MonadError` for a type shaped like `Result`, and how `@PathSource` generates a named Path for it, with no `runKind` or `narrow`.
+`via` takes a step that returns another Path, here built from the `Result` that `verified` returns. `runKind` hands back the `Kind`, and `RESULT.narrow` the `Result`. The Path's `recover` and `recoverWith` need a `MonadError`: built from a `Monad` alone, as here, they throw `UnsupportedOperationException`. Give `GenericPath.of` a `MonadError` instance, and they work. [Generic Paths](../effect/path_source.md#genericpath) covers the rest. [Recovery with `errorType`](../effect/path_source.md#recovery-with-errortype) shows a `MonadError` for a type shaped like `Result`, and how `@PathSource` generates a named Path for it, with no `runKind` or `narrow`.
 
 ---
 

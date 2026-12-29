@@ -27,6 +27,8 @@ Take a fact from one only after checking it against the processor or the library
   documents: load `reference/optics.md`.
 - Editing the Foundations chapter (`hkj-book/src/hkts/`, `functional/` or `monads/`), or a type
   class, a core type or the `Kind` encoding it documents: load `reference/foundations.md`.
+- Editing the Effect chapter (`hkj-book/src/effect/` or `resilience/`), or a Path, a resilience
+  combinator or a context it documents: load `reference/effect.md`.
 
 A chapter not listed here has no extra procedure, and its rules are in its chapter guide if it has
 one. When a chapter gains a guide, add its line here and its `reference/<chapter>.md`, as the style
@@ -81,14 +83,20 @@ guide's "Chapter Guides" section says.
   prints that value. Lead an explanation with words: `// the Address from Record Mapping Basics`.
 - **A gate that reports zero is checking nothing.** Read its counts. The output gate names each
   example with the number of output comments it checked.
+- **The snippet gate runs the HKJ checker too.** A deferred Path or a `VTask` built as a bare
+  statement is an error there, and a checker warning, such as the nudge away from `Free.liftF` or
+  `InjectInstances`, fails a plain `verify` like any other warning. Bind or run what a snippet
+  builds; mark a shape shown on purpose `verify:rejects` or `verify:reports` where the checker
+  reports it. It does not report every such shape, such as an effect dropped through
+  `Supplier.get()`; `reference/effect.md` says which it misses.
 - **The snippet gate normalises what it compiles.** It drops a top-level access modifier, for
   example. When a probe and the gate disagree, suspect the harness.
 - **mdbook heading ids drop punctuation.** A colon or a full stop vanishes rather than becoming a
   hyphen, so an id computed by hand is often wrong. Pin an explicit `{#id}` on the heading, then run
   the anchor check.
-- **Box-drawing characters and shapes (─ ═ ● ▶) fail the diagram check anywhere on a Foundations or
-  Optics page**, even in a Java comment or an included example, because the check cannot tell a
-  drawing from decoration. Write `->` or `→` in code, and put a drawing in an accessible `<pre>`.
+- **Box-drawing characters and shapes (─ ═ ● ▶) fail the diagram check anywhere on a Foundations,
+  Optics or Effect page**, even in a Java comment or an included example, because the check cannot
+  tell a drawing from decoration. Write `->` or `→` in code, and put a drawing in an accessible `<pre>`.
 - **The anchor check accepts heading ids only.** mdbook renders an admonition's `id=`, but the check
   does not accept a link to it, so link the heading around the admonition.
 - **The root build's `-implicit:class` is load-bearing.** Without it, an incremental compile of a

@@ -5,16 +5,19 @@ package org.higherkindedj.maven;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.maven.execution.MavenSession;
+import org.apache.maven.model.Plugin;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.logging.Log;
 import org.apache.maven.plugin.logging.SystemStreamLog;
 import org.apache.maven.project.MavenProject;
+import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -86,6 +89,64 @@ class HKJInstallSkillsMojoTest {
   }
 
   @Test
+  @DisplayName("installs into each folder skillsDirs names, each with its own stamp")
+  void installsIntoEachFolder(@TempDir Path repo) throws Exception {
+    MavenProject root = Sessions.project(repo.toFile());
+    Plugin plugin = new Plugin();
+    plugin.setGroupId("io.github.higher-kinded-j");
+    plugin.setArtifactId("hkj-maven-plugin");
+    Xpp3Dom config = new Xpp3Dom("configuration");
+    Xpp3Dom dirs = new Xpp3Dom("skillsDirs");
+    for (String folder : List.of(".claude/skills", ".agents/skills")) {
+      Xpp3Dom dir = new Xpp3Dom("skillsDir");
+      dir.setValue(folder);
+      dirs.addChild(dir);
+    }
+    config.addChild(dirs);
+    plugin.setConfiguration(config);
+    root.getBuild().addPlugin(plugin);
+
+    goal(root, Sessions.session(repo.toFile(), root), capturing()).execute();
+
+    for (String folder : List.of(".claude/skills", ".agents/skills")) {
+      Path skills = repo.resolve(folder);
+      assertThat(skills.resolve("hkj-guide/SKILL.md")).isRegularFile();
+      assertThat(skills.resolve(InstalledSkills.STAMP_FILE))
+          .content()
+          .contains("version=" + RELEASE);
+    }
+    assertThat(infos)
+        .hasSize(2)
+        .anySatisfy(line -> assertThat(line).endsWith(" into " + repo.resolve(".claude/skills")))
+        .anySatisfy(line -> assertThat(line).endsWith(" into " + repo.resolve(".agents/skills")));
+  }
+
+  @Test
+  @DisplayName("installs the folders every project of the reactor names, a module's included")
+  void installsEveryReactorFolder(@TempDir Path repo) throws Exception {
+    MavenProject root = Sessions.project(repo.toFile());
+    root.setExecutionRoot(true);
+    MavenProject module = Sessions.project(repo.resolve("module").toFile());
+    Plugin rootPlugin = new Plugin();
+    rootPlugin.setGroupId("io.github.higher-kinded-j");
+    rootPlugin.setArtifactId("hkj-maven-plugin");
+    root.getBuild().addPlugin(rootPlugin);
+    Plugin modulePlugin = rootPlugin.clone();
+    Xpp3Dom config = new Xpp3Dom("configuration");
+    Xpp3Dom dirs = new Xpp3Dom("skillsDirs");
+    dirs.setValue(".agents/skills");
+    config.addChild(dirs);
+    modulePlugin.setConfiguration(config);
+    module.getBuild().addPlugin(modulePlugin);
+
+    // The build binds the goal to the root alone
+    goal(root, Sessions.session(repo.toFile(), root, module), capturing()).execute();
+
+    assertThat(repo.resolve(".claude/skills/hkj-guide/SKILL.md")).isRegularFile();
+    assertThat(repo.resolve(".agents/skills/hkj-guide/SKILL.md")).isRegularFile();
+  }
+
+  @Test
   @DisplayName("each build writes only what differs, and says nothing when nothing does")
   void eachBuildWritesOnlyWhatDiffers(@TempDir Path repo) throws Exception {
     MavenProject root = Sessions.project(repo.toFile());
@@ -102,8 +163,7 @@ class HKJInstallSkillsMojoTest {
     goal(root, Sessions.session(repo.toFile(), root), capturing()).execute();
     assertThat(infos)
         .containsExactly(
-            "Stamped the HKJ Claude Code skills in %s with Higher-Kinded-J %s"
-                .formatted(skills, RELEASE));
+            "Stamped the HKJ skills in %s with Higher-Kinded-J %s".formatted(skills, RELEASE));
     assertThat(stamp).content().contains("version=" + RELEASE);
 
     // One skill differs: the build writes that one back
@@ -111,7 +171,7 @@ class HKJInstallSkillsMojoTest {
     String bundled = Files.readString(guide);
     Files.writeString(guide, "edited");
     goal(root, Sessions.session(repo.toFile(), root), capturing()).execute();
-    assertThat(infos).singleElement().asString().startsWith("Installed 1 HKJ Claude Code skill");
+    assertThat(infos).singleElement().asString().startsWith("Installed 1 HKJ skill");
     assertThat(guide).hasContent(bundled);
 
     // Nothing differs: the build says nothing
@@ -138,6 +198,54 @@ class HKJInstallSkillsMojoTest {
     Files.delete(skills);
     goal(module, session, capturing()).execute();
     assertThat(skills.resolve("hkj-guide/SKILL.md")).isRegularFile();
+  }
+
+  @Test
+  @DisplayName("a folder the goal cannot write to stops no other, and the goal names each")
+  void unwritableFolders_stopNoOtherInstall(@TempDir Path repo) throws Exception {
+    MavenProject root = Sessions.project(repo.toFile());
+    MavenProject module = Sessions.project(repo.resolve("module").toFile());
+    Plugin plugin = new Plugin();
+    plugin.setGroupId("io.github.higher-kinded-j");
+    plugin.setArtifactId("hkj-maven-plugin");
+    Xpp3Dom config = new Xpp3Dom("configuration");
+    Xpp3Dom dirs = new Xpp3Dom("skillsDirs");
+    dirs.setValue(".claude/skills,.agents/skills,.github/skills");
+    config.addChild(dirs);
+    plugin.setConfiguration(config);
+    root.getBuild().addPlugin(plugin);
+    MavenSession session = Sessions.session(repo.toFile(), root, module);
+    // A file where a folder belongs makes its install fail
+    List<Path> blocked = List.of(repo.resolve(".claude/skills"), repo.resolve(".github/skills"));
+    for (Path folder : blocked) {
+      Files.createDirectories(folder.getParent());
+      Files.createFile(folder);
+    }
+
+    assertThatThrownBy(() -> goal(root, session, capturing()).execute())
+        .isInstanceOf(MojoExecutionException.class)
+        .hasMessageStartingWith("Failed to install HKJ skills into " + blocked.getFirst() + " (")
+        .hasMessageContaining("; " + blocked.getLast() + " (")
+        .hasMessageEndingWith(").")
+        .satisfies(
+            failure -> {
+              assertThat(failure.getCause()).isInstanceOf(IOException.class);
+              assertThat(failure.getSuppressed()).singleElement().isInstanceOf(IOException.class);
+            });
+    Path agents = repo.resolve(".agents/skills");
+    assertThat(agents.resolve("hkj-guide/SKILL.md")).isRegularFile();
+    assertThat(agents.resolve(InstalledSkills.STAMP_FILE)).content().contains("version=" + RELEASE);
+
+    // The next project to run the goal installs into the failed folders alone
+    for (Path folder : blocked) {
+      Files.delete(folder);
+    }
+    infos.clear();
+    goal(module, session, capturing()).execute();
+    assertThat(infos)
+        .hasSize(2)
+        .anySatisfy(line -> assertThat(line).endsWith(" into " + blocked.getFirst()))
+        .anySatisfy(line -> assertThat(line).endsWith(" into " + blocked.getLast()));
   }
 
   @Test

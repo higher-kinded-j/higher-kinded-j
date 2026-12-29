@@ -9,7 +9,7 @@ _Keep Java's own `Optional`, with an Effect Path and the same instances as `Mayb
 |---|---|
 | **Models** | A value, or empty, in Java's own type |
 | **Replaces** | Nothing: it is Java's own type |
-| **Effect Path** | [`OptionalPath`](../effect/path_optional.md) |
+| **Effect Path** | [`OptionalPath`](../effect/path_maybe.md#optionalpath) |
 {{#include ../../../hkj-examples/src/test/resources/golden/foundations-capabilities.md.golden:optional_monad}}
 | **Choose it when** | A method you call already returns an `Optional`; otherwise [Maybe](maybe_monad.md), or compare every type in [Choosing a Type](supported-types.md#choosing-a-type) |
 ~~~

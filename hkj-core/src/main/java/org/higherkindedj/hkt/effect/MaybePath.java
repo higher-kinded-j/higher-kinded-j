@@ -88,10 +88,17 @@ public final class MaybePath<A> implements Recoverable<MaybePath<?>, Unit, A> {
   /**
    * Returns the contained value if present, otherwise returns the provided default.
    *
-   * @param defaultValue the value to return if this path is empty
-   * @return the contained value or the default
+   * <p>A {@code null} is not a default: {@code getOrElse(null)} throws. To leave the path for code
+   * that takes {@code null}, use {@link #fold(Supplier, Function)}, as in {@code path.<@Nullable
+   * String>fold(() -> null, value -> value)}.
+   *
+   * @param defaultValue the non-null value to return if this path is empty. Checked even when the
+   *     path holds a value.
+   * @return the contained value or the default. Never null.
+   * @throws NullPointerException if {@code defaultValue} is null.
    */
   public A getOrElse(A defaultValue) {
+    Objects.requireNonNull(defaultValue, "defaultValue must not be null");
     return value.orElse(defaultValue);
   }
 
@@ -304,6 +311,11 @@ public final class MaybePath<A> implements Recoverable<MaybePath<?>, Unit, A> {
 
   // ===== Composable implementation =====
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>A mapper that returns {@code null} gives {@code Nothing}.
+   */
   @Override
   public <B> MaybePath<B> map(Function<? super A, ? extends B> mapper) {
     Objects.requireNonNull(mapper, "mapper must not be null");
@@ -321,6 +333,11 @@ public final class MaybePath<A> implements Recoverable<MaybePath<?>, Unit, A> {
 
   // ===== Combinable implementation =====
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>A combiner that returns {@code null} gives {@code Nothing}, as {@link #map(Function)} does.
+   */
   @Override
   public <B, C> MaybePath<C> zipWith(
       Combinable<? extends MaybePath<?>, B> other,
@@ -336,13 +353,16 @@ public final class MaybePath<A> implements Recoverable<MaybePath<?>, Unit, A> {
     MaybePath<B> typedOther = (MaybePath<B>) otherMaybe;
 
     if (this.value.isJust() && typedOther.value.isJust()) {
-      return new MaybePath<>(Maybe.just(combiner.apply(this.value.get(), typedOther.value.get())));
+      return new MaybePath<>(
+          Maybe.fromNullable(combiner.apply(this.value.get(), typedOther.value.get())));
     }
     return new MaybePath<>(Maybe.nothing());
   }
 
   /**
    * Combines this path with two others using a ternary function.
+   *
+   * <p>A combiner that returns {@code null} gives {@code Nothing}, as {@link #map(Function)} does.
    *
    * @param second the second path; must not be null
    * @param third the third path; must not be null
@@ -362,7 +382,8 @@ public final class MaybePath<A> implements Recoverable<MaybePath<?>, Unit, A> {
 
     if (this.value.isJust() && second.value.isJust() && third.value.isJust()) {
       return new MaybePath<>(
-          Maybe.just(combiner.apply(this.value.get(), second.value.get(), third.value.get())));
+          Maybe.fromNullable(
+              combiner.apply(this.value.get(), second.value.get(), third.value.get())));
     }
     return new MaybePath<>(Maybe.nothing());
   }
@@ -544,7 +565,7 @@ public final class MaybePath<A> implements Recoverable<MaybePath<?>, Unit, A> {
    */
   public <B extends @Nullable Object> MaybePath<@NonNull B> focus(AffinePath<A, B> path) {
     Objects.requireNonNull(path, "path must not be null");
-    return via(a -> path.getOptional(a).map(Path::just).orElseGet(Path::nothing));
+    return via(a -> Path.maybe(path.getOptional(a)));
   }
 
   // ===== Lifting Methods =====
@@ -615,7 +636,7 @@ public final class MaybePath<A> implements Recoverable<MaybePath<?>, Unit, A> {
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof MaybePath<?> other)) return false;
     return value.equals(other.value);

@@ -1,4 +1,4 @@
-# Capstone: Effects Meet Optics Reference
+# Worked Example: Effects Meet Optics Reference
 
 Complete before/after example showing effects + optics integration.
 

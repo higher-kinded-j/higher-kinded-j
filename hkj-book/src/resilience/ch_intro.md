@@ -1,12 +1,13 @@
 # Resilience Patterns
 
-> *"Success consists of going from failure to failure without loss of enthusiasm."*
+<!-- source: Joseph Heller, Catch-22 (1961), Chapter 3, of Yossarian; wording checked in four studies that quote it -->
+> *"He had decided to live forever or die in the attempt, and his only mission each time he went up was to come down alive."*
 >
-> — attributed to Winston Churchill
+> — Joseph Heller, *Catch-22*
 
 ---
 
-A retry loop, distilled to its essence. Churchill was describing political life, but the sentiment maps precisely onto what a well-designed distributed system does dozens of times per second. The database times out; the system retries with a longer delay. The upstream service returns a 503; the circuit breaker trips, waits, then cautiously probes again. Each failure is met not with panic but with a policy: how long to wait, how many times to try, when to stop trying, and what to do instead.
+Yossarian goes up again and again, and each time the aim is only to come back. A call to another service is guarded in the same spirit. The database times out, and the system retries after a longer delay. Calls to the upstream service keep failing with a 503, and the circuit breaker opens, waits, then lets a call through as a probe. Each failure meets a policy: how long to wait, how many times to try, when to stop trying, and what to do instead.
 
 This chapter introduces four resilience patterns that encode this discipline into your code. A **Retry** policy re-attempts transient failures with configurable backoff strategies. A **Circuit Breaker** remembers recent failures and prevents your system from wasting effort on a dependency that is clearly down. A **Bulkhead** limits how many concurrent callers can access a shared resource, so that one slow service cannot consume all available capacity. A **Saga** coordinates multi-step operations with compensation logic, so that when step four of five fails, the earlier steps are automatically undone. A fifth tool, the plain **timeout**, bounds them all; it has no page of its own and lives with the layering rules in [Combined Patterns](combined.md).
 
@@ -27,7 +28,7 @@ VResultPath<OrderError, Reservation> guarded =
 
 Fluent order is nesting order: each combinator wraps everything before it, so here the timeout bounds the whole retry loop, including its backoff waits, which is exactly the position a timeout belongs in. [Combined Patterns](combined.md) has the full layering rules.
 
-Resilience here is not an annotation or a wrapper class: it is the same fluent vocabulary you already use for `map` and `via` (`withCircuitBreaker`, `withRetry`, `withBulkhead`, `withTimeout`), lazy and composable across the Path family. (One wrinkle, the eager `EitherPath` taking each step as a `Supplier`, is explained on the [Retry](retry.md) page.)
+A saga is built on its own, with `Saga.of()` or `SagaBuilder`. You add the others as steps in the chain, the way you add `map` or `via`: `withCircuitBreaker`, `withRetry`, `withBulkhead` or `withTimeout`. (One wrinkle, the eager `EitherPath` taking each step as a `Supplier`, is explained on the [Retry](retry.md) page.)
 
 ~~~admonish tip title="Why this matters"
 On the typed-error carriers the combinators are **railway-aware**: a business `Left` ("card declined", "out of stock") is an answer, not a fault, so it is never retried and never counts as a circuit-breaker failure. [Retry](retry.md) and [Circuit Breaker](circuit_breaker.md) each show what that buys.
@@ -35,28 +36,19 @@ On the typed-error carriers the combinators are **railway-aware**: a business `L
 
 ## Which pattern do you need?
 
-```mermaid
-flowchart TD
-    accTitle: Which resilience pattern fits the failure
-    accDescr: Occasional transient blips, from the network, a failover or contention, call for Retry with backoff and jitter. A dependency that stays down for minutes at a time calls for a Circuit Breaker, layered with Retry as Combined Patterns shows. One slow dependency that starves everything else of capacity calls for a Bulkhead. Callers that wait forever on unbounded latency call for a Timeout, which Combined Patterns covers. A multi-step operation that fails halfway through calls for a Saga, which compensates the completed steps.
-    Q{"What is failing,<br/>and how?"}
-    Q -->|"occasional transient blips:<br/>network, failover, contention"| R(["Retry, with backoff<br/>and jitter"])
-    Q -->|"a dependency stays down<br/>for minutes at a time"| CB(["Circuit Breaker<br/>(layered with Retry:<br/>see Combined Patterns)"])
-    Q -->|"one slow dependency starves<br/>everything else of capacity"| B(["Bulkhead"])
-    Q -->|"callers wait forever<br/>on unbounded latency"| T(["Timeout<br/>(in Combined Patterns)"])
-    Q -->|"a multi-step operation<br/>fails halfway through"| S(["Saga: compensate the<br/>completed steps"])
-
-    classDef decision fill:#e5c890,stroke:#df8e1d,color:#232634
-    classDef tier fill:#a6d189,stroke:#40a02b,color:#232634
-    class Q decision
-    class R,CB,B,T,S tier
-```
+| What is failing, and how? | Reach for |
+|---|---|
+| Occasional transient blips: the network, a failover, contention | [Retry](retry.md), with backoff and jitter |
+| A dependency stays down for minutes at a time | [Circuit Breaker](circuit_breaker.md), [layered with Retry](combined.md) |
+| One slow dependency starves everything else of capacity | [Bulkhead](bulkhead.md) |
+| Callers wait forever on unbounded latency | [Timeout](combined.md), in Combined Patterns |
+| A multi-step operation fails halfway through | [Saga](saga.md), which compensates the completed steps |
 
 A critical dependency usually needs several at once; [Combined Patterns](combined.md) layers them in the correct order with one builder.
 
 ## How to read this chapter
 
-[Retry](retry.md) is the 80% case: most transient failure is solved there, and the page introduces the policy vocabulary the other patterns reuse. Read [Combined Patterns](combined.md) before shipping anything critical, because the *ordering* of layered patterns changes their meaning. In between, the decision flow above routes you to [Circuit Breaker](circuit_breaker.md), [Bulkhead](bulkhead.md), or [Saga](saga.md) as a failure mode calls for them.
+[Retry](retry.md) is the 80% case: most transient failure is solved there, and the page introduces the policy vocabulary the other patterns reuse. Read [Combined Patterns](combined.md) before shipping anything critical, because the *ordering* of layered patterns changes their meaning. In between, [Which pattern do you need?](#which-pattern-do-you-need) sends you to [Circuit Breaker](circuit_breaker.md), [Bulkhead](bulkhead.md), or [Saga](saga.md) as a failure mode calls for them.
 
 ---
 
@@ -78,7 +70,7 @@ A critical dependency usually needs several at once; [Combined Patterns](combine
 ~~~
 
 ~~~admonish info title="Hands-On Learning"
-Practise the whole chapter in the [Resilience Patterns Tutorials](../tutorials/resilience/resilience_journey.md) (4 tutorials): circuit breaker, saga, retry with bulkhead, and Path API resilience.
+Practise the whole chapter in the [Resilience Patterns Tutorials](../tutorials/resilience/resilience_journey.md) (4 tutorials): Path API resilience, circuit breaker, retry with bulkhead, and saga.
 ~~~
 
 ---
@@ -93,5 +85,5 @@ Practise the whole chapter in the [Resilience Patterns Tutorials](../tutorials/r
 
 ---
 
-**Previous:** [Patterns and Recipes](../effect/patterns.md)
+**Previous:** [Effect Handler Reference](../effect/effect_handlers.md)
 **Next:** [Retry](retry.md)

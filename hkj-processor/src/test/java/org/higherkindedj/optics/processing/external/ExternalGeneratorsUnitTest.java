@@ -29,8 +29,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * Direct unit tests for the package-private helpers of {@link ExternalLensGenerator} and {@link
- * SpecInterfaceGenerator}.
+ * Direct unit tests for the package-private helpers of {@link ExternalLensGenerator}.
  *
  * <p>These exercise defensive branches that are unreachable through record fixtures because {@code
  * TypeKindAnalyser.detectContainerType} only flags container fields that always have a matching SPI
@@ -96,7 +95,6 @@ class ExternalGeneratorsUnitTest {
     private TypeName focusTypeForPrimitive;
     private TypeName focusTypeForOrderedByWildcard;
     private TypeName focusTypeForWildcardNotOrderedBy;
-    private TypeName parameterisedNameForPrimitive;
 
     @Override
     public Set<String> getSupportedAnnotationTypes() {
@@ -174,11 +172,6 @@ class ExternalGeneratorsUnitTest {
       focusTypeForWildcardNotOrderedBy =
           withStub.getFocusType(valuedType, orderedByKey, "com.example");
 
-      // 5. SpecInterfaceGenerator.getParameterisedTypeName with a non-declared type.
-      SpecInterfaceGenerator specGenerator = new SpecInterfaceGenerator(processingEnv);
-      parameterisedNameForPrimitive =
-          specGenerator.getParameterisedTypeName(primitiveInt, "com.example");
-
       return false;
     }
   }
@@ -222,6 +215,5 @@ class ExternalGeneratorsUnitTest {
     assertThat(processor.focusTypeForPrimitive).isNull();
     assertThat(processor.focusTypeForOrderedByWildcard).isNull();
     assertThat(processor.focusTypeForWildcardNotOrderedBy).isEqualTo(TypeName.get(String.class));
-    assertThat(processor.parameterisedNameForPrimitive).isEqualTo(TypeName.INT);
   }
 }

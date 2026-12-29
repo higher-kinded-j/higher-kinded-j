@@ -4,7 +4,6 @@ package org.higherkindedj.hkt.state_t;
 
 import static org.higherkindedj.hkt.util.validation.Operation.*;
 
-import java.util.Objects;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monad;
@@ -103,16 +102,7 @@ public class StateTMonad<S, F extends WitnessArity<TypeArity.Unary>>
     Validation.function().validateMap(f, fa);
 
     StateT<S, F, A> stateT = StateTKind.narrow(fa);
-    Function<S, Kind<F, StateTuple<S, B>>> newRunFn =
-        s ->
-            monadF.map(
-                stateTuple ->
-                    StateTuple.of(
-                        stateTuple.state(),
-                        Objects.requireNonNull(
-                            f.apply(stateTuple.value()), "f must not return null")),
-                stateT.runStateT(s));
-    return StateT.<S, F, B>create(newRunFn);
+    return StateT.<S, F, B>create(new StateTStep.Mapped<>(monadF, stateT.runStateTFn(), f));
   }
 
   /**
@@ -157,28 +147,7 @@ public class StateTMonad<S, F extends WitnessArity<TypeArity.Unary>>
     StateT<S, F, ? extends Function<A, B>> stateTf = StateTKind.narrow(ff);
     StateT<S, F, A> stateTa = StateTKind.narrow(fa);
 
-    Function<S, Kind<F, StateTuple<S, B>>> newRunFn =
-        s0 ->
-            monadF.flatMap(
-                tupleF -> {
-                  Function<A, B> function = tupleF.value();
-                  S s1 = tupleF.state();
-
-                  Kind<F, StateTuple<S, A>> resultA = stateTa.runStateT(s1);
-
-                  return monadF.map(
-                      tupleA -> {
-                        S s2 = tupleA.state();
-                        B finalValue =
-                            Objects.requireNonNull(
-                                function.apply(tupleA.value()), "f must not return null");
-                        return StateTuple.of(s2, finalValue);
-                      },
-                      resultA);
-                },
-                stateTf.runStateT(s0));
-
-    return StateT.create(newRunFn);
+    return StateT.create(new StateTStep.Applied<>(monadF, stateTf.runStateTFn(), stateTa));
   }
 
   /**
@@ -226,17 +195,6 @@ public class StateTMonad<S, F extends WitnessArity<TypeArity.Unary>>
 
     StateT<S, F, A> stateTa = StateTKind.narrow(fa);
 
-    Function<S, Kind<F, StateTuple<S, B>>> newRunFn =
-        s0 ->
-            monadF.<StateTuple<S, A>, StateTuple<S, B>>flatMap(
-                tupleA -> {
-                  Kind<StateTKind.Witness<S, F>, B> kindB = f.apply(tupleA.value());
-                  Validation.function().requireNonNullResult(kindB, "f", FLAT_MAP);
-                  StateT<S, F, B> stateTb = StateTKind.narrow(kindB);
-                  return stateTb.runStateT(tupleA.state());
-                },
-                stateTa.runStateT(s0));
-
-    return StateT.<S, F, B>create(newRunFn);
+    return StateT.<S, F, B>create(new StateTStep.FlatMapped<>(monadF, stateTa.runStateTFn(), f));
   }
 }

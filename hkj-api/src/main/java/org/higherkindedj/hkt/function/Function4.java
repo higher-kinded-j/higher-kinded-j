@@ -37,8 +37,7 @@ public interface Function4<
    * @param t2 The second function argument.
    * @param t3 The third function argument.
    * @param t4 The fourth function argument.
-   * @return The function result. The nullability of the result depends on the specific
-   *     implementation of this function and the type {@code R}.
+   * @return The function result, which may be {@code null} only if {@code R} permits it.
    */
-  @Nullable R apply(T1 t1, T2 t2, T3 t3, T4 t4);
+  R apply(T1 t1, T2 t2, T3 t3, T4 t4);
 }

@@ -1,0 +1,6 @@
+validate  <span class="hkj-rail-ok">══● Right(Customer)</span>
+find      <span class="hkj-rail-ok">══● Right(Order)</span>
+price     <span class="hkj-rail-ok">══● Right(Priced)</span>
+pay       <span class="hkj-rail-err">──● Left(PaymentDeclined)</span>
+save      <span class="hkj-rail-err">──  skipped</span>
+notify    <span class="hkj-rail-err">──  skipped</span>

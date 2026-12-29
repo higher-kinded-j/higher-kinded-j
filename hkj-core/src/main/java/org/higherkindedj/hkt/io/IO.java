@@ -7,9 +7,12 @@ import static org.higherkindedj.hkt.util.validation.Operation.*;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
+import java.util.concurrent.Callable;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.io.internal.IOStep;
+import org.higherkindedj.hkt.util.Callables;
 import org.higherkindedj.hkt.util.validation.Validation;
 
 /**
@@ -101,6 +104,23 @@ public interface IO<A> extends IOKind<A> {
   A unsafeRunSync();
 
   /**
+   * Defers a call that may throw a checked exception. Each run calls it once. Unlike a supplier,
+   * the callable can perform operations such as reading a file without a wrapper. {@link
+   * #unsafeRunSync()} propagates the original exception without declaring it.
+   *
+   * @param callable the call to defer
+   * @param <A> the result type
+   * @return a deferred computation
+   * @throws NullPointerException if the callable is null or, at execution, returns null
+   * @since 0.7.0
+   */
+  static <A> IO<A> fromCallable(Callable<A> callable) {
+    Objects.requireNonNull(callable, "callable must not be null");
+    return () ->
+        Objects.requireNonNull(Callables.callUnchecked(callable), "callable must not return null");
+  }
+
+  /**
    * Creates an {@code IO<A>} instance that defers a computation described by the given {@link
    * Supplier}. The provided {@code Supplier} (often referred to as a "thunk") encapsulates the
    * effectful operation. It will only be executed when {@link #unsafeRunSync()} is called on the
@@ -143,7 +163,7 @@ public interface IO<A> extends IOKind<A> {
    */
   default <B> IO<B> map(Function<? super A, ? extends B> f) {
     Validation.function().require(f, "f", MAP);
-    // Through flatMap, so a long chain of maps runs in FlatMappedIO's loop
+    // Through flatMap, so a long chain of maps runs in the run loop.
     return flatMap(
         a -> {
           B b = Objects.requireNonNull(f.apply(a), "f must not return null");
@@ -175,12 +195,17 @@ public interface IO<A> extends IOKind<A> {
    */
   default <B> IO<B> flatMap(Function<? super A, ? extends IO<B>> f) {
     Validation.function().require(f, "f", FLAT_MAP);
-    return new FlatMappedIO<>(this, f);
+    return IOStep.flatMap(this, f);
   }
 
   /**
    * Internal representation of a flatMap chain that evaluates iteratively to avoid stack overflow.
+   *
+   * @deprecated {@code flatMap} no longer builds one: an {@code IO} chain is now a step the run
+   *     loop reads, which also runs an {@code IOPath}'s error handlers. Nothing outside the library
+   *     could build one, so there is nothing to replace.
    */
+  @Deprecated(since = "0.7.0", forRemoval = true)
   final class FlatMappedIO<A, B> implements IO<B> {
     private final IO<A> source;
     private final Function<? super A, ? extends IO<B>> f;

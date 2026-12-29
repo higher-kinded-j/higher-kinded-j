@@ -5,6 +5,7 @@ package org.higherkindedj.hkt.maybe;
 import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
 import static org.higherkindedj.hkt.util.validation.Operation.*;
 
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.Kind;
@@ -97,6 +98,37 @@ public class MaybeMonad extends MaybeFunctor
 
     Maybe<B> resultMaybe = maybeF.flatMap(maybeA::map);
     return MAYBE.widen(resultMaybe);
+  }
+
+  /**
+   * Combines two values as {@code map2} does, without calling {@code fb} when {@code fa} is {@code
+   * Nothing}, which is then the result.
+   *
+   * @param fa The first value. Must not be null.
+   * @param fb Supplies the second value. Must not be null, even when it is not called.
+   * @param f Combines the two values. Must not be null, even when it is not called.
+   * @param <A> The type of the first value.
+   * @param <B> The type of the second value.
+   * @param <C> The type of the result.
+   * @return The combined value, or {@code fa}'s own failure. Never null.
+   * @throws NullPointerException if {@code fa}, {@code fb} or {@code f} is null, or if {@code fb}
+   *     is called and supplies null.
+   */
+  @Override
+  public <A, B, C> Kind<MaybeKind.Witness, C> map2Lazy(
+      Kind<MaybeKind.Witness, A> fa,
+      Supplier<? extends Kind<MaybeKind.Witness, ? extends B>> fb,
+      BiFunction<? super A, ? super B, ? extends C> f) {
+    Validation.kind().requireNonNull(fa, MAP_2_LAZY, "first");
+    Validation.function().require(fb, "fb", MAP_2_LAZY);
+    Validation.function().require(f, "combining function", MAP_2_LAZY);
+
+    if (MAYBE.narrow(fa).isNothing()) {
+      @SuppressWarnings("unchecked") // a failure holds no A
+      Kind<MaybeKind.Witness, C> failure = (Kind<MaybeKind.Witness, C>) fa;
+      return failure;
+    }
+    return MonadError.super.map2Lazy(fa, fb, f);
   }
 
   // --- MonadError Methods ---

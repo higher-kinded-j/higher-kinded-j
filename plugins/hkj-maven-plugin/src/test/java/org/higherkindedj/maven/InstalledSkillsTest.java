@@ -38,7 +38,7 @@ class InstalledSkillsTest {
     void inTheMultiModuleProjectDirectory() {
       MavenSession session = Sessions.session(new File("/repo"));
 
-      assertThat(InstalledSkills.directory(session, fallback))
+      assertThat(InstalledSkills.directory(session, fallback, ".claude/skills"))
           .isEqualTo(absolute("/repo", ".claude", "skills"));
     }
 
@@ -49,7 +49,7 @@ class InstalledSkillsTest {
       top.setExecutionRoot(true);
       MavenSession session = Sessions.session(null, Sessions.project(fallback), top);
 
-      assertThat(InstalledSkills.directory(session, fallback))
+      assertThat(InstalledSkills.directory(session, fallback, ".claude/skills"))
           .isEqualTo(absolute("/repo", "top", ".claude", "skills"));
     }
 
@@ -58,7 +58,7 @@ class InstalledSkillsTest {
     void inTheFallback() {
       MavenSession session = Sessions.session(null);
 
-      assertThat(InstalledSkills.directory(session, fallback))
+      assertThat(InstalledSkills.directory(session, fallback, ".claude/skills"))
           .isEqualTo(absolute("/repo", "module", ".claude", "skills"));
     }
   }

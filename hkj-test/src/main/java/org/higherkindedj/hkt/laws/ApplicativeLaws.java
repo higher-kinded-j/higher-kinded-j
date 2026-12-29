@@ -4,6 +4,7 @@ package org.higherkindedj.hkt.laws;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Applicative;
@@ -14,9 +15,10 @@ import org.higherkindedj.hkt.WitnessArity;
 /**
  * Flat law-verification helpers for {@link Applicative} instances.
  *
- * <p>Each helper checks one of the four classic applicative laws for a single fixture. Drive
- * coverage with {@code @ParameterizedTest @MethodSource} or jqwik {@code @Property @ForAll} over a
- * fixture stream rather than enumerating values inside the law method.
+ * <p>Each helper checks one law for a single fixture: the four classic applicative laws, and the
+ * law that ties {@link Applicative#map2Lazy} to {@code map2}. Drive coverage with
+ * {@code @ParameterizedTest @MethodSource} or jqwik {@code @Property @ForAll} over a fixture stream
+ * rather than enumerating values inside the law method.
  */
 public final class ApplicativeLaws {
 
@@ -68,5 +70,23 @@ public final class ApplicativeLaws {
     Kind<F, C> lhs = ap.ap(step2, w);
     Kind<F, C> rhs = ap.ap(u, ap.ap(v, w));
     assertThat(eq.test(lhs, rhs)).as("Applicative composition").isTrue();
+  }
+
+  /**
+   * Lazy map2: {@code map2Lazy(fa, () -> fb, f) == map2(fa, fb, f)}. Check it with {@code fa} as a
+   * success and as a failure, since an instance that overrides {@code map2Lazy} treats the two
+   * differently.
+   */
+  public static <F extends WitnessArity<TypeArity.Unary>, A, B, C> void assertLazyMap2(
+      Applicative<F> ap,
+      Kind<F, A> fa,
+      Kind<F, B> fb,
+      BiFunction<? super A, ? super B, ? extends C> f,
+      BiPredicate<Kind<F, ?>, Kind<F, ?>> eq) {
+    Kind<F, C> lhs = ap.map2Lazy(fa, () -> fb, f);
+    Kind<F, C> rhs = ap.map2(fa, fb, f);
+    assertThat(eq.test(lhs, rhs))
+        .as("Applicative lazy map2: map2Lazy(fa, () -> fb, f) == map2(fa, fb, f)")
+        .isTrue();
   }
 }

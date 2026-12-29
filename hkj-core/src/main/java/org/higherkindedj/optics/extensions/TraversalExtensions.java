@@ -313,6 +313,7 @@ public final class TraversalExtensions {
     private OutcomeApplicative() {}
 
     @Override
+    @SuppressWarnings("NullAway") // of admits null, and an Outcome holds it
     public <A> Kind<Outcome.Witness, A> of(@Nullable A value) {
       return new Outcome.Ok<>(value);
     }

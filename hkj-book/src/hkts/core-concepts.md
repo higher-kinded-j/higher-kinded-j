@@ -97,7 +97,7 @@ Higher-Kinded-J's own types hold a value, never `null`. They refuse it at the fa
 | `Maybe` | Read as `Nothing` by `Maybe.fromNullable` and by the instance's `of`, though `Maybe.just(null)` throws | Read as `Nothing` |
 | `Id` | Held | Held |
 
-When a step has nothing to return, return [`Unit`](#unit). When a value may be absent, hold it in a `Maybe`. A `fold` is the way out, and holds nothing, so it can return `null` to code that takes it, such as a nullable query parameter. A nullness checker needs the result type named: `parsed.<@Nullable Integer>fold(_ -> null, n -> n)`. The JDK containers, the transformers and the tuples have rules of their own, in [Where null is read or held](#where-null-is-read-or-held). A `null` also takes a value outside the type class laws, as [Laws and Where HKJ Bends Them](laws.md) says.
+When a step has nothing to return, return [`Unit`](#unit). When a value may be absent, hold it in a `Maybe`. A `fold` is the way out, and holds nothing, so it can return `null` to code that takes it, such as a nullable query parameter. A nullness checker needs the result type named: `parsed.<@Nullable Integer>fold(_ -> null, n -> n)`. A fallback is a value too, so `orElse(null)` throws on a `Maybe` as on an `Either`, and a `Maybe`'s `fold` takes a supplier first: `found.fold(() -> null, name -> name)`. The JDK containers, the transformers and the tuples have rules of their own, in [Where null is read or held](#where-null-is-read-or-held). A `null` also takes a value outside the type class laws, as [Laws and Where HKJ Bends Them](laws.md) says.
 
 [What a nullness checker sees](#what-a-nullness-checker-sees) says which of these refusals a checker reports at compile time.
 
@@ -157,7 +157,7 @@ So generic code never hands `null` to `of`: what comes back depends on `F`. A `f
 
 ### What a nullness checker sees {#what-a-nullness-checker-sees}
 
-Every `hkj-core` package is `@NullMarked`, so a JSpecify nullness checker such as NullAway checks each call against the types the library declares. It flags a nullable value passed to `Either.right` or `VTask.succeed`, and a `map` function or a `VTask` written as a lambda that returns one.
+Every `hkj-core` package is `@NullMarked`, so a JSpecify nullness checker such as NullAway checks each call against the types the library declares. It flags a nullable value passed to `Either.right` or `VTask.succeed`, and a `map` function or a `VTask` written as a lambda that returns one. The library's build checks its code too.
 
 In JSpecify mode alone, NullAway checks what a lambda returns against `Function` and the interfaces that extend it, such as `UnaryOperator`, and against no other functional interface from the JDK. So it never checks a lambda or method reference passed as a `Supplier`, a `Callable` or a `BiFunction`. A lambda that returns a `@Nullable` field compiles when passed to `VTask.of`, and the task fails only when it runs, with `callable must not return null`. `Try.of` gives a `Failure` holding a `NullPointerException`, `supplier must not return null`, and an `IO` built by `IO.delay` fails when it runs with `thunk must not return null`.
 
@@ -172,7 +172,9 @@ NullAway checks a lambda or method reference given to `Try.attempt` or `Lazy.def
 
 So pass a supplier variable itself, never as `s::get`.
 
-Set `-XepOpt:NullAway:JSpecifyJDKModels=true` and `-XepOpt:NullAway:HandleWildcardGenerics=true` beside your build's other NullAway options. Both need JSpecify mode, `-XepOpt:NullAway:JSpecifyMode=true`. `JSpecifyJDKModels` arrived in NullAway 0.14.0, and the library checks both options with 0.14.2 today. The `net.ltgt.errorprone` Gradle plugin takes each as an `option`, as in `option("NullAway:JSpecifyJDKModels", "true")`. The models annotate much of the JDK, so your own code is held to them too: a dereferenced `System.getProperty` result is flagged.
+Set `-XepOpt:NullAway:JSpecifyJDKModels=true` and `-XepOpt:NullAway:HandleWildcardGenerics=true` beside your build's other NullAway options. Both need JSpecify mode, `-XepOpt:NullAway:JSpecifyMode=true`. `JSpecifyJDKModels` arrived in NullAway 0.14.0, and the library checks both options with 0.14.4 today. The `net.ltgt.errorprone` Gradle plugin takes each as an `option`, as in `option("NullAway:JSpecifyJDKModels", "true")`. The models annotate much of the JDK, so your own code is held to them too: a dereferenced `System.getProperty` result is flagged.
+
+Helpers such as `LensExtensions.modifyMaybe` hand your function the value an [optic](../optics/ch_intro.md) focuses on, its focus, which may be `null`. Over a `Lens<Config, @Nullable String>`, where that function is a lambda returning a generic call, as `k -> Maybe.just(k == null ? "x" : k)` is, NullAway 0.14.4 takes the focus's type from the call and reads it as non-null. It then reports the optic: `incompatible types: Lens<Config, @Nullable String> cannot be converted to Lens<Config, String>`. Keep the optic's `@Nullable`. Declare the lambda's parameter, `(@Nullable String k) -> ...`, or name the call's type argument, `Maybe.<String>just(...)`.
 
 ### When `narrow` throws {#when-narrow-throws}
 

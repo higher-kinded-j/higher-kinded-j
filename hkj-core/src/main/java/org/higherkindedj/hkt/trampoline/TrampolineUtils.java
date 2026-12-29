@@ -84,6 +84,11 @@ public final class TrampolineUtils {
    * {@code Either} reports the earliest failure and a {@code Validated} accumulates its errors in
    * element order.
    *
+   * <p>{@code f} runs on the elements in order. Under an applicative whose {@link
+   * Applicative#map2Lazy} stops at a failure, such as {@code Either}'s or {@code Maybe}'s, it does
+   * not run on the elements after the first one that fails. Under any other, such as {@code
+   * Validated}'s or a transformer's, it runs on every element.
+   *
    * <p>The combinations are grouped as a tree rather than one after another. For a lawful {@code
    * Applicative} over an associative semigroup or monoid that gives the same result as a left fold.
    * A combine that is not associative, such as floating-point addition in a {@code Writer}'s log,
@@ -154,8 +159,7 @@ public final class TrampolineUtils {
     }
     final int middle = (from + to) >>> 1;
     final Kind<F, Tree<B>> left = combine(list, from, middle, f, applicative);
-    final Kind<F, Tree<B>> right = combine(list, middle, to, f, applicative);
-    return applicative.map2(left, right, Branch::new);
+    return applicative.map2Lazy(left, () -> combine(list, middle, to, f, applicative), Branch::new);
   }
 
   private static <B> List<B> flatten(final Tree<B> tree) {

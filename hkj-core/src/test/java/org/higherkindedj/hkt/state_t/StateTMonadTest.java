@@ -141,7 +141,12 @@ class StateTMonadTest
         .<Integer>instance(stateTMonad)
         .<String>withKind(validKind)
         .withMonadOperations(
-            validKind2, validMapper, validFlatMapper, validFunctionKind, validCombiningFunction)
+            validKind2,
+            validMapper,
+            validFlatMapper,
+            validFunctionKind,
+            validCombiningFunction,
+            equalityChecker)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS);
   }
 

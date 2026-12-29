@@ -5,6 +5,8 @@ package org.higherkindedj.optics.processing;
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.*;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
@@ -18,17 +20,22 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
 import org.higherkindedj.optics.Fold;
 import org.higherkindedj.optics.annotations.GenerateFolds;
 import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.NestedOptic;
 import org.higherkindedj.optics.processing.internal.NestedTypeNames;
 import org.higherkindedj.optics.processing.internal.Reachability;
+import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /** Annotation processor that generates Fold optics for record types. */
@@ -40,6 +47,11 @@ public class FoldProcessor extends AbstractProcessor {
       ClassName.get("org.higherkindedj.optics.annotations", "Generated");
   private static final ClassName MONOID = ClassName.get("org.higherkindedj.hkt", "Monoid");
   private static final ClassName FUNCTION = ClassName.get("java.util.function", "Function");
+
+  /**
+   * The method a fold of a type javac hides passes its value through (see {@link #notIterable}).
+   */
+  private static final String NOT_ITERABLE = "notIterable";
 
   @Override
   public SourceVersion getSupportedSourceVersion() {
@@ -61,13 +73,13 @@ public class FoldProcessor extends AbstractProcessor {
         continue;
       }
       if (round.ready(element)) {
-        generateFoldsFile((TypeElement) element);
+        generateFoldsFile((TypeElement) element, round);
       }
     }
     return true;
   }
 
-  private void generateFoldsFile(TypeElement recordElement) {
+  private void generateFoldsFile(TypeElement recordElement, WaitingOptics.Round round) {
     String recordName = recordElement.getSimpleName().toString();
     String defaultPackage =
         processingEnv.getElementUtils().getPackageOf(recordElement).getQualifiedName().toString();
@@ -92,7 +104,9 @@ public class FoldProcessor extends AbstractProcessor {
             .addOriginatingElement(recordElement)
             .addAnnotation(GENERATED)
             .addJavadoc(
-                "Generated optics for {@link $T}. Do not edit.", ClassName.get(recordElement))
+                "Generated optics for $L. Do not edit.",
+                Reachability.javadocName(
+                    processingEnv.getElementUtils(), recordElement, packageName))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
 
@@ -101,7 +115,13 @@ public class FoldProcessor extends AbstractProcessor {
 
     final NestedTypeNames names = new NestedTypeNames(foldsClassName);
     for (RecordComponentElement component : components) {
-      createFold(component, recordElement, recordTypeName, names, packageName)
+      createFold(
+              component,
+              recordElement,
+              recordTypeName,
+              names,
+              packageName,
+              round.hiding(component.asType()))
           .addTo(foldsClassBuilder);
     }
 
@@ -146,7 +166,8 @@ public class FoldProcessor extends AbstractProcessor {
       TypeElement recordElement,
       TypeName recordTypeName,
       NestedTypeNames names,
-      String packageName) {
+      String packageName,
+      Optional<TypeElement> hiding) {
 
     String componentName = component.getSimpleName().toString();
     TypeName componentTypeName =
@@ -158,8 +179,15 @@ public class FoldProcessor extends AbstractProcessor {
 
     // Check if this is an Iterable type (List, Set, etc.)
     boolean isIterable = isIterableType(component.asType());
+    Optional<TypeMirror> element =
+        isIterable ? nameableElementOf(component, packageName) : Optional.empty();
     TypeName targetType =
-        isIterable ? getElementType(component, packageName) : componentTypeName.box();
+        isIterable ? getElementType(element, packageName) : componentTypeName.box();
+    // The element is written out too, and the component's own type need not name it: a Names
+    // extends ArrayList<List> says nothing of the raw List its fold is of.
+    List<TypeMirror> written =
+        Stream.concat(Stream.of(component.asType(), recordElement.asType()), element.stream())
+            .toList();
 
     ParameterizedTypeName foldTypeName =
         ParameterizedTypeName.get(ClassName.get(Fold.class), recordTypeName, targetType);
@@ -201,6 +229,15 @@ public class FoldProcessor extends AbstractProcessor {
       // package cannot see (a Grid extends ArrayList<Sku> with Sku private beside it).
       foldMap.addStatement(
           "return monoid.<$T>combineMapped(source.$L(), f)", targetType, componentName);
+    } else if (hiding.isPresent()) {
+      // javac hides whether this type is an Iterable, and the fold must not take one as a single
+      // value, so its own compile, which reads the type as written, is made to refuse one.
+      foldMap
+          .addComment(
+              "javac does not show HKJ whether this type is an Iterable. Where it is one, this does"
+                  + " not compile.")
+          .addComment("$L", HiddenTypes.fix("the fold", hiding.get()))
+          .addStatement("return f.apply($L(source.$L()))", NOT_ITERABLE, componentName);
     } else {
       // For non-Iterable types, just apply function to the single value
       foldMap.addStatement("return f.apply(source.$L())", componentName);
@@ -216,12 +253,15 @@ public class FoldProcessor extends AbstractProcessor {
             .addAnnotations(
                 ProcessorUtils.memberSuppression(
                     processingEnv.getElementUtils(),
-                    List.of(component.asType(), recordElement.asType()),
+                    written,
                     recordElement.getTypeParameters(),
                     Stream.of(component.getAccessor())))
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
             .addSuperinterface(foldTypeName)
             .addMethod(foldMap.build());
+    if (hiding.isPresent()) {
+      notIterable().forEach(implementation::addMethod);
+    }
 
     MethodSpec.Builder factory =
         MethodSpec.methodBuilder(componentName)
@@ -235,8 +275,11 @@ public class FoldProcessor extends AbstractProcessor {
                 targetType)
             // The fold type and the record's type-parameter bounds are written out here.
             .addAnnotations(
-                ProcessorUtils.writtenTypesSuppression(
-                    processingEnv.getElementUtils(), component.asType(), recordElement))
+                ProcessorUtils.memberSuppression(
+                    processingEnv.getElementUtils(),
+                    written,
+                    recordElement.getTypeParameters(),
+                    Stream.empty()))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(foldTypeName);
 
@@ -259,8 +302,34 @@ public class FoldProcessor extends AbstractProcessor {
         factory.addStatement("return new $L$L()", implementationName, typeArguments).build());
   }
 
+  /**
+   * The two overloads a fold of a type javac hides passes its value through. One hands the value
+   * back. The other takes an {@code Iterable}, which javac prefers for one, and returns nothing, so
+   * the call does not compile there.
+   */
+  private static List<MethodSpec> notIterable() {
+    TypeVariableName value = TypeVariableName.get("A");
+    return List.of(
+        MethodSpec.methodBuilder(NOT_ITERABLE)
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .addTypeVariable(value)
+            .returns(value)
+            .addParameter(value, "value")
+            .addStatement("return value")
+            .build(),
+        MethodSpec.methodBuilder(NOT_ITERABLE)
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .addParameter(
+                ParameterizedTypeName.get(
+                    ClassName.get(Iterable.class), WildcardTypeName.subtypeOf(Object.class)),
+                "value")
+            .build());
+  }
+
   private boolean isIterableType(TypeMirror type) {
-    if (!(type instanceof DeclaredType)) {
+    // A kind test, not instanceof: javac's error type for a class not written yet, as another
+    // element's companion is, is a DeclaredType too, and passes for a subtype of anything.
+    if (type.getKind() != TypeKind.DECLARED) {
       return false;
     }
     Types typeUtils = processingEnv.getTypeUtils();
@@ -280,20 +349,101 @@ public class FoldProcessor extends AbstractProcessor {
     return typeUtils.isSubtype(erasedType, erasedIterable);
   }
 
-  private TypeName getElementType(RecordComponentElement component, String packageName) {
-    // Only called for iterable components, and isIterableType requires a declared type. A wildcard
-    // element is named as the type it stands for, since a wildcard cannot be written into the
-    // fold's signature.
-    DeclaredType containerType = (DeclaredType) component.asType();
-    if (!containerType.getTypeArguments().isEmpty()) {
-      return ProcessorUtils.resolvedTypeNameOf(
-              processingEnv.getTypeUtils(),
-              processingEnv.getElementUtils(),
-              containerType.getTypeArguments().getFirst(),
-              packageName)
-          .box();
+  /** The element an iterable component is folded as, or empty where the fold is of Object. */
+  private Optional<TypeMirror> nameableElementOf(
+      RecordComponentElement component, String packageName) {
+    // Only called for iterable components, and isIterableType requires a declared type. An element
+    // the generated class cannot name is folded as Object, which every element is.
+    return elementOf((DeclaredType) component.asType())
+        .filter(
+            element ->
+                Reachability.firstHidden(
+                        processingEnv.getElementUtils(),
+                        packageName,
+                        Stream.of(Reachability.Crossing.member("the element", element)))
+                    .isEmpty())
+        .filter(
+            element -> WrittenType.partsOf(element).allMatch(part -> writable(part, component)));
+  }
+
+  /**
+   * Whether the generated class can write out one part of an element type the component need not
+   * name itself. It cannot write a class its module does not see, as one missing from the classpath
+   * or in a package a library does not export, nor an array of a wildcard, as {@code Rows<?>} hands
+   * out where {@code Rows<T> implements Iterable<T[]>}, nor a wildcard bounded by a wildcard, as
+   * {@code Handlers<?>} hands out where {@code Handlers<T> implements Iterable<Consumer<? super
+   * T>>}. A name javac has not resolved is kept where the component writes it, as {@code
+   * List<AddressFocus>} does for a companion this build has yet to write.
+   */
+  private boolean writable(TypeMirror part, RecordComponentElement component) {
+    Elements elementUtils = processingEnv.getElementUtils();
+    Types typeUtils = processingEnv.getTypeUtils();
+    return switch (part.getKind()) {
+      case ERROR ->
+          WrittenType.partsOf(component.asType())
+              .anyMatch(named -> typeUtils.asElement(part).equals(typeUtils.asElement(named)));
+      case ARRAY -> ((ArrayType) part).getComponentType().getKind() != TypeKind.WILDCARD;
+      case WILDCARD -> {
+        WildcardType wildcard = (WildcardType) part;
+        yield Stream.of(wildcard.getExtendsBound(), wildcard.getSuperBound())
+            .filter(Objects::nonNull)
+            .noneMatch(bound -> bound.getKind() == TypeKind.WILDCARD);
+      }
+      case DECLARED ->
+          elementUtils.getTypeElement(
+                  elementUtils.getModuleOf(component),
+                  ((TypeElement) typeUtils.asElement(part)).getQualifiedName())
+              != null;
+      default -> true;
+    };
+  }
+
+  private TypeName getElementType(Optional<TypeMirror> element, String packageName) {
+    // A wildcard element is named as the type it stands for, since a wildcard cannot be written
+    // into the fold's signature.
+    return element
+        .map(
+            named ->
+                ProcessorUtils.resolvedTypeNameOf(
+                        processingEnv.getTypeUtils(),
+                        processingEnv.getElementUtils(),
+                        named,
+                        packageName)
+                    .box())
+        .orElse(ClassName.get(Object.class));
+  }
+
+  /**
+   * The type an {@code Iterable} hands out, as {@code container} has it: the argument its {@code
+   * Iterable} supertype takes, however far above the container's class that is declared. Where that
+   * argument is one of the class's own type parameters, the answer is the argument the container
+   * writes for it, which keeps its wildcard and its type-use annotations. Empty for a raw type.
+   */
+  private Optional<TypeMirror> elementOf(DeclaredType container) {
+    TypeElement declaration = (TypeElement) container.asElement();
+    Optional<TypeMirror> declared = iterableArgument(declaration.asType());
+    int own =
+        declared
+            .map(processingEnv.getTypeUtils()::asElement)
+            .map(declaration.getTypeParameters()::indexOf)
+            .orElse(-1);
+    if (own < 0) {
+      return declared.flatMap(ignored -> iterableArgument(container));
     }
-    return ClassName.get(Object.class);
+    return container.getTypeArguments().isEmpty()
+        ? Optional.empty()
+        : Optional.of(container.getTypeArguments().get(own));
+  }
+
+  /** The argument {@code type} or a supertype of it gives {@code Iterable}, or empty for none. */
+  private Optional<TypeMirror> iterableArgument(TypeMirror type) {
+    Types typeUtils = processingEnv.getTypeUtils();
+    TypeElement iterable = processingEnv.getElementUtils().getTypeElement("java.lang.Iterable");
+    return HiddenTypes.hierarchyOf(typeUtils, type).stream()
+        .filter(met -> iterable.equals(typeUtils.asElement(met)))
+        .findFirst()
+        .flatMap(met -> ((DeclaredType) met).getTypeArguments().stream().findFirst())
+        .map(TypeMirror.class::cast);
   }
 
   private void error(String msg, Element e) {

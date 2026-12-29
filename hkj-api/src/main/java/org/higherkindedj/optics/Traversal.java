@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics;
 
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.higherkindedj.hkt.Applicative;
@@ -10,6 +11,7 @@ import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Selective;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -55,6 +57,25 @@ public interface Traversal<S extends @Nullable Object, A extends @Nullable Objec
   @Override
   <F extends WitnessArity<TypeArity.Unary>> Kind<F, S> modifyF(
       Function<A, Kind<F, A>> f, S source, Applicative<F> applicative);
+
+  /**
+   * Modifies all focused parts {@code A} within a structure {@code S} using a pure, non-effectful
+   * function.
+   *
+   * <p>The default implementation runs {@link #modifyF(Function, Object, Applicative)} through a
+   * package-private identity applicative, so traversals that implement only {@code modifyF} work
+   * automatically. Leaf traversals and composites override this method to apply {@code f} directly
+   * without applicative wrapping.
+   *
+   * @param f The pure function to apply to each focused part.
+   * @param source The whole structure to operate on.
+   * @return The updated structure {@code S}.
+   */
+  default S modify(Function<A, A> f, S source) {
+    Kind<IdForTraversal.Witness, S> result =
+        modifyF(a -> new IdForTraversal<>(f.apply(a)), source, IdForTraversal.APPLICATIVE);
+    return IdForTraversal.narrow(result).value();
+  }
 
   /**
    * Converts this {@code Traversal} to a read-only {@link Fold}.
@@ -106,6 +127,7 @@ public interface Traversal<S extends @Nullable Object, A extends @Nullable Objec
    * @return A new, composed {@link Traversal}.
    */
   default <B extends @Nullable Object> Traversal<S, B> andThen(final Traversal<A, B> other) {
+    Traversal<S, A> self = this;
     // Use the generic 'andThen' from the parent Optic interface
     // and wrap the result back into the Traversal interface.
     final Optic<S, S, B, B> composedOptic = Optic.super.andThen(other);
@@ -115,6 +137,11 @@ public interface Traversal<S extends @Nullable Object, A extends @Nullable Objec
           Function<B, Kind<F, B>> f, S s, Applicative<F> app) {
         // The actual composition logic is handled by the parent.
         return composedOptic.modifyF(f, s, app);
+      }
+
+      @Override
+      public S modify(Function<B, B> f, S source) {
+        return self.modify(a -> other.modify(f, a), source);
       }
     };
   }
@@ -149,6 +176,11 @@ public interface Traversal<S extends @Nullable Object, A extends @Nullable Objec
             source,
             app);
       }
+
+      @Override
+      public S modify(Function<B, B> f, S source) {
+        return self.modify(a -> lens.modify(f, a), source);
+      }
     };
   }
 
@@ -174,6 +206,16 @@ public interface Traversal<S extends @Nullable Object, A extends @Nullable Objec
       public <F extends WitnessArity<TypeArity.Unary>> Kind<F, S> modifyF(
           Function<B, Kind<F, B>> f, S source, Applicative<F> app) {
         return self.modifyF(a -> prism.modifyF(f, a, app), source, app);
+      }
+
+      @Override
+      public S modify(Function<B, B> f, S source) {
+        return self.modify(
+            a -> {
+              Optional<@NonNull B> focus = prism.getOptional(a);
+              return focus.isPresent() ? prism.build(f.apply(focus.get())) : a;
+            },
+            source);
       }
     };
   }
@@ -202,6 +244,16 @@ public interface Traversal<S extends @Nullable Object, A extends @Nullable Objec
           Function<B, Kind<F, B>> f, S source, Applicative<F> app) {
         return self.modifyF(a -> affine.modifyF(f, a, app), source, app);
       }
+
+      @Override
+      public S modify(Function<B, B> f, S source) {
+        return self.modify(
+            a -> {
+              Optional<@NonNull B> focus = affine.getOptional(a);
+              return focus.isPresent() ? affine.set(f.apply(focus.get()), a) : a;
+            },
+            source);
+      }
     };
   }
 
@@ -227,6 +279,11 @@ public interface Traversal<S extends @Nullable Object, A extends @Nullable Objec
       public <F extends WitnessArity<TypeArity.Unary>> Kind<F, S> modifyF(
           Function<B, Kind<F, B>> f, S source, Applicative<F> app) {
         return self.modifyF(a -> iso.modifyF(f, a, app), source, app);
+      }
+
+      @Override
+      public S modify(Function<B, B> f, S source) {
+        return self.modify(a -> iso.reverseGet(f.apply(iso.get(a))), source);
       }
     };
   }
@@ -349,6 +406,11 @@ public interface Traversal<S extends @Nullable Object, A extends @Nullable Objec
             a -> predicate.test(a) ? f.apply(a) : applicative.of(a);
         return self.modifyF(conditionalF, source, applicative);
       }
+
+      @Override
+      public S modify(Function<A, A> f, S source) {
+        return self.modify(a -> predicate.test(a) ? f.apply(a) : a, source);
+      }
     };
   }
 
@@ -393,6 +455,11 @@ public interface Traversal<S extends @Nullable Object, A extends @Nullable Objec
         Function<A, Kind<F, A>> conditionalF =
             a -> query.exists(predicate, a) ? f.apply(a) : applicative.of(a);
         return self.modifyF(conditionalF, source, applicative);
+      }
+
+      @Override
+      public S modify(Function<A, A> f, S source) {
+        return self.modify(a -> query.exists(predicate, a) ? f.apply(a) : a, source);
       }
     };
   }

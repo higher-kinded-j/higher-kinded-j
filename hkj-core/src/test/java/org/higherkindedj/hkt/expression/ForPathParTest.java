@@ -8,6 +8,7 @@ import static org.higherkindedj.hkt.instances.Witnesses.*;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import org.higherkindedj.hkt.Monad;
 import org.higherkindedj.hkt.effect.EitherPath;
@@ -252,28 +253,24 @@ class ForPathParTest {
     }
 
     @Test
-    @DisplayName("par(2): should truly execute in parallel (timing verification)")
-    @SuppressWarnings("DataFlowIssue") // non-null in this fixture
+    @DisplayName("par(2): should truly execute in parallel")
     void par2_actuallyParallel() {
-      VTaskPath<Long> result =
+      CyclicBarrier bothRunning = new CyclicBarrier(2);
+      VTaskPath<Integer> result =
           ForPath.par(
-                  Path.vtaskPath(
+                  Path.vtask(
                       () -> {
-                        Thread.sleep(100);
-                        return System.nanoTime();
+                        bothRunning.await(5, TimeUnit.SECONDS);
+                        return 1;
                       }),
-                  Path.vtaskPath(
+                  Path.vtask(
                       () -> {
-                        Thread.sleep(100);
-                        return System.nanoTime();
+                        bothRunning.await(5, TimeUnit.SECONDS);
+                        return 2;
                       }))
-              .yield((a, b) -> Math.abs(a - b));
+              .yield(Integer::sum);
 
-      long timeDiff = result.run().run();
-      // If truly parallel, both complete around the same time (within ~50ms)
-      // If sequential, there would be ~100ms between them
-      // Using 80ms threshold to be safe
-      assertThat(timeDiff).isLessThan(80_000_000L); // 80ms in nanos
+      assertThat(result.unsafeRun()).isEqualTo(3);
     }
 
     @Test

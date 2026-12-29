@@ -491,7 +491,7 @@ class ForComprehensionGeneratorTest {
 
       assertThat(source).contains("match(");
       assertThat(source).contains("Optional<");
-      assertThat(source).contains("orElseGet(monad::zero)");
+      assertThat(source).contains(".fold(monad::zero, ");
     }
 
     @Test
@@ -1324,34 +1324,34 @@ class ForComprehensionGeneratorTest {
     // -----------------------------------------------------------------------
 
     @Test
-    @DisplayName("MaybePathSteps match() should use orElseGet with zero")
-    void maybePathStepsMatchBodyOrElseGet() throws IOException {
+    @DisplayName("MaybePathSteps match() should fold with zero")
+    void maybePathStepsMatchBodyFold() throws IOException {
       Compilation compilation = compile(packageInfoSource());
       String source =
           getGeneratedSource(compilation, "org.higherkindedj.hkt.expression.MaybePathSteps6");
 
-      assertThat(source).contains(".orElseGet(MONAD::zero)");
+      assertThat(source).contains(".fold(MONAD::zero, ");
       assertThat(source).contains("Objects.requireNonNull(matcher, \"matcher must not be null\")");
     }
 
     @Test
     @DisplayName("NonDetPathSteps match() should use MONAD::zero")
-    void nonDetPathStepsMatchOrElseGet() throws IOException {
+    void nonDetPathStepsMatchFold() throws IOException {
       Compilation compilation = compile(packageInfoSource());
       String source =
           getGeneratedSource(compilation, "org.higherkindedj.hkt.expression.NonDetPathSteps6");
 
-      assertThat(source).contains(".orElseGet(MONAD::zero)");
+      assertThat(source).contains(".fold(MONAD::zero, ");
     }
 
     @Test
     @DisplayName("OptionalPathSteps match() should use MONAD::zero")
-    void optionalPathStepsMatchOrElseGet() throws IOException {
+    void optionalPathStepsMatchFold() throws IOException {
       Compilation compilation = compile(packageInfoSource());
       String source =
           getGeneratedSource(compilation, "org.higherkindedj.hkt.expression.OptionalPathSteps6");
 
-      assertThat(source).contains(".orElseGet(MONAD::zero)");
+      assertThat(source).contains(".fold(MONAD::zero, ");
     }
 
     // -----------------------------------------------------------------------

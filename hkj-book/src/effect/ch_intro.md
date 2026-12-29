@@ -1,58 +1,53 @@
 <!-- description: Handle absence, exceptions, typed errors, validation and async work in Java with one composable API: MaybePath, EitherPath, TryPath, ValidationPath and more. -->
 
 # Effect Path API
-## _Navigating Computational Territory_
+## _One Railway for Everything That Can Go Wrong_
 
-> *"A map is not the territory it represents, but, if correct, it has a similar
-> structure to the territory, which accounts for its usefulness."*
+<!-- source: Patricia Highsmith, Strangers on a Train (1950), the opening sentence; wording as Highsmith quotes it in Plotting and Writing Suspense Fiction -->
+> *"The train tore along with an angry, irregular rhythm."*
 >
-> — Alfred Korzybski, *Science and Sanity*
+> — Patricia Highsmith, *Strangers on a Train*
 
 ---
 
-Every Java application navigates territory that doesn't appear on any class diagram: the landscape of *what might go wrong*. A database connection that refuses to connect. A user ID that points to nobody. A file that was there yesterday. A validation rule that nobody told you about.
+A Java service can run like that train. It carries a value along, and jolts wherever something goes wrong. A database connection refuses to connect. A user ID points to nobody. A file that was there yesterday is gone. A validation rule turns up that nobody told you about.
 
-Traditional Java handles this territory with a patchwork of approaches: nulls here, exceptions there, `Optional` when someone remembered, raw booleans when they didn't. Each approach speaks a different dialect. None compose cleanly with the others.
+Traditional Java handles each jolt its own way: a null here, an exception there, an `Optional` where someone remembered, a raw boolean where they didn't. None compose cleanly with the others.
 
-The Effect Path API provides a unified map for this territory.
+The Effect Path API puts them all on one railway.
 
 Rather than learning separate idioms for absence (`Optional`), failure (`try-catch`), typed errors (`Either`), and deferred effects (`CompletableFuture`), you work with **Path types**: thin, composable wrappers that share a common vocabulary. The same `map`, `via`, and `recover` operations work regardless of what kind of effect you're handling. The underlying complexity remains (it must), but the Path contains it.
 
-If you've used the Focus DSL from the optics chapters, the patterns will feel familiar. Where FocusPath navigates through *data structures*, EffectPath navigates through *computational effects*. Both use `via` for composition. Both provide fluent, chainable operations. The territory differs; the cartography rhymes. And when you need to cross between territories, extracting structured data into effect pipelines or drilling into effect results with optics, the bridge API connects both worlds seamlessly.
+Every Path keeps its value on one of two tracks, and every figure in this chapter draws them the same way:
+
+<pre class="hkj-railway-diagram" role="img" aria-label="The key to the chapter's railway figures. A double line is the success track, which carries the value so far. A single line is the failure track, which carries the error. A dotted line carries warnings. A dot on a track is a step.">
+<span class="hkj-rail-ok"><b>Success</b>  ════●════▶  the value so far</span>
+<span class="hkj-rail-err"><b>Failure</b>  ────●────▶  the error</span>
+<span class="hkj-rail-warn"><b>Warnings</b> ┄┄┄┄●┄┄┄┄▶  warnings kept beside it</span>
+</pre>
+
+A dot is a step. A step that fails moves the value to the Failure track, and the steps after it are skipped until one recovers. Most Paths have the first two tracks; [EitherOrBothPath](path_either_or_both.md) adds the third, for a result that succeeds with warnings.
 
 ---
 
-~~~admonish info title="In This Chapter"
-**[Quickstart](quickstart.md)** - Three runnable examples showing `MaybePath`, `EitherPath`, and `ForPath` in about 150 lines. The fastest path from zero to working code.
+## How to Read This Chapter
 
-**Core Paths** - The everyday API for Effect Path adopters:
-- **[Core Paths Overview](effect_path_overview.md)** - The problem that Path types solve, the railway model of effect composition, and your first taste of the API.
-- **[Migration Cookbook](migration_cookbook.md)** - Pattern-by-pattern translations from imperative Java to Effect Path. Recipes for `try/catch`, nullable lookups, `CompletableFuture`, validation, and nested record updates.
-- **[Path Types Overview](path_types.md)** - A decision tree across the six core path types, with a short primer on when to reach for each.
-- **MaybePath, EitherPath, TryPath, ValidationPath, IOPath, VTaskPath** - One page per path type: operators, idioms, and worked examples.
-- **[Composition Patterns](composition.md)** - Sequential chains, independent combination, parallel execution, debugging with `peek`.
-- **[ForPath Comprehension](forpath_comprehension.md)** (with Examples) - The for-comprehension designed specifically for Path types. Parallel and Traverse variants live under Advanced Paths.
+The chapter has three lanes. Read the first in order, from the Quickstart to the capstone and its self-check, then stop: it is enough to write a service method with typed errors. Open a page from the other two lanes when a task sends you there.
 
-**Optics Integration** - Bridging Effect Paths with the Optics chapter:
-- **[Focus-Effect Integration](focus_integration.md)** - Converting between FocusPath / AffinePath / TraversalPath and Effect Path types; using `focus()` to navigate within effect contexts.
-- **[Capstone: Effects Meet Optics](capstone_focus_effect.md)** - A complete before/after example combining effects and optics in a single pipeline.
-
-**Advanced Paths** - Free monads, algebraic effects, streaming, and resilience:
-- **[Advanced Paths Overview](advanced_topics.md)** - Stack-safe recursion, DSL building with Free structures, resource management, parallel execution.
-- **IdPath, OptionalPath, GenericPath, TrampolinePath, FreePath, FreeApPath, VStreamPath** - Advanced and specialised path types.
-- **[ForPath Parallel Composition](forpath_par.md)** and **[ForPath Traverse](forpath_traverse.md)** - Concurrency primitives and typeclass-level traversal for ForPath comprehensions.
-- **[Advanced Effects](advanced_effects.md)** - Reader, State, and Writer paths for environment access, stateful computation, and logging accumulation.
-- **[Effect Contexts](effect_contexts.md)** - Context-scoped effects including ErrorContext, ConfigContext, RequestContext, and SecurityContext.
-- **[Effect Handlers](effect_handlers_intro.md)** - Algebraic-effect-style programming via Free monads and interpreters.
-- **[Patterns and Recipes](patterns.md)** - Real-world patterns distilled from production code: validation pipelines, service orchestration, fallback chains, resilience with retry.
-- **[Resilience Patterns](../resilience/ch_intro.md)** - Retry, circuit breaker, bulkhead, saga, and the `ResilienceBuilder`.
-
-**Reference** - Lookup material:
-- **[Capability Interfaces](capabilities.md)** - The hierarchy of powers that Path types possess: Composable, Combinable, Chainable, Recoverable, Effectful, and Accumulating.
-- **[Type Conversions](conversions.md)** - Moving between Path types as your needs change.
-- **[Common Compiler Errors](compiler_errors.md)** - The five most common compiler errors with full messages, minimal triggers, and fixes.
-- **[Production Readiness](production_readiness.md)** - Stack traces, allocation overhead, and stack safety. Honest answers for senior engineers.
-~~~
+| You want to | Go to |
+|---|---|
+| See working code first | [Quickstart](quickstart.md) |
+| Replace `try`/`catch`, null checks or `Optional` chains | [The Railway](effect_path_overview.md), then [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) |
+| Handle a value that may be absent | [MaybePath](path_maybe.md) |
+| Return a typed error from a service method | [EitherPath](path_either.md) |
+| Report every invalid field of a request at once | [ValidationPath](path_validation.md) |
+| Use step one's result in step three, without nested lambdas | [ForPath Comprehension](forpath_comprehension.md) |
+| Call other services on virtual threads, with typed errors | [VTaskPath](path_vtask.md), then [VResultPath](path_vresult.md) |
+| Test what you took from the pages read in order | [Check Your Understanding](self_check.md) |
+| Pick a Path type for a job | [Path Types Overview](path_types.md) |
+| Add a retry, a timeout or a circuit breaker | [Resilience Patterns](../resilience/ch_intro.md) |
+| Carry a request id or the signed-in user without passing parameters | [RequestContext](context_request.md) and [SecurityContext](context_security.md) |
+| Read a compiler message a Path chain gave you | [Common Compiler Errors](compiler_errors.md) |
 
 ~~~admonish note title="Compile-Time Safety"
 javac rejects a chained step that returns another kind of Path, or fails
@@ -62,22 +57,22 @@ accepts. See [Compile-Time Checks](../tooling/compile_checks.md) for setup.
 ~~~
 
 ~~~admonish example title="See Example Code"
-**Core Paths:**
+**For the pages you read in order:**
 - [BasicPathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/BasicPathExample.java) - Creating and transforming paths
 - [ChainedComputationsExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ChainedComputationsExample.java) - Fluent chaining patterns
 - [ErrorHandlingExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ErrorHandlingExample.java) - Recovery and error handling
 - [ServiceLayerExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ServiceLayerExample.java) - Real-world service patterns
 - [PathOpsExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/PathOpsExample.java) - Operator reference across path types
-- [LazyPathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/LazyPathExample.java) - Deferred, memoised computations
-- [CollectionPathsExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/CollectionPathsExample.java) - List and Stream effects
 - [AccumulatingValidationExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/AccumulatingValidationExample.java) - ValidationPath error accumulation
 - [ValidationPipelineExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ValidationPipelineExample.java) - End-to-end validation pipelines
 - [EitherPathBimapExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/EitherPathBimapExample.java) - Bifunctor operations on EitherPath
 - [VTaskPathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/VTaskPathExample.java) - Virtual-thread concurrency basics
-- [CompletableFuturePathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/CompletableFuturePathExample.java) - Async operations with CompletableFuturePath
 - [ForPathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ForPathExample.java) - ForPath comprehensions across path types
 
-**Advanced Paths:**
+**For the pages you open on demand:**
+- [LazyPathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/LazyPathExample.java) - Deferred, memoised computations
+- [CollectionPathsExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/CollectionPathsExample.java) - List and Stream effects
+- [CompletableFuturePathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/CompletableFuturePathExample.java) - Async operations with CompletableFuturePath
 - [AdvancedEffectsExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/AdvancedEffectsExample.java) - Reader, State, and Writer paths
 - [TrampolinePathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/TrampolinePathExample.java) - Stack-safe recursion
 - [FreePathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/FreePathExample.java) - DSL building and interpretation
@@ -91,8 +86,6 @@ accepts. See [Compile-Time Checks](../tooling/compile_checks.md) for setup.
 - [EffectfulPolymorphismExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/EffectfulPolymorphismExample.java) - Capability-based polymorphism across path types
 - [ArchetypeExamples.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ArchetypeExamples.java) - Named transformer stack archetypes
 - [ResilienceExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ResilienceExample.java) - RetryPolicy and backoff patterns
-
-**Reference:**
 - [CrossPathConversionsExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/CrossPathConversionsExample.java) - Converting between Path types
 ~~~
 
@@ -102,11 +95,28 @@ For a guided, exercise-driven walkthrough of the Effect Path API, see the [Effec
 
 ## Chapter Contents
 
-1. [Quickstart](quickstart.md) - Your first three runnable Effect Path examples
-2. [Core Paths](effect_path_overview.md) - The six everyday path types, composition, and basic ForPath comprehensions
-3. [Optics Integration](focus_integration.md) - Bridging the Effect Path API with the Optics chapter
-4. [Advanced Paths](advanced_topics.md) - Free monads, effect handlers, contexts, parallel/traverse ForPath, and resilience
-5. [Reference](capabilities.md) - Capability typeclasses, type conversions, compiler errors, and production readiness
+**Ship**, read in order:
+
+1. [Quickstart](quickstart.md): One service method with a typed error, and what it returns
+2. [The Railway](effect_path_overview.md): The railway model, with `map`, `via` and `recover`
+3. [EitherPath](path_either.md): A typed error that stops the chain
+4. [ValidationPath](path_validation.md): Errors that accumulate
+5. [ForPath Comprehension](forpath_comprehension.md): Several steps, every earlier value in scope
+6. [VTaskPath](path_vtask.md): Work on virtual threads
+7. [VResultPath](path_vresult.md): Virtual threads with a typed error
+8. [Capstone: Placing an Order](capstone.md): All six steps of the order service in one method
+9. [Check Your Understanding](self_check.md): Twelve questions on those pages
+
+**On demand**, when a task calls for it:
+
+10. [Path Types Overview](path_types.md): Choosing a Path type, and a page for each of the others: MaybePath with OptionalPath, TryPath, EitherOrBothPath, IOPath, VStreamPath, FreePath, FreeApPath, and `@PathSource` with GenericPath
+11. [Composition Patterns](composition.md): Combining steps, with [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) and the [Cookbook](patterns.md)
+12. [Effects with Optics](focus_integration.md): Effect Paths with the Focus DSL, and a worked example
+13. [Advanced Paths](advanced_topics.md): Reader, State and Writer paths, request context, effect handlers and resilience
+
+**Look it up**, when you hold a question:
+
+14. [Look It Up](look_it_up.md): Capability interfaces, type conversions, compiler errors, and production readiness
 
 ---
 

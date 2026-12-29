@@ -8,6 +8,9 @@ import org.jspecify.annotations.Nullable;
 
 /** Drives chains of success steps and error handlers on the calling thread. */
 public final class EffectRunLoop {
+  // Shared by every run: it has no slot to write, and a run copies it before its first push
+  private static final @Nullable Object[] NO_STEPS = {};
+
   private EffectRunLoop() {}
 
   /** An effect-specific continuation and the task it depends on. */
@@ -22,14 +25,14 @@ public final class EffectRunLoop {
     boolean returnsTask();
 
     /** Applies the step to the source's value or failure. */
-    @Nullable Object apply(@Nullable Object argument) throws Throwable;
+    Object apply(Object argument) throws Throwable;
   }
 
   /** Runs an opaque task at the boundary of a chain. */
   @FunctionalInterface
   public interface Leaf<T> {
     /** Runs the task and returns its value, or throws its failure. */
-    @Nullable Object execute(T task) throws Throwable;
+    Object execute(T task) throws Throwable;
   }
 
   /**
@@ -43,27 +46,23 @@ public final class EffectRunLoop {
    * @return The result of the task
    * @throws Throwable The failure of the task
    */
-  public static <T> @Nullable Object run(
-      T initial, Function<T, @Nullable Step<T>> stepFor, Leaf<T> leaf) throws Throwable {
+  public static <T> Object run(T initial, Function<T, @Nullable Step<T>> stepFor, Leaf<T> leaf)
+      throws Throwable {
     T current = initial;
     // Keep up to three pending steps in locals. A deeper run gets its own growable array.
     Step<T> first = null;
     Step<T> second = null;
     Step<T> third = null;
-    Object[] rest = null;
+    @Nullable Object[] rest = NO_STEPS;
     int size = 0;
-    Throwable failure = null;
-    Object value = null;
 
     evaluation:
     while (true) {
       Step<T> step;
       while ((step = stepFor.apply(current)) != null) {
         if (third != null) {
-          if (rest == null) {
-            rest = new Object[16];
-          } else if (size == rest.length) {
-            rest = Arrays.copyOf(rest, size * 2);
+          if (size == rest.length) {
+            rest = Arrays.copyOf(rest, Math.max(16, size * 2));
           }
           rest[size++] = third;
         }
@@ -73,10 +72,15 @@ public final class EffectRunLoop {
         current = step.source();
       }
 
+      // The value so far, or the failure when failed is set
+      Object outcome;
+      boolean failed;
       try {
-        value = leaf.execute(current);
+        outcome = leaf.execute(current);
+        failed = false;
       } catch (Throwable error) {
-        failure = error;
+        outcome = error;
+        failed = true;
       }
 
       while (first != null) {
@@ -91,28 +95,29 @@ public final class EffectRunLoop {
           third = pending;
           rest[size] = null;
         }
-        if ((failure != null) != step.handlesFailure()) {
+        if (failed != step.handlesFailure()) {
           continue;
         }
         try {
-          Object result = step.apply(failure == null ? value : failure);
-          failure = null;
+          Object result = step.apply(outcome);
+          failed = false;
           if (step.returnsTask()) {
             @SuppressWarnings("unchecked") // A task-returning step supplies the same effect.
             T next = (T) result;
             current = next;
             continue evaluation;
           }
-          value = result;
+          outcome = result;
         } catch (Throwable error) {
-          failure = error;
+          outcome = error;
+          failed = true;
         }
       }
 
-      if (failure != null) {
-        throw failure;
+      if (failed) {
+        throw (Throwable) outcome;
       }
-      return value;
+      return outcome;
     }
   }
 }

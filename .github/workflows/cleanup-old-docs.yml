@@ -3,7 +3,11 @@ name: Cleanup Old Root Documentation
 # Turns the copy of the book that the deprecated deploy-mdbook.yml left at the
 # root of higher-kinded-j.github.io into redirects to /latest/, by running
 # .github/scripts/redirect_old_root.py, whose docstring says what it keeps,
-# redirects and deletes.
+# redirects and deletes. Then it asks the search engines that take IndexNow to
+# recrawl every /latest/ page and every old root redirect, with
+# .github/scripts/indexnow_ping.py --all: no deploy tells them about a change
+# made here. A run on a tidy root changes nothing there and still asks for the
+# recrawl.
 #
 # Run it with dry_run=true first, and while no deploy is running. This and
 # deploy-mdbook-versioned.yml both push to the site repository's main; a push
@@ -15,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Dry run (list what would change, and change nothing)'
+        description: 'Dry run (list what would change and the URLs to recrawl; change and send nothing)'
         required: true
         default: 'true'
         type: choice
@@ -76,5 +80,18 @@ jobs:
             git commit -m "chore: Redirect the old root-level documentation to /latest/"
             git push origin main
             echo "=== Cleanup complete ==="
+          fi
+        shell: bash
+
+      - name: Ask IndexNow to recrawl the /latest/ pages and old root redirects
+        timeout-minutes: 15
+        env:
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+          HKJ_CANONICAL_BASE: "https://higher-kinded-j.github.io/latest/"
+        run: |
+          if [ "$DRY_RUN" = "false" ]; then
+            python .github/scripts/indexnow_ping.py --repo-dir gh-pages-repo --all
+          else
+            python .github/scripts/indexnow_ping.py --repo-dir gh-pages-repo --all --dry-run
           fi
         shell: bash

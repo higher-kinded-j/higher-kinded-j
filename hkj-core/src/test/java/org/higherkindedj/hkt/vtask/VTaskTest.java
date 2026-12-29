@@ -525,6 +525,18 @@ class VTaskTest {
       assertThat(exception.getMessage()).isEqualTo("context info");
       assertThat(exception.getCause()).isSameAs(cause);
     }
+
+    @Test
+    @DisplayName("both constructors refuse a null cause, so getCause() always gives one")
+    @SuppressWarnings("DataFlowIssue") // null is passed deliberately to verify rejection
+    void bothConstructorsRefuseANullCause() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> new VTaskExecutionException(null))
+          .withMessage("cause must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> new VTaskExecutionException("context info", null))
+          .withMessage("cause must not be null");
+    }
   }
 
   @Nested

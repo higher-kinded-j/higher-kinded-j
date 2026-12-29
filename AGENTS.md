@@ -5,12 +5,25 @@ This file is for AI coding agents working in this repository. It points to what
 overlap, CONTRIBUTING.md wins.
 
 Higher-Kinded-J brings higher-kinded types, composable effects (the Effect Path API), optics with
-generated code, and compile-time DTO mapping to Java 25. [The book](https://higher-kinded-j.github.io/latest/home.html)
+generated code, and compile-time DTO mapping to Java 25. [The book](https://higher-kinded-j.github.io/latest/)
 documents the library for its users; [CONTRIBUTING.md](CONTRIBUTING.md#project-modules) lists the modules.
 
 ## Before you start
 
-- Take an issue only if it is unassigned or assigned to you. If someone else has it, choose another.
+- Start an issue only once the person you are working for has claimed it, and never open a pull
+  request for one that someone else claimed first: two contributors have more than once raced each
+  other to the same fix. A claim is a comment on the issue, or the tick on the fix box of a report
+  they filed themselves. The first claim on a free issue takes it, with no need to wait for an
+  assignment, as [Claiming an Issue](CONTRIBUTING.md#claiming-an-issue) describes. A small fix with
+  no issue, such as a typo, can go straight to a pull request. If someone else has claimed it, in a
+  comment or by assignment, or it is labelled `maintainer` or `ticket still in review`, choose
+  another. Wait on one labelled `deps-on-#N` until the label comes off.
+- Line numbers in an issue refer to the commit it names. If the code has moved since, find the
+  place by the text quoted beside them.
+- A `good third issue` starts with a comment on the issue, not with code: the options compared, the
+  measurements with the commands that produced them, and a recommendation. Open no pull request
+  until a maintainer has replied to it. An answer that differs from the maintainers', with the
+  evidence behind it, is welcome.
 - Do what the issue asks, and no more. Report anything else you find in the pull request description.
 - Before writing a class, method or test, open its nearest sibling, or the model the issue names,
   and follow its shape: see [Matching the Code Around It](CONTRIBUTING.md#matching-the-code-around-it).
@@ -32,6 +45,8 @@ for compiling and testing, but that does not change the JVM Gradle itself runs o
 ./gradlew spotlessApply                             # format the Java
 node .github/scripts/british-spelling-check.cjs     # British spelling in prose, as CI checks it
 ```
+
+The spelling check reads only the files git tracks, so `git add` a new file before running it.
 
 For a change to the book, or to a rule, refusal or diagnostic the book documents, also run:
 
@@ -72,6 +87,12 @@ about an API changes them too: see [The Claude Code skills](CONTRIBUTING.md#the-
 - **Warnings are errors.** javac runs with `-Xlint:unchecked,rawtypes -Werror`, and the project's own
   checker, hkj-checker, runs over the library too. A deliberate exception is a `@SuppressWarnings`
   on the narrowest declaration that needs it, with a short comment saying why.
+- **Nullness.** `./gradlew nullnessCheck`, part of `check`, runs NullAway in JSpecify mode, with the
+  two options the book asks consumers to set, over hkj-api, hkj-core and the code hkj-core's
+  processor generates, and fails on any finding. A deliberate null is a
+  `@SuppressWarnings("NullAway")` with a short reason. IntelliJ's `"NullableProblems"` silences
+  NullAway too: the `of` and `recover` overrides that refuse `null` carry it, so add it elsewhere
+  only where a `null` is meant.
 - **Architecture rules.** hkj-core, hkj-processor, hkj-checker, hkj-test and hkj-spring/autoconfigure
   each keep ArchUnit rules under `src/test/java/org/higherkindedj/architecture/`. When one fails,
   change the code to satisfy it. Do not edit or relax the rule.
@@ -103,19 +124,22 @@ about an API changes them too: see [The Claude Code skills](CONTRIBUTING.md#the-
 - Where the code under test takes a `TimeSource`, drive it with `SteppableClock` rather than
   sleeping. Otherwise, keep any wait as short as the sibling tests do.
 - Show that each new test would catch the problem: undo the fix, or break the new code, and note
-  what fails, as step 5 of [Pull Requests](CONTRIBUTING.md#pull-requests) describes.
+  what fails, as the "Add tests" step of [Pull Requests](CONTRIBUTING.md#pull-requests) describes.
 
 ## Documentation and release notes
 
 - A change to the book follows [docs/STYLE-GUIDE.md](docs/STYLE-GUIDE.md), and the chapter's own
   guide where its Chapter Guides table lists one. The `book-authoring` skill has the procedure.
 - A change a user can see gets an entry in `hkj-book/src/release-history/unreleased.md`, under its
-  area, with its upgrade impact in that page's Upgrading section. The entry must be accurate; its
-  layout is tidied at release time.
+  area, with its upgrade impact in that page's Upgrading section, as the Style Guide's
+  [Release Notes](docs/STYLE-GUIDE.md#release-notes) section describes. The entry must be accurate;
+  its layout is tidied at release time. When merging `main` in, this file conflicts most often:
+  keep both sides' entries.
 
 ## Pull requests
 
-Fill in the pull request template, and follow [Pull Request Titles](CONTRIBUTING.md#pull-request-titles),
+Fill in the pull request template, but leave its Next issue section to the person you work for:
+write only an area they named, or delete the section. Follow [Pull Request Titles](CONTRIBUTING.md#pull-request-titles),
 [Linking the Issue](CONTRIBUTING.md#linking-the-issue) and
 [Keeping Your Branch Up to Date](CONTRIBUTING.md#keeping-your-branch-up-to-date). Two of their rules
 are the ones most often missed:

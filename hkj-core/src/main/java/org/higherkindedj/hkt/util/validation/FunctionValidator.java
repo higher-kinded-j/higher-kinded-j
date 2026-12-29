@@ -18,6 +18,7 @@ import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.exception.KindUnwrapException;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Handles parameter validations in monad operations.
@@ -53,7 +54,7 @@ public enum FunctionValidator {
    * // Error: "runStateTFn for construction cannot be null"
    *     </pre>
    */
-  public <T> T require(T parameter, String parameterName, Operation operation) {
+  public <T> T require(@Nullable T parameter, String parameterName, Operation operation) {
     Objects.requireNonNull(parameterName, "parameterName cannot be null");
     Objects.requireNonNull(operation, "operation cannot be null");
 
@@ -73,7 +74,7 @@ public enum FunctionValidator {
    * @return The validated result
    * @throws KindUnwrapException if result is null
    */
-  public <T> T requireNonNullResult(T result, String functionName, Operation operation) {
+  public <T> T requireNonNullResult(@Nullable T result, String functionName, Operation operation) {
     Objects.requireNonNull(operation, "operation cannot be null");
     Objects.requireNonNull(functionName, "functionName cannot be null");
 
@@ -91,7 +92,7 @@ public enum FunctionValidator {
   }
 
   // Add validation for handlers (used in error handling)
-  public <T> T requireHandler(T handler, Operation operation) {
+  public <T> T requireHandler(@Nullable T handler, Operation operation) {
     return require(handler, "handler", operation);
   }
 
@@ -103,15 +104,15 @@ public enum FunctionValidator {
    *
    * <p>This combines function and Kind validation, reducing boilerplate in Functor implementations.
    *
-   * @param f the mapping function (must be non-null)
-   * @param fa the input Kind (must be non-null)
+   * @param f the mapping function (refused if null)
+   * @param fa the input Kind (refused if null)
    * @param <F> the functor type constructor
    * @param <A> input type
    * @param <B> output type
    * @throws NullPointerException if f or fa is null
    */
   public <F extends WitnessArity<?>, A, B> void validateMap(
-      Function<? super A, ? extends B> f, Kind<F, A> fa) {
+      @Nullable Function<? super A, ? extends B> f, @Nullable Kind<F, A> fa) {
     require(f, "f", MAP);
     Validation.kind().requireNonNull(fa, MAP);
   }
@@ -121,15 +122,15 @@ public enum FunctionValidator {
    *
    * <p>This combines function and Kind validation, reducing boilerplate in Monad implementations.
    *
-   * @param f the flatMap function (must be non-null)
-   * @param ma the input Kind (must be non-null)
+   * @param f the flatMap function (refused if null)
+   * @param ma the input Kind (refused if null)
    * @param <F> the functor type constructor
    * @param <A> input type
    * @param <B> output type
    * @throws NullPointerException if f or ma is null
    */
   public <F extends WitnessArity<?>, A, B> void validateFlatMap(
-      Function<? super A, ? extends Kind<F, B>> f, Kind<F, A> ma) {
+      @Nullable Function<? super A, ? extends Kind<F, B>> f, @Nullable Kind<F, A> ma) {
     require(f, "f", FLAT_MAP);
     Validation.kind().requireNonNull(ma, FLAT_MAP);
   }
@@ -140,18 +141,18 @@ public enum FunctionValidator {
    * <p>This combines applicative, function, and Kind validation, reducing boilerplate in Traverse
    * implementations.
    *
-   * @param applicative the target Applicative (must be non-null)
-   * @param f the transformation function (must be non-null)
-   * @param ta the traversable Kind (must be non-null)
+   * @param applicative the target Applicative (refused if null)
+   * @param f the transformation function (refused if null)
+   * @param ta the traversable Kind (refused if null)
    * @param <G> the applicative type constructor
    * @param <A> input element type
    * @param <B> output element type
    * @throws NullPointerException if any parameter is null
    */
   public <G extends WitnessArity<TypeArity.Unary>, A, B> void validateTraverse(
-      Applicative<G> applicative,
-      Function<? super A, ? extends Kind<G, ? extends B>> f,
-      Kind<?, A> ta) {
+      @Nullable Applicative<G> applicative,
+      @Nullable Function<? super A, ? extends Kind<G, ? extends B>> f,
+      @Nullable Kind<?, A> ta) {
     require(applicative, "applicative", TRAVERSE);
     require(f, "f", TRAVERSE);
     Validation.kind().requireNonNull(ta, TRAVERSE);
@@ -163,15 +164,17 @@ public enum FunctionValidator {
    * <p>This combines monoid, function, and Kind validation, reducing boilerplate in
    * Foldable/Traverse implementations.
    *
-   * @param monoid the combining Monoid (must be non-null)
-   * @param f the transformation function (must be non-null)
-   * @param fa the foldable Kind (must be non-null)
+   * @param monoid the combining Monoid (refused if null)
+   * @param f the transformation function (refused if null)
+   * @param fa the foldable Kind (refused if null)
    * @param <M> the monoid type
    * @param <A> input element type
    * @throws NullPointerException if any parameter is null
    */
   public <M, A> void validateFoldMap(
-      Monoid<M> monoid, Function<? super A, ? extends M> f, Kind<?, A> fa) {
+      @Nullable Monoid<M> monoid,
+      @Nullable Function<? super A, ? extends M> f,
+      @Nullable Kind<?, A> fa) {
     require(monoid, "monoid", FOLD_MAP);
     require(f, "f", FOLD_MAP);
     Validation.kind().requireNonNull(fa, FOLD_MAP);
@@ -183,15 +186,15 @@ public enum FunctionValidator {
    * <p>This combines Kind and handler function validation, reducing boilerplate in MonadError
    * implementations.
    *
-   * @param ma the source Kind (must be non-null)
-   * @param handler the error recovery function (must be non-null)
+   * @param ma the source Kind (refused if null)
+   * @param handler the error recovery function (refused if null)
    * @param <F> the functor type constructor
    * @param <A> the value type
    * @param <E> the error type
    * @throws NullPointerException if ma or handler is null
    */
   public <F extends WitnessArity<?>, A, E> void validateHandleErrorWith(
-      Kind<F, A> ma, Function<? super E, ? extends Kind<F, A>> handler) {
+      @Nullable Kind<F, A> ma, @Nullable Function<? super E, ? extends Kind<F, A>> handler) {
     Validation.kind().requireNonNull(ma, HANDLE_ERROR_WITH, "source");
     require(handler, "handler", HANDLE_ERROR_WITH);
   }

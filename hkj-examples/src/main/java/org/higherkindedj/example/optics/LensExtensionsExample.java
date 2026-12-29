@@ -157,7 +157,7 @@ public class LensExtensionsExample {
             nameLens,
             name -> name.length() >= 2 ? Maybe.just(name.toUpperCase()) : Maybe.nothing(),
             shortName);
-    System.out.println("Failed modification: " + failed.orElse(null));
+    System.out.println("Failed modification: " + failed);
 
     System.out.println();
   }

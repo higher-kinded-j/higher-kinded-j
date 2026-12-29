@@ -16,11 +16,11 @@ truth = "1.4.5"
 # protobuf-java's own well-known types are real generated messages, so they cover every field kind
 protobuf = "4.36.2"
 # Compiles the book's .proto with the protoc release that matches protobuf-java
-protobuf-plugin = "0.10.0"
-# A consumer's nullness checker, run over a fixture: the library's own build runs none
+protobuf-plugin = "0.10.1"
+# The nullness checker, run over consumer fixtures and over hkj-api's and hkj-core's own code
 errorprone = "2.50.0"
 # The book's "What a nullness checker sees" names this version
-nullaway = "0.14.2"
+nullaway = "0.14.4"
 
 # Benchmarking
 jmh = "1.37"
@@ -60,17 +60,23 @@ maven-plugin-annotations = "3.15.2"
 slf4j-api = "1.7.36"
 
 # OpenRewrite, as the rewrite plugin version the hkj-openrewrite docs name bundles it
-rewrite = "8.75.5"
+rewrite = "8.89.0"
 
 # Code quality
 google-java-format = "1.36.1"
+# Pinned, so a Gradle upgrade cannot move the coverage counts the limits check
+jacoco = "0.8.15"
+pitest = "1.31.1"
+pitest-junit5-plugin = "1.2.3"
 
 # Plugins
-maven-publish = "0.36.0"
-plugin-publish = "1.3.1"
+maven-publish = "0.37.0"
+plugin-publish = "2.2.1"
 spotless = "8.10.4"
-openrewrite = "7.34.0"
+# 7.40.0 and later depend on a rewrite-bom that is not on Maven Central
+openrewrite = "7.39.0"
 jmh-plugin = "0.7.4"
+pitest-plugin = "1.19.0"
 
 # Annotation Processing
 avaje-spi = "2.17"
@@ -98,7 +104,7 @@ assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }
 jqwik = { module = "net.jqwik:jqwik", version.ref = "jqwik" }
 jqwik-engine = { module = "net.jqwik:jqwik-engine", version.ref = "jqwik" }
 awaitility = { module = "org.awaitility:awaitility", version.ref = "awaitility" }
-archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
+archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 compile-testing = { module = "com.google.testing.compile:compile-testing", version.ref = "compile-testing" }
 truth = { module = "com.google.truth:truth", version.ref = "truth" }
 protobuf-java = { module = "com.google.protobuf:protobuf-java", version.ref = "protobuf" }
@@ -121,6 +127,7 @@ spring-boot-autoconfigure-processor = { module = "org.springframework.boot:sprin
 spring-boot-configuration-processor = { module = "org.springframework.boot:spring-boot-configuration-processor" }
 spring-boot-starter-webmvc = { module = "org.springframework.boot:spring-boot-starter-webmvc", version.ref = "spring-boot" }
 spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
+spring-boot-starter-tomcat = { module = "org.springframework.boot:spring-boot-starter-tomcat" }
 spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
 spring-boot-starter-validation = { module = "org.springframework.boot:spring-boot-starter-validation" }
 spring-boot-actuator = { module = "org.springframework.boot:spring-boot-actuator" }
@@ -198,6 +205,7 @@ plugin-publish = { id = "com.gradle.plugin-publish", version.ref = "plugin-publi
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
 openrewrite = { id = "org.openrewrite.rewrite", version.ref = "openrewrite" }
 jmh = { id = "me.champeau.jmh", version.ref = "jmh-plugin" }
+pitest = { id = "info.solidsoft.pitest", version.ref = "pitest-plugin" }
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
 spring-dependency-management = { id = "io.spring.dependency-management", version.ref = "spring-dependency-management" }
 protobuf = { id = "com.google.protobuf", version.ref = "protobuf-plugin" }

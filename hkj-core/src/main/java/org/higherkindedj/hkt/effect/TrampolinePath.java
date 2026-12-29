@@ -13,6 +13,7 @@ import org.higherkindedj.hkt.effect.capability.Deferred;
 import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.trampoline.Trampoline;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A fluent path wrapper for {@link Trampoline} computations.
@@ -297,7 +298,7 @@ public final class TrampolinePath<A> implements Chainable<TrampolinePath<?>, A>,
   // ===== Object Methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof TrampolinePath<?> other)) return false;
     return trampoline.equals(other.trampoline);

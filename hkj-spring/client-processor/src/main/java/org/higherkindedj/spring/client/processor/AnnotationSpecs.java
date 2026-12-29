@@ -42,7 +42,10 @@ import javax.lang.model.util.Types;
  *
  * <p>javapoet's {@link AnnotationSpec#get(AnnotationMirror)} leaves out an array written empty,
  * which changes the annotation where the member's default is not empty, and does not compile where
- * the member has no default. {@link #copyOf} keeps it, at any depth.
+ * the member has no default. {@link #copyOf} keeps it, at any depth. It writes a {@code float} or
+ * {@code double} that is not finite as {@code NaN} or {@code Infinity}, which are names and not
+ * literals; {@link #copyOf} writes the constant that holds it. hkj-processor writes its copies the
+ * same way, in its {@code CopiedAnnotation}; a change here belongs there too.
  *
  * <p>A client restates the methods it inherits, and a base interface in another package may have
  * annotated them with something only that package can name. {@link #writabilityIn} reads that from
@@ -213,23 +216,28 @@ final class AnnotationSpecs {
       permits Missing, Skewed, UnknownTargetKind, NotPublic {}
 
   /**
-   * The annotation names {@code named}, a type javac could not resolve. A class file can name a
-   * type its own module could see and this one cannot. Where the class file does not name it
-   * itself, {@code where} says how the annotation reaches it, read between commas after its name:
-   * "in the type of inner(), which @com.example.Tagged leaves to its default", "in the bound of
-   * value(), which @com.example.Bounded declares", "a supertype of com.example.Strong", or "in a
-   * supertype of com.example.Strong", for one in a type argument of that supertype.
+   * The annotation names {@code type}, which javac could not resolve. A class file can name a type
+   * its own module could see and this one cannot. Where the class file does not name it itself,
+   * {@code where} says how the annotation reaches it, read between commas after its name: "in the
+   * type of inner(), which @com.example.Tagged leaves to its default", "in the bound of value(),
+   * which @com.example.Bounded declares", "a supertype of com.example.Strong", or "in a supertype
+   * of com.example.Strong", for one in a type argument of that supertype.
    */
-  record Missing(String named, Optional<String> where) implements Refusable {
+  record Missing(TypeMirror type, Optional<String> where) implements Refusable {
 
     Missing {
-      Objects.requireNonNull(named, "named");
+      Objects.requireNonNull(type, "type");
       Objects.requireNonNull(where, "where");
     }
 
     /** A type the annotation names in a value it sets, or in its own type. */
-    Missing(String named) {
-      this(named, Optional.empty());
+    Missing(TypeMirror type) {
+      this(type, Optional.empty());
+    }
+
+    /** The type as javac names it. */
+    String named() {
+      return type.toString();
     }
   }
 
@@ -268,8 +276,8 @@ final class AnnotationSpecs {
 
   /** The annotation as written, each member in the order it was written. */
   static AnnotationSpec copyOf(AnnotationMirror annotation) {
-    // javapoet writes each value, one block per array element; only an empty array and a nested
-    // annotation, which may hold one, are written here instead.
+    // javapoet writes each value, one block per array element; only the values it writes wrongly,
+    // and a nested annotation, which may hold one, are written here instead.
     Map<String, List<CodeBlock>> written = AnnotationSpec.get(annotation).members();
     AnnotationSpec.Builder copy =
         AnnotationSpec.builder(
@@ -304,7 +312,10 @@ final class AnnotationSpecs {
     return copy.build();
   }
 
-  /** One value as written: javapoet's block, or a nested annotation copied by {@link #copyOf}. */
+  /**
+   * One value as written: javapoet's block, a nested annotation copied by {@link #copyOf}, or the
+   * constant that names a {@code float} or {@code double} with no literal.
+   */
   private static CodeBlock blockOf(AnnotationValue value, CodeBlock written) {
     return value.accept(
         new SimpleAnnotationValueVisitor14<CodeBlock, Void>(written) {
@@ -312,8 +323,25 @@ final class AnnotationSpecs {
           public CodeBlock visitAnnotation(AnnotationMirror nested, Void unused) {
             return CodeBlock.of("$L", copyOf(nested));
           }
+
+          @Override
+          public CodeBlock visitFloat(float number, Void unused) {
+            return Float.isFinite(number) ? written : notFinite(Float.class, number);
+          }
+
+          @Override
+          public CodeBlock visitDouble(double number, Void unused) {
+            return Double.isFinite(number) ? written : notFinite(Double.class, number);
+          }
         },
         null);
+  }
+
+  /** The constant that names a value with no literal, on the class that boxes its type. */
+  private static CodeBlock notFinite(Class<?> boxed, double number) {
+    String constant =
+        Double.isNaN(number) ? "NaN" : number > 0 ? "POSITIVE_INFINITY" : "NEGATIVE_INFINITY";
+    return CodeBlock.of("$T.$L", boxed, constant);
   }
 
   /**
@@ -486,7 +514,7 @@ final class AnnotationSpecs {
       TypeMirror component = type instanceof ArrayType array ? array.getComponentType() : type;
       return component.getKind() == TypeKind.ERROR && !namesConstants(member.getDefaultValue())
           ? new Missing(
-              component.toString(),
+              component,
               Optional.of(
                   "in the type of "
                       + member.getSimpleName()
@@ -565,7 +593,7 @@ final class AnnotationSpecs {
       // A member this classpath declares with a type it lacks cannot be written whatever its value,
       // as hkj-processor's twin leaves it off.
       if (declared.getKind() == TypeKind.ERROR) {
-        return new Missing(declared.toString());
+        return new Missing(declared);
       }
       // javac makes up a member a class file sets that the type lacks, typed as null; that member
       // is reported on its own.
@@ -673,7 +701,7 @@ final class AnnotationSpecs {
               // and a constant the enum on this classpath lacks is one javac made up.
               TypeMirror enumType = constant.getEnclosingElement().asType();
               if (enumType.getKind() == TypeKind.ERROR) {
-                return new Missing(enumType.toString());
+                return new Missing(enumType);
               }
               if (!sameElement(declared, constant.getEnclosingElement())) {
                 return otherType;
@@ -757,7 +785,7 @@ final class AnnotationSpecs {
               .map(
                   part ->
                       new Missing(
-                          part.toString(),
+                          part,
                           Optional.of(
                               "in the bound of "
                                   + member.getSimpleName()
@@ -774,9 +802,7 @@ final class AnnotationSpecs {
                       .firstMet()
                       .filter(met -> met.getKind() == TypeKind.ERROR)
                       .map(
-                          met ->
-                              new Missing(
-                                  met.toString(), Optional.of("a supertype of " + search.from()))));
+                          met -> new Missing(met, Optional.of("a supertype of " + search.from()))));
     }
 
     /**
@@ -800,8 +826,7 @@ final class AnnotationSpecs {
                       .map(
                           part ->
                               new Missing(
-                                  part.toString(),
-                                  Optional.of("in a supertype of " + search.from()))));
+                                  part, Optional.of("in a supertype of " + search.from()))));
     }
 
     /**
@@ -908,7 +933,7 @@ final class AnnotationSpecs {
       return switch (type.getKind()) {
         case DECLARED -> nestingOf(((DeclaredType) type).asElement());
         case ARRAY -> ofType(((ArrayType) type).getComponentType());
-        case ERROR -> new Missing(type.toString());
+        case ERROR -> new Missing(type);
         default -> CLEAN;
       };
     }

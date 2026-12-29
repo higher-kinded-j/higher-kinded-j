@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.example.book.effect;
 
+import java.math.BigDecimal;
+import org.higherkindedj.example.book.optics.cast.LineItem;
 import org.higherkindedj.hkt.Semigroups;
 import org.higherkindedj.hkt.effect.EitherOrBothPath;
 import org.higherkindedj.hkt.effect.Path;
@@ -18,7 +20,39 @@ public final class EitherOrBothPathBook {
 
   private EitherOrBothPathBook() {}
 
+  // ANCHOR: stocked
+  // A line is sent as ordered, sent as another item with a warning, or cannot be sent at all
+  static EitherOrBothPath<NonEmptyList<String>, LineItem> stocked(LineItem line) {
+    return switch (line.sku()) {
+      case "DESK" -> Path.rightNel(line);
+      case "LAMP" ->
+          Path.bothNel(
+              "LAMP is discontinued: LAMP-2 sent in its place",
+              new LineItem("LAMP-2", line.quantity(), line.price()));
+      default -> Path.leftNel("no item called " + line.sku());
+    };
+  }
+
+  // ANCHOR_END: stocked
+
+  static LineItem line(String sku) {
+    return new LineItem(sku, 1, new BigDecimal("40.00"));
+  }
+
   public static void main(String[] args) {
+    // ANCHOR: outcomes
+    EitherOrBoth<NonEmptyList<String>, LineItem> desk = stocked(line("DESK")).run();
+    // Right(LineItem[sku=DESK, quantity=1, price=40.00])
+    EitherOrBoth<NonEmptyList<String>, LineItem> lamp = stocked(line("LAMP")).run();
+    // Both(NonEmptyList[LAMP is discontinued: LAMP-2 sent in its place], LineItem[sku=LAMP-2,
+    //   quantity=1, price=40.00])
+    EitherOrBoth<NonEmptyList<String>, LineItem> sofa = stocked(line("SOFA")).run();
+    // Left(NonEmptyList[no item called SOFA])
+    // ANCHOR_END: outcomes
+    System.out.println(desk);
+    System.out.println(lamp);
+    System.out.println(sofa);
+
     Config config = new Config(8080, 30);
     RawConfig raw = new RawConfig("8080", "30");
 

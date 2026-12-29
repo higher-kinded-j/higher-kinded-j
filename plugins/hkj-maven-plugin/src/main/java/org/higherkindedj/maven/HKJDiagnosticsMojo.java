@@ -23,6 +23,18 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
 
   private static final String GROUP_ID = "io.github.higher-kinded-j";
 
+  /** The warning for a project the plugin has not configured, whether or not it declares it. */
+  static final String NOT_CONFIGURED =
+      "The HKJ plugin has not configured this project, so it has added no dependency, compiler"
+          + " argument or processor. Declare it in this project's <build><plugins> with"
+          + " <extensions>true</extensions>.";
+
+  /** The heading of the compiler arguments the plugin has given the project. */
+  static final String ARGS_CONFIGURED = "Compiler args configured:";
+
+  /** The heading of the same arguments in a project it has not configured. */
+  static final String ARGS_WOULD_ADD = "Compiler args it would add as an extension:";
+
   @Parameter(defaultValue = "${project}", readonly = true, required = true)
   private MavenProject project;
 
@@ -44,7 +56,7 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
       }
     }
 
-    List<String> compilerArgs = new ArrayList<>();
+    List<String> compilerArgs = new ArrayList<>(List.of("-parameters"));
     if (config.preview()) {
       compilerArgs.add("--enable-preview");
     }
@@ -52,8 +64,15 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
       compilerArgs.add("-Xplugin:HKJChecker");
     }
 
+    boolean configured = hasConfigured(project);
+    if (!configured) {
+      getLog().warn(NOT_CONFIGURED);
+    }
     StringBuilder sb = new StringBuilder();
     sb.append("HKJ Configuration:\n");
+    sb.append("  Build configured:   ")
+        .append(configured ? "yes" : "no, declare it with <extensions>true</extensions>")
+        .append("\n");
     sb.append("  Version:            ").append(config.version()).append("\n");
     sb.append("  Preview features:   ")
         .append(config.preview() ? "enabled" : "disabled")
@@ -71,8 +90,11 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
     sb.append("  Spring integration: ")
         .append(config.spring() ? "enabled" : "disabled")
         .append("\n");
-    sb.append("  Claude Code skills: ")
-        .append(config.skills() ? "enabled" : "disabled")
+    sb.append("  HKJ skills:         ")
+        .append(
+            config.skills()
+                ? "enabled, into " + String.join(", ", config.skillsDirs())
+                : "disabled")
         .append("\n");
     sb.append("  Compile-time checks:\n");
     sb.append("    Path type mismatch: ")
@@ -86,14 +108,22 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
       }
     }
 
-    if (!compilerArgs.isEmpty()) {
-      sb.append("  Compiler args configured:\n");
-      for (String arg : compilerArgs) {
-        sb.append("    ").append(arg).append("\n");
-      }
+    sb.append("  ").append(configured ? ARGS_CONFIGURED : ARGS_WOULD_ADD).append("\n");
+    for (String arg : compilerArgs) {
+      sb.append("    ").append(arg).append("\n");
     }
 
     getLog().info(sb.toString().stripTrailing());
+  }
+
+  /**
+   * Whether the plugin's lifecycle participant configured the project: added its dependencies and
+   * its compiler arguments. Maven runs the participant only where the plugin is loaded as an
+   * extension, and it then configures every project of the build that declares the plugin, so the
+   * goal reads what the participant recorded and does not judge by the declaration.
+   */
+  static boolean hasConfigured(MavenProject project) {
+    return Boolean.TRUE.equals(project.getContextValue(HKJLifecycleParticipant.CONFIGURED));
   }
 
   /**

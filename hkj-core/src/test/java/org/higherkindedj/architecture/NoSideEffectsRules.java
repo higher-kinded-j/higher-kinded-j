@@ -3,6 +3,7 @@
 package org.higherkindedj.architecture;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.library.GeneralCodingRules.ACCESS_STANDARD_STREAMS;
 import static org.higherkindedj.architecture.ArchitectureTestBase.getProductionClasses;
 
 import com.tngtech.archunit.core.domain.JavaClass;
@@ -22,7 +23,8 @@ import org.junit.jupiter.api.Test;
  * <p>Pure functional types should not have side effects. These rules ensure:
  *
  * <ul>
- *   <li>Kind implementations don't use System.out/System.err
+ *   <li>Kind implementations don't use the standard streams ({@code System.out}, {@code
+ *       System.err}, {@code System.in} or {@code java.lang.IO})
  *   <li>Pure types don't have mutable static fields
  *   <li>Type class instances are side-effect free
  * </ul>
@@ -38,55 +40,49 @@ class NoSideEffectsRules {
   }
 
   /**
-   * Kind implementations should not use System.out.
+   * Kind implementations should not use the standard streams.
    *
    * <p>Pure functional types should not perform console I/O as a side effect.
    */
   @Test
-  @DisplayName("Kind implementations should not use System.out")
-  void kind_implementations_should_not_use_system_out() {
+  @DisplayName("Kind implementations should not use the standard streams")
+  void kind_implementations_should_not_use_standard_streams() {
     noClasses()
         .that()
         .implement(Kind.class)
-        .should()
-        .accessClassesThat()
-        .haveFullyQualifiedName("java.io.PrintStream")
+        .should(ACCESS_STANDARD_STREAMS)
         .allowEmptyShould(true)
         .check(classes);
   }
 
   /**
-   * Monad implementations should not use System.out.
+   * Monad implementations should not use the standard streams.
    *
    * <p>Type class instances should be pure and not perform I/O.
    */
   @Test
-  @DisplayName("Monad classes should not use System.out")
-  void monad_classes_should_not_use_system_out() {
+  @DisplayName("Monad implementations should not use the standard streams")
+  void monad_classes_should_not_use_standard_streams() {
     noClasses()
         .that()
         .haveSimpleNameEndingWith("Monad")
         .and()
         .areNotInterfaces()
-        .should()
-        .accessClassesThat()
-        .haveFullyQualifiedName("java.io.PrintStream")
+        .should(ACCESS_STANDARD_STREAMS)
         .allowEmptyShould(true)
         .check(classes);
   }
 
-  /** Functor implementations should not use System.out. */
+  /** Functor implementations should not use the standard streams. */
   @Test
-  @DisplayName("Functor classes should not use System.out")
-  void functor_classes_should_not_use_system_out() {
+  @DisplayName("Functor implementations should not use the standard streams")
+  void functor_classes_should_not_use_standard_streams() {
     noClasses()
         .that()
         .haveSimpleNameEndingWith("Functor")
         .and()
         .areNotInterfaces()
-        .should()
-        .accessClassesThat()
-        .haveFullyQualifiedName("java.io.PrintStream")
+        .should(ACCESS_STANDARD_STREAMS)
         .allowEmptyShould(true)
         .check(classes);
   }

@@ -11,6 +11,7 @@ import org.higherkindedj.hkt.MonadZero;
 import org.higherkindedj.hkt.Traverse;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.tuple.Tuple;
 import org.higherkindedj.hkt.tuple.Tuple2;
 import org.higherkindedj.hkt.tuple.Tuple3;
@@ -785,7 +786,9 @@ public final class For {
       Objects.requireNonNull(prism, "prism must not be null");
       Kind<M, Tuple2<A, @NonNull B>> newComputation =
           monad.flatMap(
-              a -> prism.getOptional(a).map(b -> monad.of(Tuple.of(a, b))).orElseGet(monad::zero),
+              a ->
+                  Maybe.fromOptional(prism.getOptional(a))
+                      .fold(monad::zero, b -> monad.of(Tuple.of(a, b))),
               this.computation);
       return new FilterableSteps2<>(monad, newComputation);
     }

@@ -1,0 +1,2 @@
+payable  <span class="hkj-rail-ok">══● Right(Order)</span>
+charge   <span class="hkj-rail-err">──● Left(PaymentUnavailable)</span>

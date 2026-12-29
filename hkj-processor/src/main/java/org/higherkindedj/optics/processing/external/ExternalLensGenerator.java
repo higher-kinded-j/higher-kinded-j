@@ -31,6 +31,7 @@ import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.internal.GeneratedNames;
 import org.higherkindedj.optics.processing.internal.NestedOptic;
 import org.higherkindedj.optics.processing.internal.NestedTypeNames;
+import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.spi.GenerationContext;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
@@ -91,7 +92,8 @@ public class ExternalLensGenerator {
         TypeSpec.classBuilder(lensesClassName)
             .addAnnotation(GENERATED_ANNOTATION)
             .addJavadoc(
-                "Generated optics for {@link $T}. Do not edit.", ClassName.get(recordElement))
+                "Generated optics for $L. Do not edit.",
+                Reachability.javadocName(elements, recordElement, targetPackage))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build())
             .addOriginatingElement(originatingElement);

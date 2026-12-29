@@ -3,7 +3,9 @@
 package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -87,6 +89,37 @@ class MaybePathTest {
 
       assertThat(path.run().isNothing()).isTrue();
     }
+
+    @Test
+    @DisplayName("Path.maybe() with an Optional holds the value, not the Optional")
+    void pathMaybeOptionalHoldsTheValue() {
+      Optional<String> found = Optional.of(TEST_VALUE);
+      Optional<String> missing = Optional.empty();
+
+      MaybePath<String> foundPath = Path.maybe(found);
+      MaybePath<String> missingPath = Path.maybe(missing);
+
+      assertThat(foundPath.run()).isEqualTo(Maybe.just(TEST_VALUE));
+      assertThat(missingPath.run()).isEqualTo(Maybe.nothing());
+    }
+
+    @Test
+    @DisplayName("Path.maybe() with var and an Optional infers the value's type")
+    void pathMaybeOptionalInfersTheValueType() {
+      var path = Path.maybe(Optional.of(TEST_VALUE));
+
+      assertThat(path.map(String::length).run()).isEqualTo(Maybe.just(TEST_VALUE.length()));
+    }
+
+    @Test
+    @DisplayName("Path.maybe() refuses a null Optional")
+    void pathMaybeRefusesANullOptional() {
+      Optional<String> missing = null;
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.maybe(missing))
+          .withMessageContaining("optional must not be null");
+    }
   }
 
   @Nested
@@ -118,6 +151,17 @@ class MaybePathTest {
       MaybePath<String> path = Path.nothing();
 
       assertThat(path.getOrElse("default")).isEqualTo("default");
+    }
+
+    @Test
+    @DisplayName("getOrElse() rejects a null default for Just and for Nothing")
+    void getOrElseRejectsNullDefault() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.just(TEST_VALUE).getOrElse(null))
+          .withMessage("defaultValue must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.<String>nothing().getOrElse(null))
+          .withMessage("defaultValue must not be null");
     }
 
     @Test
@@ -486,6 +530,17 @@ class MaybePathTest {
     }
 
     @Test
+    @DisplayName(
+        "zipWith() and zipWith3() give Nothing when the combiner returns null, as map() does")
+    void zipWithGivesNothingForANullResult() {
+      MaybePath<String> path = Path.just("a");
+
+      assertThat(path.map(a -> null).run().isNothing()).isTrue();
+      assertThat(path.zipWith(path, (a, b) -> null).run().isNothing()).isTrue();
+      assertThat(path.zipWith3(path, path, (a, b, c) -> null).run().isNothing()).isTrue();
+    }
+
+    @Test
     @DisplayName("zipWith() throws when given non-MaybePath")
     @SuppressWarnings("path-type-mismatch") // the mismatch is the behaviour under test
     void zipWithThrowsWhenGivenNonMaybePath() {
@@ -755,7 +810,7 @@ class MaybePathTest {
       TryPath<String> result = path.toTryPath(() -> new RuntimeException("error"));
 
       assertThat(result.run().isSuccess()).isTrue();
-      assertThat(result.getOrElse(null)).isEqualTo(TEST_VALUE);
+      assertThatTry(result.run()).hasValue(TEST_VALUE);
     }
 
     @Test

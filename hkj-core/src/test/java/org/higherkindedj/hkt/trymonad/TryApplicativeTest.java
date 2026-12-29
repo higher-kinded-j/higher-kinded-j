@@ -65,6 +65,19 @@ class TryApplicativeTest extends TryTestBase {
       Kind<TryKind.Witness, Function<String, Integer>> v = TRY.widen(Try.success(String::length));
       ApplicativeLaws.assertComposition(applicative, u, v, w, equalityChecker);
     }
+
+    @ParameterizedTest(name = "lazy map2 holds on {0}")
+    @MethodSource("org.higherkindedj.hkt.trymonad.TryLawFixtures#kinds")
+    void lazyMap2(String label, Kind<TryKind.Witness, String> fa) {
+      TryLawFixtures.kinds()
+          .forEach(
+              fixture -> {
+                @SuppressWarnings("unchecked") // every fixture is a kind of this type
+                Kind<TryKind.Witness, String> fb = (Kind<TryKind.Witness, String>) fixture.get()[1];
+                ApplicativeLaws.assertLazyMap2(
+                    applicative, fa, fb, (a, b) -> a + "," + b, equalityChecker);
+              });
+    }
   }
 
   @Nested

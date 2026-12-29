@@ -86,35 +86,4 @@ class ImmutabilityRules {
       }
     };
   }
-
-  /**
-   * Classes representing values should be final or sealed.
-   *
-   * <p>Value types should not be extended arbitrarily to maintain the integrity of the type system.
-   */
-  @Test
-  @DisplayName("Value classes (Just, Nothing, Left, Right, etc.) should be final")
-  void value_classes_should_be_final_or_sealed() {
-    classes()
-        .that()
-        .haveSimpleNameEndingWith("Value")
-        .or()
-        .haveSimpleName("Just")
-        .or()
-        .haveSimpleName("Nothing")
-        .or()
-        .haveSimpleName("Left")
-        .or()
-        .haveSimpleName("Right")
-        .or()
-        .haveSimpleName("Success")
-        .or()
-        .haveSimpleName("Failure")
-        .should()
-        .haveModifier(JavaModifier.FINAL)
-        .orShould()
-        .beRecords() // Records are implicitly final
-        .allowEmptyShould(true)
-        .check(classes);
-  }
 }

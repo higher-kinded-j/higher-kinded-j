@@ -45,7 +45,10 @@ final class CapturedLog implements AutoCloseable {
    * @return the events
    */
   List<ILoggingEvent> events() {
-    return List.copyOf(appender.list);
+    // The appender writes holding its own monitor
+    synchronized (appender) {
+      return List.copyOf(appender.list);
+    }
   }
 
   @Override

@@ -115,7 +115,7 @@ The [chapter introduction](ch_intro.md#how-the-optic-types-relate) draws how the
 
 ## Using an optic directly {#using-an-optic-directly}
 
-A raw optic carries the operations its type allows. A `Traversal` is the exception that surprises people: its reads and writes live in the `Traversals` utility rather than on the traversal itself, and it reads as a `Fold` through `asFold()`:
+A raw optic carries the operations its type allows. A `Traversal` is the exception that surprises people: it has a `modify`, which `Traversals.modify` calls, but no read of its own. Its reads live in the `Traversals` utility, and it reads as a `Fold` through `asFold()`:
 
 ``` java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/parts/PathPartsBook.java:raw_use}}

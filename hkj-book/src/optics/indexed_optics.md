@@ -146,6 +146,7 @@ The additional type parameter `I` represents the **index type**:
 - For `List<A>`: `I` is `Integer` (position 0, 1, 2...)
 - For `Map<K, V>`: `I` is `K` (the key type)
 - For record fields: `I` is `String` (field name)
+- For a tree: `I` is `Trail<A>` (a node's depth and ancestors), from [`TreeTraversals`](tree_traversals.md#indexed-walks)
 - Custom: Any type that makes sense for your domain
 
 ---

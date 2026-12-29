@@ -55,7 +55,8 @@ class TrampolineMonadTest extends TrampolineTestBase {
             Object::toString,
             x -> monad.of("flat:" + x),
             TRAMPOLINE.widen(Trampoline.done(Object::toString)),
-            (a, b) -> "Result:" + a + "," + b)
+            (a, b) -> "Result:" + a + "," + b,
+            TrampolineLawFixtures.EQ)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS);
   }
 

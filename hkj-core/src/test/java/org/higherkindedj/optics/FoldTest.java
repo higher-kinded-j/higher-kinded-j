@@ -4,16 +4,23 @@ package org.higherkindedj.optics;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.higherkindedj.hkt.instances.Witnesses.*;
+import static org.higherkindedj.hkt.validated.ValidatedKindHelper.VALIDATED;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monoid;
+import org.higherkindedj.hkt.Semigroup;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.optional.OptionalKind;
 import org.higherkindedj.hkt.optional.OptionalKindHelper;
 import org.higherkindedj.hkt.test.fixtures.CountingListMonoid;
+import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.hkt.validated.ValidatedSelective;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -303,6 +310,31 @@ class FoldTest {
   @Nested
   @DisplayName("Effectful Operations (modifyF)")
   class EffectfulOperations {
+
+    @Test
+    @DisplayName("modifyF combines failures in order without quadratic copying")
+    void modifyFCombinesFailuresInOrder() {
+      int n = 5_000;
+      AtomicLong copied = new AtomicLong();
+      Semigroup<List<Integer>> counting =
+          (a, b) -> {
+            copied.addAndGet(a.size() + b.size());
+            List<Integer> result = new ArrayList<>(a);
+            result.addAll(b);
+            return result;
+          };
+      List<Integer> items = IntStream.range(0, n).boxed().toList();
+      Fold<List<Integer>, Integer> fold = Fold.of(list -> list);
+
+      var result =
+          fold.modifyF(
+              i -> VALIDATED.widen(Validated.invalid(List.of(i))),
+              items,
+              ValidatedSelective.instance(counting));
+
+      assertThat(VALIDATED.narrow(result).getError()).isEqualTo(items);
+      assertThat(copied.get()).isLessThanOrEqualTo(25L * n);
+    }
 
     @Test
     @DisplayName("modifyF should sequence effects and return original structure")

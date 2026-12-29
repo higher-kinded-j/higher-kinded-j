@@ -20,6 +20,7 @@ import org.higherkindedj.hkt.effect.VResultPath;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.expression.ForPath;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.resilience.Bulkhead;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
@@ -32,25 +33,30 @@ import org.junit.jupiter.params.provider.MethodSource;
 /**
  * Holds the table in the RequestContext page's "Integration with VTask and Scope" section: what a
  * Path operator's work sees of the request, by the thread the work runs on. Each piece of work
- * looks at a registered key, a key nobody registered and a {@code ThreadLocal}, and every piece a
- * case runs is checked, not only the one whose value the operator gives. This module does not
- * depend on {@code hkj-structured-jdk25}, so its forks run on the default engine, which carries
- * registered keys alone.
+ * looks at a registered key, a key nobody registered, a registered thread-local and a {@code
+ * ThreadLocal} nobody registered, and every piece a case runs is checked, not only the one whose
+ * value the operator gives. This module does not depend on {@code hkj-structured-jdk25}, so its
+ * forks run on the default engine, which carries registered keys and thread-locals alone.
  */
 @DisplayName("What an operator's work sees of the request")
 class RequestCrossingTest {
 
   private static final ScopedValue<String> UNREGISTERED = ScopedValue.newInstance();
   private static final ThreadLocal<String> THREAD_LOCAL = new ThreadLocal<>();
+  private static final ThreadLocal<String> REGISTERED_LOCAL = new ThreadLocal<>();
   private static final Duration LIMIT = Duration.ofSeconds(30);
   private static final RetryPolicy TWICE = RetryPolicy.fixed(2, Duration.ZERO);
 
   /** What one piece of work found of the request. */
-  private record Seen(boolean registeredKey, boolean unregisteredKey, boolean threadLocal) {
+  private record Seen(
+      boolean registeredKey,
+      boolean unregisteredKey,
+      boolean registeredThreadLocal,
+      boolean threadLocal) {
 
-    static final Seen EVERYTHING = new Seen(true, true, true);
-    static final Seen REGISTERED_KEYS = new Seen(true, false, false);
-    static final Seen NOTHING = new Seen(false, false, false);
+    static final Seen EVERYTHING = new Seen(true, true, true, true);
+    static final Seen REGISTERED = new Seen(true, false, true, false);
+    static final Seen NOTHING = new Seen(false, false, false, false);
   }
 
   /** The work a case hands to its operator, noting what each run of it finds. */
@@ -64,6 +70,7 @@ class RequestCrossingTest {
           new Seen(
               RequestContext.TRACE_ID.isBound(),
               UNREGISTERED.isBound(),
+              REGISTERED_LOCAL.get() != null,
               THREAD_LOCAL.get() != null));
       return "done";
     }
@@ -300,9 +307,9 @@ class RequestCrossingTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("onAForkedThread")
-  @DisplayName("work that Par or Scope forks sees the registered keys alone")
-  void seesRegisteredKeys(String name, int pieces, Operator operator) {
-    assertEachPieceSees(Seen.REGISTERED_KEYS, pieces, operator);
+  @DisplayName("work that Par or Scope forks sees the registered keys and thread-locals alone")
+  void seesWhatIsRegistered(String name, int pieces, Operator operator) {
+    assertEachPieceSees(Seen.REGISTERED, pieces, operator);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -316,12 +323,15 @@ class RequestCrossingTest {
   private static void assertEachPieceSees(Seen expected, int pieces, Operator operator) {
     Work work = new Work();
     THREAD_LOCAL.set("caller");
-    try {
+    REGISTERED_LOCAL.set("caller");
+    try (ContextPropagation.Registration _ =
+        ContextPropagation.registerThreadLocal(REGISTERED_LOCAL)) {
       ScopedValue.where(RequestContext.TRACE_ID, "req-7")
           .where(UNREGISTERED, "spring")
           .run(() -> operator.run(work));
     } finally {
       THREAD_LOCAL.remove();
+      REGISTERED_LOCAL.remove();
     }
     assertThat(work.found).hasSizeGreaterThanOrEqualTo(pieces).containsOnly(expected);
   }

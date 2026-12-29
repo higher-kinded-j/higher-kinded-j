@@ -50,6 +50,7 @@ The `hkj-benchmarks` module's benchmark classes cover every major type in the li
 | `VStreamBenchmark` | `VStream<A>` | Pull-based stream construction, combinator pipelines, parallel ops, chunking, Java Stream comparison |
 | `VTaskParBenchmark` | `Par` combinators | Parallel zip, all, race and traverse, each task on a virtual thread |
 | `ScopeBenchmark` | `Scope`, `Resource` | Scope joiner strategies (allSucceed, anySucceed, accumulating), Resource bracket overhead |
+| `ContextPropagationBenchmark` | `ContextPropagation` | What a fork pays to carry a registered key or thread-local, against carrying nothing |
 
 ### Effect Path Wrappers
 
@@ -57,6 +58,7 @@ The `hkj-benchmarks` module's benchmark classes cover every major type in the li
 |-----------|------|-------------------|
 | `VTaskPathBenchmark` | `VTaskPath<A>` | Wrapper overhead on top of VTask |
 | `IOPathBenchmark` | `IOPath<A>` | Wrapper overhead on top of IO |
+| `EitherPathBenchmark` | `EitherPath<E, A>` | What each `map`, `via` and `recover` allocates, on a success and on a failure |
 | `ForPathVTaskBenchmark` | ForPath with VTask | For-comprehension tuple allocation cost |
 
 ### Comparisons
@@ -70,6 +72,7 @@ The `hkj-benchmarks` module's benchmark classes cover every major type in the li
 | `ConcurrencyScalingBenchmark` | Thread scaling under concurrent load |
 | `MemoryFootprintBenchmark` | Allocation rates for VTask, IO, CompletableFuture |
 | `ColdStartBenchmark` | The first VTask, IO and CompletableFuture values a fresh JVM builds, class loading included |
+| `FocusPathCostBenchmark` | A Focus path's `get`, `set` and `modify`, stored and built where it is used, and `getAll` and `modifyAll` over 1,000 elements, against the same code written by hand |
 | `PCollectionsHktBenchmark` | PCollections `PVector` against `ArrayList` through `ListMonad` and `ListTraverse` |
 
 ### Mapping
@@ -344,7 +347,7 @@ They run only when asked for: by that path, or through `benchmarkValidation` or 
 
 ## Release Quality Gate
 
-The `releaseReadiness` task is a single-command quality gate that runs the build's verification steps and the two checks CI runs before its build, ordered from fastest to slowest so failures surface early. The book's own checks are separate: run `hkj-book/check.sh`.
+The `releaseReadiness` task is a single-command quality gate that runs the build's verification steps and two more checks that CI runs, ordered from fastest to slowest so failures surface early. The book's own checks are separate: run `hkj-book/check.sh`.
 
 ```bash
 ./gradlew releaseReadiness
@@ -387,13 +390,12 @@ After a successful run, reports are available at:
 
 ## When Overhead Matters (and When It Doesn't)
 
-The benchmarks consistently show that abstraction overhead is measured in **nanoseconds**. Real-world operations (database queries, HTTP calls, file reads) are measured in **milliseconds**. The overhead is three to four orders of magnitude smaller than any I/O operation.
+A step that calls a database or another service costs far more than the wrapper round it. [Production Readiness](effect/production_readiness.md#allocation-overhead) says what each step of a Path allocates.
 
-Abstraction overhead matters in exactly three scenarios:
+The overhead matters in two cases:
 
 1. **Tight computational loops** processing millions of items per second with no I/O. Use primitives directly.
-2. **Very long chains** (hundreds of steps) creating GC pressure. Break into named submethods.
-3. **Reflexive parallelism on trivial work.** `VTaskParBenchmark` shows `par*` variants running thousands of times slower than their sequential equivalents when the per-task work is negligible. Forking, joining, and synchronising all cost more than a few-nanosecond computation. Reach for `Par.zip`, `Par.map2`, or `Scope` only when each branch does enough work to amortise the structured-concurrency cost.
+2. **Reflexive parallelism on trivial work.** `VTaskParBenchmark` shows `par*` variants running thousands of times slower than their sequential equivalents when the per-task work is negligible. Forking, joining, and synchronising all cost more than a few-nanosecond computation. Reach for `Par.zip`, `Par.map2`, or `Scope` only when each branch does enough work to amortise the structured-concurrency cost.
 
 For everything else, the type safety, composability, and testability benefits far outweigh the cost.
 

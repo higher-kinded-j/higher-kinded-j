@@ -55,7 +55,7 @@ A chapter or group introduction may open with a quote, and so may a page that cr
 Dijkstra's new semantic level, in this chapter, is `Kind<F, A>`...
 ```
 
-- **At most one per page, at its head.** Never mid-page, and never on a reference page unless its chapter guide names the page as an exception.
+- **At most one per page, at its head.** Never mid-page, and never on a reference page unless its chapter guide names the page as an exception. A page that opens with a table to find the answer puts the quote after that table.
 - **The quotation is italic and keeps its own spelling.** The attribution line is `> — Author, *Work*`, with a chapter, act or poem where it helps. No bold, job titles or commentary; name the translator where the wording is theirs.
 - **A `<!-- source: ... -->` comment above it records the edition**, so the wording can be checked against it.
 - **Quote only what can be sourced.** A line famous mainly as an internet attribution is not.
@@ -426,7 +426,7 @@ Link text names its destination. Never "below", "above" or "here", and never a b
 
 ### Reference Pages
 
-A lookup page (an at-a-glance page, a limits index, an error catalogue, a migration table) opens with the thing the reader came for: its triage table or its matrix. It carries no epigraph, no "What You'll Learn" and no "Key Takeaways", and links its example code in a foot line. The reader visits it holding a question and pays the preamble on every visit.
+A lookup page (an at-a-glance page, a limits index, an error catalogue, a migration table) opens with the thing the reader came for: its triage table or its matrix. It carries no "What You'll Learn" and no "Key Takeaways", and no epigraph unless its chapter guide names the page as an exception. It links its example code in a foot line, or in an Example Code box where its chapter guide asks for one. The reader visits it holding a question and pays the preamble on every visit.
 
 An FAQ is a reference page too. It opens with its questions in a table, each linked to its answer beside a one-line answer, and each answer's first sentence answers the question before it explains.
 
@@ -469,18 +469,18 @@ The band of cards under the badges on the home page shows what a version brings.
 - **"New in X.Y.Z"** shows the newest release. Step 8 of "At release" sets it on that release's page, so the tag freezes it into that release's copy of the book. `/latest/` keeps showing it until `main` gains a headline of its own. On the home page its head link reads "All changes in X.Y.Z".
 - **"Coming in X.Y.Z"** shows what `main` adds for the next release, from `unreleased.md`, so only `/latest/` ever shows it. A second class on the section, `hkj-spotlight-snapshot`, turns the band's accent teal and dashes the lead card. On the home page its head link reads "All changes so far".
 
-A band holds a lead card, which spans the band and always shows, and up to six others. `hkj-book/theme/spotlight.js` shows two of the others at a time, with a "Show two more" button for the next two. It shuffles their order once per visit, so the home page and the release page show the same pair. Without the script a reader sees the first two, so put the strongest there.
+A band holds a lead card, which spans the band and always shows, and a pool of others. `hkj-book/theme/spotlight.js` shows two of the others at a time, with a "Show two more" button for the next two. It shuffles their order once per visit, so the home page and the release page show the same pair, and a reload moves on to the next two. With an odd number of others, the last turn shows the first card again beside the last. Without the script a reader sees the first two, so put the strongest there.
 
 A headline is a change a reader would upgrade for, rather than a fix or a refinement. When `main` gains one, the pull request that adds it, or one soon after, gives it a card in `unreleased.md`'s band:
 
 1. **Add the band the first time.** Copy the last release's band under the line that says how to try the snapshot. Add `hkj-spotlight-snapshot` to its classes, write "Coming in X.Y.Z" in its eyebrow, and make the new headline its lead card. Add the fixture `release_history_unreleased.java` for the lead card's code. The home page switches to the new band by itself, and the last release's copy of the book keeps that release's band.
-2. **Keep six cards besides the lead at most.** Once the band holds six, a new headline replaces the weakest card. The lead card holds the headline whose one line of code shows the most.
+2. **Add the card to the pool.** There is no limit, since a reload shows the next two. Every card added makes the others less likely to be seen, though, so keep to headlines, and drop a card that a later change has overtaken. The lead card holds the headline whose one line of code shows the most.
 3. **Give every card a chip, a title and an entry.** The chip is a word or two. The title is a bold link on a line of its own, to the page that teaches the change, and the change has its entry further down the page.
 4. **Keep the lead card's code under `<!-- verify -->`.** The snippet gate compiles it against `main`, with names from the page's fixture.
 
 Each card is HTML around Markdown. Keep a blank line on each side of the Markdown, or mdBook passes it through as raw text. Write links in Markdown, relative to `release-history/` (`../optics/...`), not as `<a href>`. mdBook then rewrites `.md` to `.html`, the anchor check sees them, and the preprocessor can rewrite them for the home page. The band on its own page has no head link, since that page is the one the link would point at.
 
-`hkj_spotlight_preprocessor.py --check` holds every band to these rules, in Book Checks and in `hkj-book/check.sh`. It checks for one lead card and six others at most, a chip and a title on each card, and the eyebrow and class each page calls for. It also refuses a head link on a release page and a band written by hand outside the release history.
+`hkj_spotlight_preprocessor.py --check` holds every band to these rules, in Book Checks and in `hkj-book/check.sh`. It checks for one lead card, a chip and a title on each card, and the eyebrow and class each page calls for. It also refuses a head link on a release page and a band written by hand outside the release history.
 
 Keep the `hkj-spotlight` class names and the marker. A re-deploy of an old tag builds its pages with the current theme and preprocessor, so a renamed class or marker breaks the band in every release's copy.
 
@@ -718,9 +718,9 @@ code that does not build. Prefer, in this order:
    the real annotation processor. Use this only when the snippet cannot be runnable code (a shape
    written against abstract type variables, for instance).
 3. **Mark a refused shape `<!-- verify:rejects "quoted diagnostic" -->`**, or `verify:reports` where
-   the code builds and the processor raises a note or a warning about it. A page that says "the
-   processor rejects this" is making a claim, and this is what holds it to one; the quoted fragment
-   is what rots when a diagnostic is reworded.
+   the code builds and the processor or the HKJ checker raises a note or a warning about it. A page
+   that says "the processor rejects this" is making a claim, and this is what holds it to one; the
+   quoted fragment is what rots when a diagnostic is reworded.
 4. A plain fence, verified by nothing, is a last resort. Three ratchets fail the build if the number
    of includes, verified snippets or quoted diagnostics falls, so it cannot become the default by
    accident.
@@ -799,6 +799,7 @@ guides, and the chapter guide links here rather than repeating this guide.
 | Mapping at the Boundary | `hkj-book/src/mapping/` | [Mapping Chapter Guide](MAPPING-CHAPTER-GUIDE.md) |
 | Optics | `hkj-book/src/optics/` | [Optics Chapter Guide](OPTICS-CHAPTER-GUIDE.md) |
 | Foundations | `hkj-book/src/hkts/`, `functional/` and `monads/`, as `SUMMARY.md` lists them | [Foundations Chapter Guide](FOUNDATIONS-CHAPTER-GUIDE.md) |
+| Effect Path API | `hkj-book/src/effect/` and `resilience/` | [Effect Chapter Guide](EFFECT-CHAPTER-GUIDE.md) |
 
 To give a chapter a guide, write `docs/<CHAPTER>-CHAPTER-GUIDE.md` and add its row here. Procedure
 and traps for Claude Code sessions go in the `book-authoring` skill, as a

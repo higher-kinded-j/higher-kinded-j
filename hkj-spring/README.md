@@ -206,9 +206,12 @@ error type decodes with no extra annotations; a sealed `DomainError` hierarchy n
 `@JsonTypeInfo`/`@JsonSubTypes`. The decoder is a replaceable `ResponseErrorDecoderFactory` bean.
 
 **Talking to non-HKJ servers.** The default decoder expects the `{"success":false,"error":…}`
-envelope. Against a server that doesn't emit it (or an empty/foreign body) it raises
-`ResponseErrorDecodeException`; supply a custom `ResponseErrorDecoder` (or `ResponseErrorDecoderFactory`
-bean) that maps the status/body to your error type instead. A client-only app without the server-side
+envelope. For an empty body, or one that does not bind to your error type, it raises
+`ResponseErrorDecodeException`, unless the error type says what such a response becomes, in a static
+method marked `@OnUndecodable` (see the
+[HTTP Client Reference](HTTP_CLIENT.md#undecodable-bodies-onundecodable)). For a server whose errors
+never bind, supply a custom `ResponseErrorDecoder` (or `ResponseErrorDecoderFactory` bean) that maps
+the status/body to your error type instead. A client-only app without the server-side
 auto-configuration should register `HkjJacksonModule` on its `JsonMapper` so nested `Either`/`Validated`
 errors deserialise. A `Unit` error type reads no body, so it never raises this and needs no module.
 Declare `Unit`, not `Void`, for errors that carry nothing: a `Void` error type is a compile error.
@@ -316,6 +319,7 @@ hkj-spring/
 │   ├── HkjHttpClient                   # The annotation
 │   ├── HkjClientExchange               # either / eitherVTask / maybe translators
 │   ├── ResponseErrorDecoder            # Pluggable status/body -> typed error
+│   ├── OnUndecodable                   # The error type's method for a body the decoder cannot read
 │   └── JsonResponseErrorDecoder…       # Default envelope decoder + factory
 ├── client-processor/  # @HkjHttpClient annotation processor (codegen)
 ├── openapi/           # Optional: teaches springdoc-openapi what the handlers write
@@ -323,7 +327,9 @@ hkj-spring/
 │   ├── HkjModelConverter               # Jackson module wire shapes for nested HKJ types
 │   └── HkjOpenApiAutoConfiguration     # Registers both beside springdoc (hkj.openapi.enabled)
 ├── thymeleaf/         # Optional: a Thymeleaf dialect for HKJ types in templates
-│   ├── HkjDialect                      # Gives every template the expression objects
+│   ├── HkjDialect                      # Gives every template the attributes and expression objects
+│   ├── BranchAttributeProcessor        # hkj:just, hkj:nothing, hkj:right, hkj:left
+│   ├── UnknownAttributeProcessor       # Refuses a misspelt one
 │   ├── MaybeExpressions                # #maybe: isJust, isNothing, orNull, orElse
 │   ├── TryExpressions                  # #try: isSuccess, isFailure, value, message
 │   ├── ValidatedExpressions            # #validated: isValid, isInvalid, value, error
@@ -365,7 +371,7 @@ Composes multiple effect algebras into Free monad programs, interpreted at a cle
 
 ### [Thymeleaf and htmx Showcase](thymeleaf-example/) — Level 0 (pages)
 
-A short tour to open in a browser. Its pages read a `Maybe` with `#maybe`, htmx swaps the panel
+A short tour to open in a browser. Its links render with `hkj:just`, htmx swaps the panel
 between steps, and a step the tour does not have is a `Left` the starter renders at 404.
 
 ```bash
@@ -457,7 +463,7 @@ public VTaskPath<User> getUser(@PathVariable String id) {
 
 The handler:
 1. Checks if return type is `VTaskPath`
-2. Runs the task on a virtual thread, with the request's registered `ScopedValue` keys bound there
+2. Runs the task on a virtual thread, with the request's registered `ScopedValue` keys and thread-locals there
 3. Wraps result in a Spring `DeferredResult` with configurable timeout
 4. On success: writes JSON with HTTP 200
 5. On failure: writes error JSON with configured status code
@@ -465,7 +471,10 @@ The handler:
 
 `RequestContext` and `SecurityContext`, in `org.higherkindedj.hkt.context`, register their keys, so a
 servlet filter that binds them reaches the path. Register a key of your own with
-`ContextPropagation.register`. A plain `ThreadLocal` does not cross.
+`ContextPropagation.register`. A `ThreadLocal`, such as the logging MDC, crosses only once it is
+registered with `ContextPropagation.registerThreadLocal`. For the MDC, declare a `@Bean` that returns
+`ContextPropagation.registerThreadLocal(MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear)`,
+and Spring closes the registration with the application context.
 
 ### Virtual Thread SSE Streaming with VStreamPath
 
@@ -479,9 +488,10 @@ public VStreamPath<User> streamUsers() {
 
 The handler:
 1. Checks if return type is `VStreamPath`
-2. Runs the stream on a virtual thread, with the request's registered `ScopedValue` keys bound there
-3. Emits each element as an SSE `data:` event with JSON payload
+2. Runs the stream on a virtual thread, with the request's registered `ScopedValue` keys and thread-locals there
+3. Emits each element as an SSE `data:` event with JSON payload, or a Spring `ServerSentEvent` with its own id, name, retry time and comment
 4. Sends a completion or error event when the stream ends
+5. If the request times out or ends first: interrupts a pull still waiting and closes the stream, so its finalisers run
 
 ### Structured Concurrency with Scope
 

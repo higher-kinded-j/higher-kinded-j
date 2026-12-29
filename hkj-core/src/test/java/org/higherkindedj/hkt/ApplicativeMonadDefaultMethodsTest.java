@@ -429,7 +429,7 @@ class ApplicativeMonadDefaultMethodsTest {
 
       Maybe<Unit> maybe = MAYBE.narrow(result);
       assertThat(maybe.isJust()).isTrue();
-      assertThat(maybe.orElse(null)).isEqualTo(Unit.INSTANCE);
+      assertThat(maybe.get()).isEqualTo(Unit.INSTANCE);
     }
 
     @Test

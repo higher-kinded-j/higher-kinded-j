@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing;
 
+import com.palantir.javapoet.AnnotationSpec;
+import com.palantir.javapoet.ClassName;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -10,7 +12,6 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.Name;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
@@ -76,6 +77,9 @@ public final class NullableAnnotations {
           "edu.umd.cs.findbugs.annotations.NonNull",
           "lombok.NonNull",
           "org.checkerframework.checker.nullness.qual.NonNull");
+
+  /** Simple names an annotation reads as nullable by, whichever library declares it. */
+  private static final Set<String> READS_NULLABLE = Set.of("Nullable", "CheckForNull");
 
   private static final String NULL_MARKED = "org.jspecify.annotations.NullMarked";
   private static final String NULL_UNMARKED = "org.jspecify.annotations.NullUnmarked";
@@ -166,6 +170,19 @@ public final class NullableAnnotations {
   static boolean annotatesNullness(TypeMirror type) {
     return type.getAnnotationMirrors().stream()
         .anyMatch(mirror -> readsNullable(mirror) || declaresNonNull(mirror));
+  }
+
+  /**
+   * Whether an annotation, as generated code writes it, says anything about {@code null}, by the
+   * names {@link #annotatesNullness(TypeMirror)} reads one by.
+   *
+   * @param annotation the annotation, such as one on a type variable's use
+   * @return whether it says whether what it annotates may be {@code null}
+   */
+  static boolean annotatesNullness(AnnotationSpec annotation) {
+    ClassName type = (ClassName) annotation.type();
+    return READS_NULLABLE.contains(type.simpleName())
+        || NON_NULL_ANNOTATION_NAMES.contains(type.canonicalName());
   }
 
   /**
@@ -332,9 +349,8 @@ public final class NullableAnnotations {
   }
 
   private static boolean readsNullable(AnnotationMirror mirror) {
-    Name name = mirror.getAnnotationType().asElement().getSimpleName();
-    return name.contentEquals("Nullable")
-        || name.contentEquals("CheckForNull")
+    return READS_NULLABLE.contains(
+            mirror.getAnnotationType().asElement().getSimpleName().toString())
         || mirror.getElementValues().entrySet().stream()
             .anyMatch(
                 value ->
@@ -454,6 +470,16 @@ public final class NullableAnnotations {
     return mirrors.stream()
         .map(mirror -> mirror.getAnnotationType().toString())
         .anyMatch(NULLABLE_ANNOTATION_NAMES::contains);
+  }
+
+  /**
+   * Whether an annotation is a recognised {@code @Nullable}.
+   *
+   * @param mirror the annotation to check
+   * @return {@code true} for one of {@link #NULLABLE_ANNOTATION_NAMES}
+   */
+  public static boolean isNullable(AnnotationMirror mirror) {
+    return hasNullable(List.of(mirror));
   }
 
   /**

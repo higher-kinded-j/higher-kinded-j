@@ -1,6 +1,6 @@
 ---
 name: hkj-spring
-description: "Higher-Kinded-J Spring Boot integration (hkj-spring-boot-starter). Use PROACTIVELY for: (1) a @RestController, or a @Controller rendering views or htmx fragments, that returns Either, Validated, EitherOrBoth or an Effect Path such as EitherPath, VTaskPath or FreePath, takes a @Valid parameter, or applies a sparse PATCH via an UpdateSpec; (2) a sealed DomainError, *Error or *Failure hierarchy as the Left of an Either; (3) Jackson 3 serialisation of HKJ types; (4) an hkj.* configuration key such as hkj.web.* or hkj.client.*; (5) mapping a domain error to an HTTP status (409, 422, 429, 503); (6) @ErrorStatus, HttpStatusCarrier, ErrorStatusResolver or HttpHeaderCarrier (Retry-After); (7) @WebMvcTest or @JsonTest slices; (8) EffectBoundary, @Interpreter or @EffectTest; (9) the starter's auto-configuration, or its OpenAPI or Thymeleaf (#maybe) module; (10) calling another service over HTTP with @HkjHttpClient, @OnStatus, ResponseErrorDecoder, ClientErrorResponse or spring.http.serviceclient.*."
+description: "Higher-Kinded-J Spring Boot integration (hkj-spring-boot-starter). Use PROACTIVELY for: (1) a @RestController, or a @Controller rendering views or htmx fragments, that returns Either, Validated, EitherOrBoth or an Effect Path such as EitherPath, VTaskPath or FreePath, takes a @Valid parameter, or applies a sparse PATCH via an UpdateSpec; (2) a sealed DomainError, *Error or *Failure hierarchy as the Left of an Either; (3) Jackson 3 serialisation of HKJ types; (4) an hkj.* configuration key such as hkj.web.* or hkj.client.*; (5) mapping a domain error to an HTTP status (409, 422, 429, 503); (6) @ErrorStatus, HttpStatusCarrier, ErrorStatusResolver or HttpHeaderCarrier (Retry-After); (7) @WebMvcTest or @JsonTest slices; (8) EffectBoundary, @Interpreter or @EffectTest; (9) the starter's auto-configuration, or its OpenAPI or Thymeleaf (hkj:just, #maybe) module; (10) calling another service with @HkjHttpClient, @OnStatus, @OnUndecodable, ResponseErrorDecoder, ClientErrorResponse or spring.http.serviceclient.*."
 ---
 
 # Higher-Kinded-J Spring Boot Integration
@@ -415,6 +415,10 @@ value). Both `EitherOrBothPath<W, T>` and a bare `EitherOrBoth<W, T>` are accept
 The `Both` case is the interesting one: a partial success still returns 200, but the caller is told
 what was degraded rather than the warnings being silently dropped.
 
+`X-Hkj-Warnings` holds at most 4096 bytes. Past that it keeps the leading warnings that fit, and
+`X-Hkj-Warnings-Omitted` says how many were left out. Change the limit with
+`hkj.web.warnings-header-max-bytes`.
+
 <!-- verify -->
 ```java
 @GetMapping("/{id}/report")
@@ -469,10 +473,23 @@ filter bound to `RequestContext.TRACE_ID` or `SecurityContext.PRINCIPAL` (both i
 
 - Register a key of your own with `ContextPropagation.register(KEY)`, in
   `org.higherkindedj.hkt.propagation`. An unregistered key reads as unbound in the path.
-- Work under `detachOnCancel`, `parEvalMapUnordered` or `VStreamPar.merge` loses the keys: read the key
-  in an earlier step and bind it again inside that work.
-- A plain `ThreadLocal` does not cross. That includes the logging MDC and, by default, Spring Security's
-  `SecurityContextHolder`. Read it in the controller method, before building the path.
+- Work under `detachOnCancel`, `parEvalMapUnordered` or `VStreamPar.merge` loses the keys and the
+  registered thread-locals: read the value in an earlier step and bind or set it again inside that work
+  (for the MDC, `MDC.getCopyOfContextMap()`, or `Map.of()` when it gives null, then
+  `MDC.setContextMap` first and `MDC.clear()` in a `finally`).
+- A `ThreadLocal` crosses only once registered with `ContextPropagation.registerThreadLocal`: the
+  `ThreadLocal` itself, or the three functions that read, write and clear it, such as
+  `MDC::getCopyOfContextMap`, `MDC::setContextMap` and `MDC::clear`. Register it in a `@Bean` method returning
+  the `ContextPropagation.Registration`, and Spring closes it with the context. Unregistered, as the logging
+  MDC and, by default, Spring Security's `SecurityContextHolder` are, it is empty in the path: read it in
+  the controller method, before building the path. The path and each fork hold the very object `read` gives; a
+  `read` that gives the thread's own object, as `get` does, shares it with the request's thread,
+  which goes on to serve other requests while the path runs, so copy a mutable value, as
+  `getCopyOfContextMap` does. Call `registerThreadLocal` once per value: each call adds another
+  registration. `SecurityContextHolder`
+  does not suit a registration as it is: `getContext` makes an empty context when the thread holds
+  none, where `read` must give null, and the context can change. Read the user in the controller
+  method, or bind the library's `SecurityContext` keys in a filter.
 - A returned `IOPath` or `FreePath` runs on the request's thread. Nothing is carried to a
   `CompletableFuturePath`, whose work has already started.
 
@@ -486,6 +503,10 @@ public VStreamPath<Update> streamUpdates() {
     // Framework converts VStreamPath to SSE automatically
 }
 ```
+
+For an event id, name, retry time or comment, return `VStreamPath<ServerSentEvent<Update>>`, with
+Spring's `org.springframework.http.codec.ServerSentEvent`: its data is the JSON payload, a `String`
+included. The starter ends a stream with an event named `complete` or `error`, so use neither name.
 
 ---
 
@@ -551,12 +572,28 @@ table in the Jackson section. A view-returning method is left to springdoc.
 
 A template that receives a `Maybe` has `isJust()` and `get()`, and `get()` on an empty one throws
 mid-render, so templates guard and repeat the expression, or controllers unwrap to `null` first.
-Add the optional module beside Spring Boot's Thymeleaf starter, and every template gets `#maybe`:
+Add the optional module beside Spring Boot's Thymeleaf starter, and every template gets `hkj:just`,
+its siblings and `#maybe`:
 
 ```gradle
 implementation("io.github.higher-kinded-j:hkj-spring-boot-thymeleaf")   // version from hkj-bom
 implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
 ```
+
+Render an element for one branch of a value, with what it holds bound to a name:
+
+```html
+<a hkj:just="prev : ${page.previous}" th:href="@{/steps/{n}(n=${prev.number})}" th:text="${prev.title}">Back</a>
+<span hkj:nothing="${page.previous}">start</span>
+<p hkj:right="user : ${result}" th:text="${user.name}">Ada</p>
+<p hkj:left="error : ${result}" th:text="${error.message}">What went wrong</p>
+```
+
+Leave out the name and its colon to bind nothing. `hkj:nothing` never takes one. A `Validated` goes
+through `#validated`, as in `hkj:just="problems : ${#validated.error(v)}"`. Show a failed `Try` with
+`th:if="${#try.isFailure(t)}"` and a fallback message, since an exception may have none.
+
+Read a value inside an expression with an expression object:
 
 | Method | Answers |
 |---|---|
@@ -564,27 +601,23 @@ implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
 | `#maybe.orNull(m)` | The value, or `null`, for SpEL's `?.` and a `th:if` |
 | `#maybe.orElse(m, fallback)` | The value, or `fallback` (never `null`: use `orNull`) |
 | `#try.isSuccess(t)` / `#try.isFailure(t)` | Whether `t` is a `Success` or a `Failure` |
-| `#try.value(t)` / `#try.message(t)` | The success's value or the failure's message, as a `Maybe` for `#maybe` to read |
+| `#try.value(t)` / `#try.message(t)` | The success's value or the failure's message, as a `Maybe`; `message` is empty for an exception with none |
 | `#validated.isValid(v)` / `#validated.isInvalid(v)` | Whether `v` is valid or invalid |
-| `#validated.value(v)` / `#validated.error(v)` | The valid value or validation error, as a `Maybe` for `#maybe` to read |
+| `#validated.value(v)` / `#validated.error(v)` | The valid value or validation error, as a `Maybe` for `hkj:just` or `#maybe` to read |
 
-Bind the value once on an enclosing `th:block`, then test it:
-
-```html
-<th:block th:with="prev=${#maybe.orNull(page.previous)}">
-  <a th:if="${prev != null}" th:href="@{/steps/{n}(n=${prev.number})}" th:text="${prev.title}">Back</a>
-</th:block>
-```
-
-- **Never put `th:with` and `th:if` on one element.** Thymeleaf runs `th:if` first, so the
+- **Never put `th:replace` beside `hkj:just`.** Thymeleaf runs it first, so the fragment renders even
+  for a `Nothing`. Put `hkj:just` on an enclosing `th:block`. `th:each` and `th:insert` run first too,
+  so neither can use a name bound on its own element, and a `th:each` over it renders nothing.
+- **Use `hkj:just`, not `th:with` and `th:if` on one element.** Thymeleaf runs `th:if` first, so the
   variable is unbound and the element never renders, even for a `Just`.
-- **Test the bound value with `!= null`.** A bare `th:if="${v}"` takes `0`, `false` or `"off"`
-  for no value.
+- **Test a value from `#maybe.orNull` with `!= null`.** A bare `th:if="${v}"` takes `0`, `false` or
+  `"off"` for no value.
 - **There is no `map` or `fold`.** SpEL has no lambdas; read into a value with
   `#maybe.orNull(m)?.field`.
-- **Reading an `Either` in a template is not supported yet.**
-- **A `null` in place of the `Maybe` fails the template**, naming the method and the line.
-- **`hkj.thymeleaf.enabled=false` registers no dialect.** An application that builds its own
+- **An expression object for an `Either` is not supported yet.** Use `hkj:right` and `hkj:left`.
+- **A `null` in place of the `Maybe` fails the template**, naming the attribute or method and the line.
+- **`hkj.thymeleaf.enabled=false` registers no dialect.** `hkj:just` then neither guards nor
+  binds. An application that builds its own
   template engine calls `engine.addDialect(new HkjDialect())`.
 - **htmx fragments pair with view-returning controllers.** Return `Either<E, String>` or
   `Either<E, ModelAndView>` with the fragment as the view (`"tour :: panel"`), and give the `Left`
@@ -647,11 +680,43 @@ The starter bundles `spring-boot-restclient`, which binds `spring.http.servicecl
 | `MaybePath<Unit>` | eager, blocks the caller | 404 -> `Nothing` | no body, may be missing: 2xx gives `Just(Unit.INSTANCE)` |
 | `EitherPath<Unit, T>` / `VTaskPath<Either<Unit, T>>` | as above | `Left(Unit.INSTANCE)`, body ignored | the caller needs to know only that the call failed |
 
-Empty 2xx body: a `Right` always holds a value, so `EitherPath`/`VTaskPath` refuse it with an `EmptyResponseBodyException` (the request has already been made, so exclude it from retries); `MaybePath` yields `Nothing`. Declare `Unit`, never `Void`, for an endpoint with no body. Transport failures (connection refused, timeout) and undecodable bodies are **not** typed errors: they propagate synchronously from the eager variants, and as a failed task from the deferred ones. A transport failure that reports an interrupt, such as a cancelled call, fails the deferred task with an `InterruptedException` whose cause is the client's exception, so recoveries let it through; a timeout stays a failure. The generated client is a stateless, thread-safe singleton.
+Empty 2xx body: a `Right` always holds a value, so `EitherPath`/`VTaskPath` refuse it with an `EmptyResponseBodyException` (the request has already been made, so exclude it from retries); `MaybePath` yields `Nothing`. Declare `Unit`, never `Void`, for an endpoint with no body. Transport failures (connection refused, timeout) are **not** typed errors, and nor is an undecodable body unless the error type's `@OnUndecodable` method (below) gives an error for it. They propagate synchronously from the eager variants, and as a failed task from the deferred ones. A transport failure that reports an interrupt, such as a cancelled call, fails the deferred task with an `InterruptedException` whose cause is the client's exception, so recoveries let it through; a timeout stays a failure. The generated client is a stateless, thread-safe singleton.
 
 ### Decoding errors: concrete vs sealed
 
 With the default decoder, a `Unit` error type reads no body: every error response gives `Left(Unit.INSTANCE)`, whatever its body. Declare `Unit`, never `Void`, for errors that carry nothing: a `Void` error type is a compile error, as is `@OnStatus(error = Void.class)` where the error type is `Object`. An `@OnStatus` type must still be assignable to the declared error type, so `Unit.class` fits there only on an `Object` error type; on a typed error, map the status to a subtype. A **concrete** error type binds with no extra annotations. A **sealed** `DomainError` needs `@JsonTypeInfo(use = Id.NAME, property = "type")` + `@JsonSubTypes` so Jackson can pick the subtype. **Never use `Id.CLASS` / `Id.MINIMAL_CLASS` or `ObjectMapper` default typing** on a mapper that decodes responses from a server you do not fully trust: those put a class name on the wire that Jackson loads and instantiates (the classic deserialisation-gadget vector). `Id.NAME` only resolves your registered subtype names.
+
+An error record gets its HTTP status with `@JacksonInject(ClientErrorResponse.STATUS) int status`; the component may be an `int`, `Integer`, `long` or `HttpStatusCode`, and any other type fails the decode. Add `useInput = OptBoolean.FALSE` where the body has a property of that name: the response's status wins either way, but a body value that is not a number, as in `{"status":"error"}`, fails the decode without it. Only the client's decoder supplies the status, so a mapper that binds the record anywhere else, as in a `@JsonTest`, fails. Add `optional = OptBoolean.TRUE` with an `Integer` component, and that mapper reads the status from the JSON; or give it `injectableValues(new InjectableValues.Std().addValue(ClientErrorResponse.STATUS, 404))`.
+
+### Undecodable bodies: `@OnUndecodable`
+
+An empty 401 from Spring Security, a load balancer's HTML 502 or Spring Boot's own error JSON does not bind to the error type, so the call throws `ResponseErrorDecodeException`. `EitherPath.withRetry` and `VResultPath.withRetry` show `retryOn` only a `Left`, so a policy with no predicate of its own repeats that exception (`HkjHttpClients.withRetry` never does), and a breaker counts it. Let the error type say what such a response becomes. `OnUndecodable` and `ClientErrorResponse` are in `org.higherkindedj.spring.client`, and `Maybe` is in `org.higherkindedj.hkt.maybe`.
+
+<!-- verify -->
+```java
+@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+@JsonSubTypes(@JsonSubTypes.Type(value = AppError.NotFound.class, name = "NotFound"))
+public sealed interface AppError {
+    record NotFound(String message) implements AppError {}
+    record Unread(int status) implements AppError {}
+
+    @OnUndecodable
+    static Maybe<AppError> unread(ClientErrorResponse response) {
+        return response.status().is4xxClientError()
+            ? Maybe.just(new Unread(response.statusValue()))
+            : Maybe.nothing();   // throws, as without the method
+    }
+}
+```
+
+- **Return `Nothing` for an outage.** A `CircuitBreaker` counts every `Left` as a success, so a run of 502s made `Left`s never opens the circuit. Return plain `AppError` only where no breaker needs to know.
+- **Decline an unreadable 429 too** (`Nothing`) where a path's own retry should wait as long as it asks, with a policy given `delayFrom(RetryAfterHint::read)`. Or copy `response.retryAfter()` into the error, and read it with the typed `withRetry(retryOn, delayHint, policy)`.
+- **It sees only a body that does not bind.** A gateway's `{"message":"…"}` usually binds with nulls, to a record or to a type with a `defaultImpl`, so it is a `Left` even on a 502. Mark a component that body lacks `@JsonProperty(required = true)`, and it no longer binds, so the method is asked.
+- **Put it on the error type the client's method declares.** One on a supertype, on a subtype or on an `@OnStatus` class is not asked. It covers `@OnStatus` and global mappings too.
+- **It must be static and not private, take one `ClientErrorResponse`, return `AppError` or `Maybe<AppError>`, throw nothing checked and be visible to the client**, one per type. The processor reports another shape at the method, naming each rule it breaks. It must not return null.
+- **It may take the `ResponseErrorDecodeException` as a second parameter**, whose cause says why the body did not decode.
+- **It also hides a missing `@JsonTypeInfo`**, so test that each error the server sends decodes, and log that exception to see why one did not.
+- **By hand:** `factory.create(AppError.class).onUndecodable(AppError::unread)`.
 
 ### Overriding status -> error type
 
@@ -672,7 +737,7 @@ hkj:                                       # the client analogue of hkj.web.erro
       429: com.example.RateLimitError       # applies to a method only if assignable to its declared E
 ```
 
-Wholesale: define a `ResponseErrorDecoder` / `ResponseErrorDecoderFactory` bean (e.g. for a non-HKJ server that does not emit the envelope). Without one, an undecodable body raises `ResponseErrorDecodeException`, unless the error type is `Unit`, whose body the default decoder never reads. A custom decoder decides for itself.
+Wholesale: define a `ResponseErrorDecoder` / `ResponseErrorDecoderFactory` bean (e.g. for a non-HKJ server that does not emit the envelope). Without one, an undecodable body raises `ResponseErrorDecodeException`, unless the error type is `Unit`, whose body the default decoder never reads, or its `@OnUndecodable` method gives an error for it. A custom decoder decides for itself; the method is asked only where it throws `ResponseErrorDecodeException`.
 
 ### Resilience, Retry-After, SSE
 
@@ -689,8 +754,11 @@ UserClientApi users =
             .delayFrom(RetryAfterHint::read)              // reads a selected response's Retry-After
             .withMaxDelay(Duration.ofSeconds(30)));       // an EitherPath method waits on the caller
 
-users.getUser("42");   // a GET: repeated after a transport failure or a selected 503
-users.create(body);    // a POST: sent once
+// A GET: sent now, and repeated after a transport failure or a selected 429 or 503
+EitherPath<ApiError, UserDto> found = users.getUser("42");
+
+// A POST: sent once, when its VTaskPath runs
+Either<ApiError, UserDto> created = users.create(body).unsafeRun();
 ```
 
 - **The processor decides which methods are safe to repeat.** GET, HEAD, OPTIONS, TRACE, PUT and DELETE are. POST, PATCH, and a method whose HTTP method it cannot read are not: one naming none, taking `HttpMethod` (or an `Optional` of one), or redefining it in a composed annotation.
@@ -718,7 +786,7 @@ Either<ApiError, UserDto> result =
 Write a retry by hand around one call only to decide on the decoded error, or to read a wait the body carries, and only around a call that is safe to repeat:
 
 - **A body that decodes** becomes a `Left` carrying what the server sent, such as `MfaThrottledError(int retryAfterSeconds)`. Read its wait with the typed retry: `EitherPath.withRetry(() -> userClientApi.getUser(id), retryOn, delayHint, policy)` for an `EitherPath` method, or `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)` for a `VTaskPath<Either<E, T>>` one.
-- **A body that leaves the wait out** needs a custom decoder copying `ClientErrorResponse.retryAfter()` into the error. A JSON object body usually decodes, so a gateway's JSON 429 needs one too.
+- **A body that leaves the wait out** needs a custom decoder copying `ClientErrorResponse.retryAfter()` into the error. A JSON object body usually decodes, so a gateway's JSON 429 needs one too. For a body that cannot be decoded, an `@OnUndecodable` method can copy it.
 
 Consume an SSE endpoint with `HkjClientExchange.vstream(source, ElementType.class, jsonMapper)` -> `VStreamPath<T>` (draining it, a failure, or stopping early with `take(n)`, `headOption()` or `find(...)` closes the response).
 
@@ -732,8 +800,9 @@ Consume an SSE endpoint with `HkjClientExchange.vstream(source, ElementType.clas
 - The error type a client passes a generic base must be a concrete class.
 - A client's own type-level `@HttpExchange` replaces its base's, with nothing merged: `@HttpExchange("/users")` on the client over `@HttpExchange("/api")` on the base sends to `/users/...`, not `/api/users/...`. A client with none takes the one Spring would read from its bases.
 - The generated `…HttpExchange` lives in the client's package, so the processor refuses a base's run-time annotation (type-level, method or parameter) that package cannot write: one not public, one a base's class file names with a type the compile classpath lacks (a member left to its default counts, unless the default names enum constants), or one written against another version of a type that javac would not take as written (`on this compilation's classpath`), such as a class a `Class` member's bound no longer takes or a `@Target` that no longer admits the copy, or one whose `@Target` names an `ElementType` constant the compiling JDK lacks (`in its @Target`). Redeclare the method on the client for a method or parameter annotation, declare `@HttpExchange` on it for a type-level one, or fix the dependency. A base method whose class file names a type the compile classpath lacks is refused too: as its error type (`error type … is not on this compilation's classpath`), or at any depth in its success type, a parameter's type or a bound (`cannot restate the success type`, say). Only the dependency fixes it, as a redeclared method could not name the type either. `cannot tell whether ChildApi inherits a type-level @HttpExchange` means a base carries a missing run-time annotation and no `@HttpExchange` the processor can see; a bare `@HttpExchange` on the client settles it where nothing is needed at type level. An annotation retained for the compiler alone is left off where it cannot be written. `generated nothing for X, as no round … resolved what it names` lists what never resolved, beside javac's own errors: correct each name, or add the dependency or the processor that writes it. A deprecated one, such as Spring 7's `org.springframework.lang.Nullable`, is copied with `@SuppressWarnings` on the generated declaration. A client cannot name its own generated class (`…Client`, `…HttpExchange`, `…ClientConfiguration`), nor can two clients name each other's: where it can tell, the report says which client the class would come from, so name a hand-written type in its place.
+- In Gradle's incremental build, `cannot generate the client for '…' in this compilation` means javac hides a type another processor writes, once an unchanged class file names it, and the client is that type, extends it, carries or names it in an annotation on the interface, a method or a parameter, inherits an unchanged base's annotation there that needs it (an annotation on a type in a signature is left off instead), or binds a parameter of it with a bare `@PathVariable`: build from clean, declare that type in source, or name the binding. A client naming it in a signature of its own is generated as usual, bar two things: where the signature names it raw, the generated files lack the `rawtypes` suppression a clean build writes, so `-Xlint:rawtypes -Werror` fails there; and where it is an error type with an `@OnUndecodable` method, the client does not ask that method until a clean build. One that meets it only in a signature inherited from an unchanged base is generated the same way: the client waits for the round that writes the type, and is refused as naming a type `not on this compilation's classpath` where no round does, or where another error stops the wait.
 - A deprecated method the client declares or inherits, or a deprecated type in its signature (parameter, success, error or `@OnStatus` error type, type argument, bound), needs no suppression from you in generated code: each generated declaration that would draw the warning suppresses `deprecation`, or `removal`, itself (the facade's method; the `…HttpExchange` method, which also carries a copied `@Deprecated`; the decoder field; the constructor), the facade and the `…HttpExchange` suppress a deprecated bound of a generic client's type parameter, and the facade and its configuration suppress a deprecated client. A type-use annotation deprecated by `@Deprecated` or by a javadoc `@deprecated` tag alone is left off the restated types, as is one written against another version of its jar that javac would not take as written. Suppress the deprecation in your own source, where javac reports it, and the client builds under `-Werror`.
-- A varargs parameter is restated as varargs on the facade and the `…HttpExchange`, and a method two bases declare, one varargs and one with an array, takes varargs. Generated code suppresses what restating a signature draws: `rawtypes` for a raw type in a signature, a client type parameter's bound or an error type; `unchecked` for a varargs parameter of a type javac does not reify (`List<String>...`, or a method's own `<X> X...`); and `overrides`, on the facade class, where its method and one it overrides differ in varargs (for an interface's method javac reads that suppression from the class alone, so a client that redeclares a base's method with or without `...` suppresses `overrides` on the interface, not on the method).
+- A varargs parameter is restated as varargs on the facade and the `…HttpExchange`, and a method two bases declare, one varargs and one with an array, takes varargs. Generated code suppresses what restating a signature draws: `rawtypes` for a raw type in a signature, a client type parameter's bound or an error type (but not for a type javac hides in Gradle's incremental build, as above); `unchecked` for a varargs parameter of a type javac does not reify (`List<String>...`, or a method's own `<X> X...`); and `overrides`, on the facade class, where its method and one it overrides differ in varargs (for an interface's method javac reads that suppression from the class alone, so a client that redeclares a base's method with or without `...` suppresses `overrides` on the interface, not on the method).
 - The processor refuses a method the client inherits from two declarations it would write differently, such as two interfaces declaring `getUser(String)` on different paths, since the client implements it once. A parameter's name counts only where it names the binding, as an unnamed `@PathVariable String id` binds `id`, and the order of attributes does not count. Redeclare the method on the client as it should be.
 - `VStreamPath` is not generated automatically; consume SSE via `HkjClientExchange.vstream(...)`.
 - A super-interface read from a class file must be built with `-parameters`: a dependency jar's, and, in Gradle's incremental build, a base of your own build not recompiled with the client. Without it the processor refuses a bare `@PathVariable`, `@RequestParam`, `@RequestHeader` or `@CookieValue` it would name `arg0`, with `cannot name the binding of`; compile the base with `-parameters`, write the name, as `@PathVariable("id")`, or redeclare the method on the client. Its `@OnStatus` overrides carry over, but a jar built against 0.4.10 or earlier has none to carry (they were discarded when it was compiled), so its methods ignore their overrides until it is rebuilt. A problem with an inherited method is reported on the client interface, naming the method and the interface it came from. A module declaring `@OnStatus` on an interface other modules use should expose `hkj-spring-boot-client` as `api`, or a consumer without it warns under `-Xlint:all` (fatal with `-Werror`).
@@ -749,8 +818,8 @@ Consume an SSE endpoint with `HkjClientExchange.vstream(source, ElementType.clas
 public class UserService {
 
     public Either<DomainError, User> findById(String id) {
-        // Path.optional for an Optional-returning repository. Path.maybe takes a *nullable* value,
-        // so it would bind A = Optional<User> and a miss would become Just(Optional.empty()).
+        // Path.optional for an Optional-returning repository. Path.maybe(repository.findById(id))
+        // does the same on a MaybePath: an empty Optional becomes Nothing.
         // Typed as the interface: toEitherPath infers the Left type from this argument.
         DomainError notFound = new DomainError.NotFound("user", id);
         return Path.optional(repository.findById(id))
@@ -806,9 +875,8 @@ public User findById(String id) {
 
 // After: returns Either
 public Either<DomainError, User> findById(String id) {
-    // Path.optional mirrors the Optional the repository already returns. Path.maybe is for a
-    // *nullable* value: handed an Optional it binds A = Optional<User>, and the empty case
-    // becomes Just(Optional.empty()) rather than the miss you meant.
+    // Path.optional mirrors the Optional the repository already returns.
+    // Path.maybe(repository.findById(id)) takes it too: an empty Optional becomes Nothing.
     // Typed as the interface: toEitherPath infers the Left type from this argument.
     DomainError notFound = new DomainError.NotFound("user", id);
     return Path.optional(repository.findById(id))
@@ -1048,6 +1116,9 @@ hkj:
     error-status-mappings:
       CardDeclined: 422
       QuotaExceeded: 429
+
+    # ---- Limits ----
+    warnings-header-max-bytes: 4096         # X-Hkj-Warnings; the rest is counted in X-Hkj-Warnings-Omitted
 
     # ---- Handler toggles (all default true) ----
     either-path-enabled: true

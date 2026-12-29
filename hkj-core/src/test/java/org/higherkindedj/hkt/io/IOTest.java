@@ -838,4 +838,19 @@ class IOTest {
           .endsWith(100_000);
     }
   }
+
+  @Nested
+  @DisplayName("FlatMappedIO, deprecated")
+  class FlatMappedIOTests {
+
+    @Test
+    @DisplayName("one built by hand still runs its chain in order")
+    @SuppressWarnings("removal") // the class is kept, unused, until its removal
+    void runsItsChain() {
+      IO<Integer> chain = new IO.FlatMappedIO<>(IO.delay(() -> 1), n -> IO.delay(() -> n + 1));
+
+      assertThat(new IO.FlatMappedIO<>(chain, n -> IO.delay(() -> n * 10)).unsafeRunSync())
+          .isEqualTo(20);
+    }
+  }
 }

@@ -24,12 +24,11 @@ dependencies {
   testImplementation(project(":hkj-test"))
   testImplementation(libs.awaitility)
   testImplementation(libs.bundles.jqwik)
-  testImplementation(libs.archunit.junit5)
+  testImplementation(libs.archunit)
 
   // PCollections — validates java.util.List/Set HKT compatibility (Phase 1)
   testImplementation(libs.pcollections)
 }
-
 
 tasks.javadoc {
   // Ensure annotation processing runs first so generated classes (Tuple2-12,
@@ -47,15 +46,6 @@ tasks.javadoc {
   exclude("org/higherkindedj/example/**")
   (options as? CoreJavadocOptions)?.addStringOption("Xdoclint:none", "-quiet")
 }
-
-// Tests run under a fixed English locale, so their results do not depend on the machine's default
-// locale (a comma-decimal or Turkish locale would otherwise change %.2f and toUpperCase output).
-// To run the suite under another locale by hand: ./gradlew :hkj-core:test -PtestLocale=tr_TR
-// A test run from an IDE with its own runner bypasses this setting; IntelliJ should delegate test
-// runs to Gradle.
-val testLocale = providers.gradleProperty("testLocale").orElse("en_GB").get()
-val testLanguage = testLocale.substringBefore('_')
-val testCountry = testLocale.substringAfter('_', "")
 
 // -PscopeEngine=structured runs the suite on the StructuredTaskScope engine, which needs the
 // preview flag; with no property it runs on the default engine, with none.
@@ -88,7 +78,6 @@ tasks.test {
   finalizedBy(tasks.jacocoTestReport)
   // Headroom for large-N stack-safety stress tests (e.g. 200,000-element traversals).
   maxHeapSize = "1g"
-  jvmArgs("-Duser.language=$testLanguage", "-Duser.country=$testCountry")
  // jvmArgs = listOf("--add-opens", "org.higherkindedj.hkj/org.higherkindedj.internal=ALL-UNNAMED")
 
   // Note: Parallel execution disabled due to:

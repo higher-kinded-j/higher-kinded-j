@@ -5,7 +5,9 @@ package org.higherkindedj.hkt.effect;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
@@ -20,6 +22,7 @@ import org.higherkindedj.hkt.effect.capability.Effectful;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.io.IO;
+import org.higherkindedj.hkt.io.internal.IOStep;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.resilience.Bulkhead;
 import org.higherkindedj.hkt.resilience.BulkheadFullException;
@@ -28,6 +31,7 @@ import org.higherkindedj.hkt.resilience.CircuitOpenException;
 import org.higherkindedj.hkt.resilience.Retry;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.trymonad.Try;
+import org.higherkindedj.hkt.util.Callables;
 import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.vtask.Par;
 import org.higherkindedj.hkt.vtask.Scope;
@@ -50,7 +54,7 @@ import org.jspecify.annotations.Nullable;
  * <p>Use the {@link Path} factory class to create instances:
  *
  * <pre>{@code
- * IOPath<String> path = Path.io(() -> Files.readString(file));
+ * IOPath<String> path = Path.ioCallable(() -> Files.readString(file));
  * IOPath<Unit> action = Path.ioRunnable(() -> System.out.println("Hello"));
  * IOPath<Integer> pure = Path.ioPure(42);
  * }</pre>
@@ -73,18 +77,17 @@ import org.jspecify.annotations.Nullable;
  *
  * <pre>{@code
  * // Unsafe - exceptions propagate
- * String content = Path.io(() -> Files.readString(path)).unsafeRun();
+ * String content = Path.ioCallable(() -> Files.readString(path)).unsafeRun();
  *
  * // Safe - exceptions are captured
- * Try<String> result = Path.io(() -> Files.readString(path)).runSafe();
+ * Try<String> result = Path.ioCallable(() -> Files.readString(path)).runSafe();
  * }</pre>
  *
  * @param <A> the type of the value produced by the computation
  */
 public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
 
-  private static final String NULL_RESULT =
-      "the IO returned null, and an IOPath always gives a value";
+  static final String NULL_RESULT = "the IO returned null, and an IOPath always gives a value";
 
   private final IO<A> value;
 
@@ -315,15 +318,13 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   @Override
   public IOPath<A> handleError(Function<? super Throwable, ? extends A> recovery) {
     Objects.requireNonNull(recovery, "recovery must not be null");
+    // A step the run loop reads, so a long chain of handlers runs in it
     return new IOPath<>(
-        IO.delay(
-            () -> {
-              try {
-                return this.unsafeRun();
-              } catch (Throwable t) {
-                Interrupts.throwIfInterruptUnchecked(t);
-                return Objects.requireNonNull(recovery.apply(t), "recovery must not return null");
-              }
+        IOStep.recover(
+            value,
+            t -> {
+              Interrupts.throwIfInterruptUnchecked(t);
+              return Objects.requireNonNull(recovery.apply(t), "recovery must not return null");
             }));
   }
 
@@ -345,17 +346,21 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   public IOPath<A> handleErrorWith(
       Function<? super Throwable, ? extends Effectful<?, A>> recovery) {
     Objects.requireNonNull(recovery, "recovery must not be null");
+    // A step the run loop reads, so a long chain of handlers runs in it
     return new IOPath<>(
-        IO.delay(
-            () -> {
-              try {
-                return this.unsafeRun();
-              } catch (Throwable t) {
-                Interrupts.throwIfInterruptUnchecked(t);
-                Effectful<?, A> fallback = recovery.apply(t);
-                Objects.requireNonNull(fallback, "recovery must not return null");
-                return fallback.unsafeRun();
+        IOStep.recoverWith(
+            value,
+            t -> {
+              Interrupts.throwIfInterruptUnchecked(t);
+              Effectful<?, A> fallback = recovery.apply(t);
+              Objects.requireNonNull(fallback, "recovery must not return null");
+              // An IOPath's own IO joins the loop; any other effect runs as one step of it
+              if (fallback instanceof IOPath<?> ioFallback) {
+                @SuppressWarnings("unchecked") // its value type is A
+                IOPath<A> same = (IOPath<A>) ioFallback;
+                return same.value;
               }
+              return IO.delay(fallback::unsafeRun);
             }));
   }
 
@@ -366,6 +371,10 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    *
    * <p>This is the fundamental pattern for safe resource management. The release function is
    * guaranteed to be called even if the use function throws an exception.
+   *
+   * <p>The acquire may throw a checked exception. Its original failure reaches the path without
+   * running the use or release. An {@link InterruptedException} also sets the thread's interrupt
+   * status.
    *
    * <p>A failure is reported as try-with-resources reports it. If the use throws and the release
    * throws too, the use's exception is the one thrown, with the release's suppressed onto it; if
@@ -389,7 +398,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * );
    * }</pre>
    *
-   * @param acquire supplies the resource; must not be null
+   * @param acquire the call that opens the resource; must not be null
    * @param use function that uses the resource; must not be null, and must not return null
    * @param release function that releases the resource; must not be null
    * @param <R> the resource type
@@ -398,7 +407,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * @throws NullPointerException if any argument is null
    */
   public static <R, A> IOPath<A> bracket(
-      Supplier<? extends R> acquire,
+      Callable<? extends R> acquire,
       Function<? super R, ? extends A> use,
       Consumer<? super R> release) {
     Objects.requireNonNull(acquire, "acquire must not be null");
@@ -408,7 +417,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
     return new IOPath<>(
         IO.delay(
             () -> {
-              R resource = acquire.get();
+              R resource = Callables.callUnchecked(acquire);
               return Cleanup.guarantee(
                   () -> Objects.requireNonNull(use.apply(resource), "use must not return null"),
                   () -> release.accept(resource));
@@ -422,7 +431,10 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * This is useful when the use operation itself is effectful. A failure is reported as {@link
    * #bracket} reports it.
    *
-   * @param acquire supplies the resource; must not be null
+   * <p>The acquire may throw a checked exception. Its original failure reaches the path, with the
+   * interrupt status set for an {@link InterruptedException}.
+   *
+   * @param acquire the call that opens the resource; must not be null
    * @param useIO function that uses the resource and returns an IOPath; must not be null
    * @param release function that releases the resource; must not be null
    * @param <R> the resource type
@@ -431,7 +443,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * @throws NullPointerException if any argument is null
    */
   public static <R, A> IOPath<A> bracketIO(
-      Supplier<? extends R> acquire,
+      Callable<? extends R> acquire,
       Function<? super R, ? extends IOPath<A>> useIO,
       Consumer<? super R> release) {
     Objects.requireNonNull(acquire, "acquire must not be null");
@@ -441,7 +453,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
     return new IOPath<>(
         IO.delay(
             () -> {
-              R resource = acquire.get();
+              R resource = Callables.callUnchecked(acquire);
               return Cleanup.guarantee(
                   () -> runUseIO(useIO, resource), () -> release.accept(resource));
             }));
@@ -449,6 +461,9 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
 
   /**
    * Convenience method for AutoCloseable resources.
+   *
+   * <p>The acquire may throw a checked exception. Its original failure reaches the path, with the
+   * interrupt status set for an {@link InterruptedException}.
    *
    * <p>The resource is closed after use, even if the use throws, and an exception from {@code
    * close()} is reported as try-with-resources reports it. When the use succeeds, the exception
@@ -459,8 +474,8 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * the thread's interrupt status cleared, which is restored afterwards, and an {@link
    * InterruptedException} from {@code close()} sets the status.
    *
-   * <p>A resource supplier that returns null fails the path with a {@link NullPointerException}
-   * before the use runs.
+   * <p>An acquire that returns null fails the path with a {@link NullPointerException} before the
+   * use runs.
    *
    * <p>Example:
    *
@@ -471,7 +486,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * );
    * }</pre>
    *
-   * @param resourceSupplier supplies the AutoCloseable resource; must not be null, and must not
+   * @param resourceSupplier the call that opens the AutoCloseable resource; must not be null or
    *     return null
    * @param use function that uses the resource; must not be null, and must not return null
    * @param <R> the resource type (must be AutoCloseable)
@@ -480,7 +495,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * @throws NullPointerException if any argument is null
    */
   public static <R extends AutoCloseable, A> IOPath<A> withResource(
-      Supplier<? extends R> resourceSupplier, Function<? super R, ? extends A> use) {
+      Callable<? extends R> resourceSupplier, Function<? super R, ? extends A> use) {
     Objects.requireNonNull(resourceSupplier, "resourceSupplier must not be null");
     Objects.requireNonNull(use, "use must not be null");
 
@@ -496,10 +511,13 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   /**
    * Convenience method for AutoCloseable resources where the use function returns an IOPath.
    *
-   * <p>An exception from {@code close()}, and a resource supplier that returns null, are reported
-   * as {@link #withResource} reports them.
+   * <p>The acquire may throw a checked exception. Its original failure reaches the path, with the
+   * interrupt status set for an {@link InterruptedException}.
    *
-   * @param resourceSupplier supplies the AutoCloseable resource; must not be null, and must not
+   * <p>An exception from {@code close()}, and an acquire that returns null, are reported as {@link
+   * #withResource} reports them.
+   *
+   * @param resourceSupplier the call that opens the AutoCloseable resource; must not be null or
    *     return null
    * @param useIO function that uses the resource and returns an IOPath; must not be null
    * @param <R> the resource type (must be AutoCloseable)
@@ -508,7 +526,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * @throws NullPointerException if any argument is null
    */
   public static <R extends AutoCloseable, A> IOPath<A> withResourceIO(
-      Supplier<? extends R> resourceSupplier, Function<? super R, ? extends IOPath<A>> useIO) {
+      Callable<? extends R> resourceSupplier, Function<? super R, ? extends IOPath<A>> useIO) {
     Objects.requireNonNull(resourceSupplier, "resourceSupplier must not be null");
     Objects.requireNonNull(useIO, "useIO must not be null");
 
@@ -529,9 +547,10 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * {@link #closeAfterUse} reports it.
    */
   private static <R extends AutoCloseable, A> A useThenClose(
-      Supplier<? extends R> resourceSupplier, Function<? super R, ? extends A> use) {
+      Callable<? extends R> resourceSupplier, Function<? super R, ? extends A> use) {
     R resource =
-        Objects.requireNonNull(resourceSupplier.get(), "resourceSupplier must not return null");
+        Objects.requireNonNull(
+            Callables.callUnchecked(resourceSupplier), "resourceSupplier must not return null");
     A result;
     try {
       result = use.apply(resource);
@@ -617,8 +636,9 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * stopped: an unchecked failure as it is, and a checked one wrapped in a {@link
    * VTaskExecutionException}.
    *
-   * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, and copies
-   * of its {@code InheritableThreadLocal} values, but no plain {@code ThreadLocal}.
+   * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, holds its
+   * values of registered thread-locals, and inherits its {@code InheritableThreadLocal} values, but
+   * no other plain {@code ThreadLocal}.
    *
    * <p>Example:
    *
@@ -635,7 +655,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * that comes later, while the other path stops after a failure, leaves that failure as the
    * result, and sets the interrupt status. A path that ignores interrupts holds the result back
    * until it ends; {@link #detachOnCancel()} lets the caller go on without it, though the paths
-   * then see none of the caller's bindings.
+   * then see none of the caller's bindings, nor hold its registered thread-locals.
    *
    * @param other the other IOPath to execute in parallel; must not be null
    * @param combiner the function to combine results; must not be null, and must not return null
@@ -654,16 +674,31 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   }
 
   /**
-   * Races this IOPath against another, returning the first to complete, whether it succeeds or
-   * fails.
+   * Races this IOPath against another, returning the first to succeed.
    *
-   * <p>Each runs on a virtual thread of its own. The first to complete decides the result, and the
-   * other is cancelled: it is interrupted, and the race ends once it has stopped. {@link
-   * PathOps#raceIO(java.util.List)}, like {@link VTaskPath#race}, takes the first to succeed
-   * instead.
+   * <p>Each runs on a virtual thread of its own, through {@link Par#race}. The first to succeed
+   * wins, and the other is cancelled: it is interrupted, and the race ends once it has stopped. A
+   * path that fails, even with an {@link Error}, does not end the race. If both fail, the first
+   * failure is thrown: an unchecked one as it is, and a checked one wrapped in a {@link
+   * VTaskExecutionException}.
    *
-   * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, and copies
-   * of its {@code InheritableThreadLocal} values, but no plain {@code ThreadLocal}.
+   * <p>So a timer path that throws sets no time limit: use {@link #withTimeout(Duration)}. To take
+   * the first to finish, even a failure, fork each path into {@link Scope#firstComplete()}:
+   *
+   * <pre>{@code
+   * VTask<Config> first =
+   *     Scope.<Config>firstComplete()
+   *         .fork(VTask.delay(loadFromCache::unsafeRun))
+   *         .fork(VTask.delay(loadFromDisk::unsafeRun))
+   *         .join();
+   * IOPath<Config> config = Path.io(first::run);
+   * }</pre>
+   *
+   * <p>{@link PathOps#raceIO(List)} races more than two paths.
+   *
+   * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, holds its
+   * values of registered thread-locals, and inherits its {@code InheritableThreadLocal} values, but
+   * no other plain {@code ThreadLocal}.
    *
    * <p>Example:
    *
@@ -674,25 +709,25 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * <p>If the calling thread is interrupted while it waits for the result, both paths are
    * cancelled, and the path fails, once they have stopped, with a {@link VTaskExecutionException}
    * whose cause is the {@link InterruptedException}, with the interrupt status set. An interrupt
-   * that comes later, while the losing path stops, leaves the first path's result, success or
-   * failure, and sets the interrupt status. A path that ignores interrupts holds the result back
-   * until it ends; {@link #detachOnCancel()} lets the caller go on without it, though the paths
-   * then see none of the caller's bindings.
+   * that comes later, while the losing path stops, leaves the winner's result, and sets the
+   * interrupt status. A path that ignores interrupts holds the result back until it ends; {@link
+   * #detachOnCancel()} lets the caller go on without it, though the paths then see none of the
+   * caller's bindings, nor hold its registered thread-locals.
    *
    * @param other the other IOPath to race against; must not be null
-   * @return an IOPath that returns the first result
+   * @return an IOPath that returns the first successful result
    * @throws NullPointerException if other is null
    */
   public IOPath<A> race(IOPath<A> other) {
     Objects.requireNonNull(other, "other must not be null");
 
-    VTask<A> first = Scope.<A>firstComplete().fork(asTask()).fork(other.asTask()).join();
+    VTask<A> first = Par.race(List.of(asTask(), other.asTask()));
     return new IOPath<>(IO.delay(first::run));
   }
 
   /**
-   * This path as a task, which runs it each time the task runs: for {@code Par}, {@code Scope}, a
-   * timeout, a breaker or a bulkhead, which run a task rather than a path.
+   * This path as a task, which runs it each time the task runs: for {@code Par}, a timeout, a
+   * breaker or a bulkhead, which run a task rather than a path.
    *
    * @return a task that runs this path
    */
@@ -807,9 +842,9 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * blocks where an interrupt cannot reach it, while {@code withTimeout(duration).detachOnCancel()}
    * changes nothing for that timeout.
    *
-   * <p>The fresh thread sees none of the caller's {@code ScopedValue} bindings, so neither does a
-   * path that a parallel operator in this computation forks. Read a value the computation needs
-   * before it runs, and bind it again inside.
+   * <p>The fresh thread sees none of the caller's {@code ScopedValue} bindings, nor holds its
+   * registered thread-locals, so neither does a path that a parallel operator in this computation
+   * forks. Read a value the computation needs before it runs, and bind or set it again inside.
    *
    * @return an IOPath that stops waiting for this computation when cancelled
    */
@@ -1025,22 +1060,22 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
     Objects.requireNonNull(exceptionIfAbsent, "exceptionIfAbsent must not be null");
     return via(
         a ->
-            path.getOptional(a)
-                .<IOPath<@NonNull B>>map(Path::ioPure)
-                .orElseGet(
+            Maybe.fromOptional(path.getOptional(a))
+                .fold(
                     () ->
                         Path.io(
                             () -> {
                               throw Objects.requireNonNull(
                                   exceptionIfAbsent.get(),
                                   "exceptionIfAbsent must not return null");
-                            })));
+                            }),
+                    Path::ioPure));
   }
 
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     // IO equality is based on reference since IO represents a computation
     return this == obj;
   }

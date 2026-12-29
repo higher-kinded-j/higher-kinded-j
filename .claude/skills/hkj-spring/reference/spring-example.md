@@ -54,9 +54,8 @@ public class UserService {
 
     // Returns Either: explicit about possible errors
     public Either<DomainError, User> findById(String id) {
-        // Path.optional, not Path.maybe: findById returns an Optional, and Path.maybe takes a
-        // *nullable* value, so it would bind A = Optional<User> and turn a miss into
-        // Just(Optional.empty()). That compiles, and is silently wrong.
+        // Path.optional mirrors the Optional that findById returns. Path.maybe takes it too:
+        // an empty Optional becomes Nothing.
         //
         // Type the error as the interface: toEitherPath infers the Left type from this argument,
         // so passing `new DomainError.UserNotFound(id)` inline would give Either<UserNotFound, User>.

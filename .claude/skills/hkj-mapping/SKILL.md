@@ -374,7 +374,10 @@ single-leaf specs, else recursively via the registry;
 unresolvable pairs diagnosed, failures located through the composed path `entries.items.1`). Of several specs that cover a pair the most specific nests: a spec for the exact pair
 before a generic one, `PageMapping<T>` before `CodecPageMapping<T, TDto>`; two neither of which is
 more specific are ambiguous. All generic mappings are record-to-record
-only (bean wires, `UpdateSpec` and sealed hierarchies take no generic type, even instantiated). Raw and wildcard shapes are diagnosed; array
+only (bean wires, `UpdateSpec` and sealed hierarchies take no generic type, even instantiated). The pair
+must name every type parameter the spec declares (`CircleMapping<T>` over `Circle`/`CircleDto` is refused:
+drop the `T`, and use `INSTANCE`), unless an abstract leaf over a concrete pair takes its prism from the
+caller, through `of(...)`. Raw and wildcard shapes are diagnosed; array
 arguments are concrete and unify structurally. An abstract leaf on a concrete or sealed spec is
 diagnosed (nothing defers its parser), and so is a leaf or rename declaring type parameters of
 its own: a constructor-supplied field and a stub have nowhere to declare them.
@@ -484,7 +487,9 @@ matter: it maps build-only whatever its width, derived fields included.
   (`byPath.[a, null].1` in a `Map<List<String>, String>`), a path the value under that key can
   share. A copied map reports in entry order, each key before its value; a map whose values a leaf
   converts reports every key's failures before the values', so an order-sensitive assertion such
-  as `hasFieldErrors` lists them so. A key is never copied: both sides hold the same key object.
+  as `hasFieldErrors` lists them so. A key is never copied: both sides hold the same key object,
+  as does every result of a sparse update, so do not write into one (an array, a mutable list) once
+  `parse` or `updateFrom` has read it: nothing scans it again.
   A class that fixes its own element (`class Bundle extends ArrayList<Bundle>`) is scanned one
   level into itself.
   `Iterable`, `Stream`, `Maybe` and `NonEmptyList` are not looked inside yet. A primitive array
@@ -563,15 +568,17 @@ matter: it maps build-only whatever its width, derived fields included.
   Impl passes NullAway, `List<@Nullable String>` included, and so does a leaf or spec lifted over
   one, where it builds each element as the wire declares it inside (a leaf over `List<String>`
   lifted into `List<List<@Nullable String>>` is reported: declare it over `List<@Nullable
-  String>`). NullAway still reports any component of a generic record, an array of arrays, a
-  generic spec (or a generic mix-in's leaf whose wire type names its type variable) lifted over
+  String>`). NullAway still reports any component of a generic record, the null scan of an
+  array of arrays whose rows may be null (three or more levels deep, inside a container, or in
+  a sparse update), a generic spec (or a generic mix-in's leaf whose wire type names its type variable) lifted over
   nullable elements, a leg that widens and narrows at once, a narrowing
   leg in a record of more than 16 components or in a `@MapKey` map's copied values, a
   component a leaf or spec converts whose domain type holds a `@Nullable` inside it (a
   `List<@Nullable String>` from a leaf; a key both sides declare alike passes), and a
   container handed over as it is (an `ArrayList`), or a map key, whose nullness differs,
-  though where the domain narrows a key, `parse`'s leg may pass; no declaration clears the
-  first six yet.
+  though where a leaf or spec converts a map's values and the domain narrows its key inside levels
+  declared exactly `List`, `Set`, `Collection`, `Map` or an array, `parse`'s leg and a sparse
+  update's pass; no declaration clears the first six yet.
 - **A `@Nullable` component is not handed to anything that throws on it.** The processor refuses
   one that a leaf, a nested spec or a lifted container converts (a `@MapKey` map included), a
   lifted or bridged `Optional`, a flattened record or a oneof's sealed component, and one copied
@@ -701,8 +708,10 @@ matter: it maps build-only whatever its width, derived fields included.
   names it, so a spec reading one, or a spec that is one, is refused there (`the Impl of '...'
   cannot be generated in this compilation`): build from clean, declare that type in source, or
   have its processor write it in a source set of its own, with `hkj-processor` there too where it
-  writes a spec. Where another processor writes every spec, in a later round than that type, the
-  spec waits for it instead, and its `Impl` goes missing unreported.
+  writes a spec. That includes a builder, superclass or interface of an unchanged wire bean, an
+  empty interface too. A spec nesting a refused one is refused too, naming it. Where another processor writes every spec, in a later round than that type, the
+  spec waits for it instead, and its `Impl` goes missing, unreported unless a class file names that
+  type (`generated nothing for '...'`).
 - **No component ceiling** on `parse`, the validated `patch`, or `@GenerateMerge`'s fallible
   merge: each is assembled via `Validated.fields()` ladders, chunked and combined applicatively
   past 16 legs, so a flat 20-30 field DTO maps without nesting. Error semantics are identical to
@@ -882,11 +891,11 @@ public interface SummaryMerge {
 ```
 
 A component can also resolve through a sibling `@GenerateMapping` spec; nested failures then locate
-themselves as dotted paths, e.g. `"customer.email"`. A threaded generic spec fills by the same rule a
-mapping nests it by (`PageMappingImpl.<Integer>instance()`). A merge leaves an element-mapped one
-out, and only where nothing else covers the pair refuses the fill, offering a leaf over the whole
-pair returning `XImpl.<A, ...>of(prisms).asValidatedPrism()` or a spec for
-exactly the pair (composing one in a merge is not supported yet).
+themselves as dotted paths, e.g. `"customer.email"`. A generic spec fills by the same rule a mapping
+nests it by: a threaded one through `PageMappingImpl.<Integer>instance()`, an element-mapped one
+composed from what maps each element pair. For an element-mapped spec with one abstract leaf, a leaf
+on the merge interface named after the component and typed at the **element** pair supplies the
+prism (`default ValidatedPrism<String, Integer> scores()` for a `Page<Integer> scores`).
 
 ---
 

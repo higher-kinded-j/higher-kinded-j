@@ -35,7 +35,7 @@ rewrite {
 ./gradlew rewriteRun      # apply changes
 ```
 
-If Gradle reports `Could not find org.openrewrite:rewrite-bom` for the newest plugin, use the release before it. A plugin release has at times depended on a `rewrite-bom` that had not yet reached Maven Central.
+Keep to 7.39.0 for now. If Gradle reports `Could not find org.openrewrite:rewrite-bom`, the plugin is a later release: 7.40.0 and 7.41.0 depend on a `rewrite-bom` that is not on Maven Central.
 
 ### Maven
 

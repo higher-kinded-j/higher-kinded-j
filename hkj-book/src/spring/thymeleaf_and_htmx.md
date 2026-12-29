@@ -1,14 +1,13 @@
-<!-- description: Read Maybe, Try and Validated in a Thymeleaf template with #maybe, #try and #validated, return an Either from a page controller, and let htmx swap the panel, a Left included. -->
+<!-- description: Render a Maybe or an Either in a Thymeleaf template with hkj:just and hkj:right, and return an Either from a page controller for htmx to swap in. -->
 
 # Thymeleaf and htmx: Higher-Kinded-J Types in Server-Rendered Pages
 
-_Read `Maybe`, `Try` and `Validated` in a template, and let htmx swap a page controller's `Either`, its `Left` included._
+_Render one branch of a `Maybe` or an `Either` in a template, and let htmx swap a page controller's `Either`, its `Left` included._
 
 ~~~admonish info title="What You'll Learn"
-- Add `hkj-spring-boot-thymeleaf` and read a `Maybe`, `Try` and `Validated` with `#maybe`, `#try` and `#validated`
-- Bind a `Maybe`'s value once, so a link renders only where there is a value
-- Read a `Try`'s success value or failure message
-- Read a `Validated` value or its errors, and iterate over validation errors
+- Add `hkj-spring-boot-thymeleaf`, and render a link only where a `Maybe` holds a value, with `hkj:just`
+- Render an `Either`'s value or its error, with `hkj:right` and `hkj:left`
+- Read a `Maybe`, `Try` or `Validated` inside an expression, with `#maybe`, `#try` and `#validated`
 - Return an `Either` from a page controller, and let htmx swap its `Left` in at 404
 - Serve the whole page to a visit and the panel alone to htmx
 ~~~
@@ -43,7 +42,8 @@ and reads the same value three times:
 The other way out is worse. The controller unwraps every `Maybe` to `null` before it adds it to
 the model, and the template is back to the null checks the `Maybe` was there to remove.
 
-`hkj-spring-boot-thymeleaf` gives every template a `#maybe` expression object instead.
+`hkj-spring-boot-thymeleaf` gives every template an attribute that guards and binds in one step
+instead, and expression objects that read a value inside an expression.
 
 ## Add the module {#add-the-module}
 
@@ -74,7 +74,7 @@ Or with Maven, with the `hkj-bom` imported to supply the version:
 There is nothing else to set up. The module's auto-configuration registers `HkjDialect`, and Spring
 Boot adds that dialect to the template engine it configures, in a `@WebMvcTest` slice too.
 
-## Read a `Maybe` with `#maybe` {#read-a-maybe}
+## Render one branch with `hkj:just` {#render-one-branch}
 
 The showcase's page holds a step and the steps either side of it. The first step has no previous
 step and the last has no next, so each neighbour is a `Maybe`:
@@ -85,12 +85,57 @@ step and the last has no next, so each neighbour is a `Maybe`:
 {{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleafexample/tour/StepPage.java:step_page}}
 ```
 
-The template binds each neighbour once, on a `th:block`, and renders its link only where there is a
-step to go to:
+The template renders each link only where there is a step to go to:
 
 ```html
 {{#include ../../../hkj-spring/thymeleaf-example/src/main/resources/templates/tour.html:neighbours}}
 ```
+
+`hkj:just="prev : ${page.previous}"` is written as a `th:each` is: a name, a colon and an expression.
+It reads the `Maybe` once. When that holds a step, the link renders, with the step bound to `prev` for
+its `th:href`, its `th:text` and everything inside it. When it holds none, the link is left out of the
+page.
+
+Each branch of a `Maybe` and of an `Either` has its attribute:
+
+| Attribute | Renders the element for | Binds |
+|---|---|---|
+| `hkj:just="name : ${maybe}"` | A `Maybe` that holds a value | The value |
+| `hkj:nothing="${maybe}"` | A `Maybe` that holds none | |
+| `hkj:right="name : ${either}"` | A `Right` | Its value |
+| `hkj:left="name : ${either}"` | A `Left` | Its error |
+
+Leave out the name and its colon, as in `hkj:just="${page.previous}"`, to render the element and
+bind nothing. The tour's sixth step offers each value to two elements, and one of them renders:
+
+```html
+{{#include ../../../hkj-spring/thymeleaf-example/src/main/resources/templates/demos.html:branches_demo}}
+```
+
+A `Validated` has no attributes of its own. [`#validated`](#read-a-validated) answers a `Maybe` for
+each side, which `hkj:just` takes, as in `hkj:just="problems : ${#validated.error(email)}"`.
+A `Try` has none either. [`#try`](#read-a-try) answers its value as a `Maybe`, as in
+`hkj:just="count : ${#try.value(result)}"`. An expression object for an `Either` is not supported yet.
+
+~~~admonish warning title="Thymeleaf runs th:replace and th:each before hkj:just"
+On one element, `th:replace` puts its fragment in place of the whole element, `hkj:just` included.
+The fragment then renders even for a `Nothing`, as it does beside a false `th:if`. For a `th:each`,
+the bound name is still `null`: repeating over the name renders nothing, and reading a property of it
+fails the template. Put `hkj:just` on a `th:block` around either:
+
+```html
+<th:block hkj:just="step : ${page.next}">
+  <div th:replace="~{steps :: card(${step})}"></div>
+</th:block>
+```
+
+The other way round works: `hkj:just` can read the row of a `th:each` on its own element.
+~~~
+
+## Read a `Maybe` with `#maybe` {#read-a-maybe}
+
+Use `#maybe` when the element renders either way and only the value changes: a fallback, a test, or a
+property of what the `Maybe` holds.
 
 `#maybe` has four methods:
 
@@ -110,10 +155,11 @@ step shows `orElse` and `isNothing` working:
 ```
 
 ~~~admonish warning title="Test the bound value with != null"
-Thymeleaf runs `th:if` before `th:with` on the same element. So
+[`hkj:just`](#render-one-branch) avoids two traps that `th:with` and `th:if` set. Thymeleaf runs
+`th:if` before `th:with` on the same element, so
 `<a th:with="prev=${#maybe.orNull(page.previous)}" th:if="${prev != null}">` never sees `prev`, and
-renders nothing even when there is a previous step. Bind on an enclosing `th:block`, as the showcase
-does. Test the value with `!= null`, not a bare `th:if="${prev}"`, which takes `0`, `false` or
+renders nothing even when there is a previous step. If you need `th:with`, bind on an enclosing
+`th:block`. Test the value with `!= null`, not a bare `th:if="${prev}"`, which takes `0`, `false` or
 `"off"` for no value.
 ~~~
 
@@ -129,8 +175,10 @@ A template that receives a `Try` and calls `get()` on it throws in the middle of
 | `#try.value(t)` | The `Success`'s value as a `Maybe`, empty for a `Failure` |
 | `#try.message(t)` | The `Failure`'s message as a `Maybe`, empty for a `Success`, or for a failure whose exception has no message |
 
-`value` and `message` answer a `Maybe`, so a template reads them with `#maybe`, as in
-`${#maybe.orElse(#try.message(result), 'Something went wrong')}`. `#try` answers the failure's
+`value` and `message` answer a `Maybe`. Show a failure with `th:if="${#try.isFailure(result)}"` and
+`${#maybe.orElse(#try.message(result), 'Something went wrong')}`, not with `hkj:just` on its message.
+An exception such as a `TimeoutException` often has no message, and the failure would then not show at
+all. `#try` answers the failure's
 message and not the exception, since Thymeleaf 3.1 does not let a template read a member of a JDK
 class. A page that needs more should have the controller turn the failure into a domain error first.
 The tour's fourth step shows `#try` working:
@@ -140,8 +188,6 @@ The tour's fourth step shows `#try` working:
 ```
 
 As with `#maybe`, a `null` in place of the `Try` fails the template, naming the method.
-
-Reading an `Either` in a template is not supported yet.
 
 ## Read a `Validated` with `#validated` {#read-a-validated}
 
@@ -226,8 +272,8 @@ Open `http://localhost:8082`, click through the tour, then ask for the step afte
 GitHub Codespace, the dev container forwards port 8082.
 
 ~~~admonish tip title="You can ship now"
-A template reads a `Maybe`, `Try` and `Validated` with `#maybe`, `#try` and `#validated`. A page
-controller returns its `Either` for htmx to swap in, a `Left` included. The rest of the page is for
+A template renders one branch of a `Maybe` or an `Either` with `hkj:just` and its siblings, and reads
+a value with `#maybe`, `#try` and `#validated`. A page controller returns its `Either` for htmx to swap in, a `Left` included. The rest of the page is for
 when you need it.
 ~~~
 
@@ -235,20 +281,37 @@ when you need it.
 
 ## The fine print {#the-fine-print}
 
-- **A `null` in place of a `Maybe`, `Try` or `Validated` fails the template.** Each expression method
-  names itself, and Thymeleaf adds the template and the line. For example,
-  `#maybe.isJust needs a Maybe, not null`.
+On one element, the attributes run in this order, and each can read what an earlier one binds. So an
+element with both `hkj:right` and `hkj:just` can read a `Maybe` inside an `Either`:
+
+| Order | Attributes |
+|---|---|
+| 1 | `th:insert`, `th:replace` |
+| 2 | `th:each` |
+| 3 | `hkj:right`, `hkj:left` |
+| 4 | `hkj:just`, `hkj:nothing` |
+| 5 | `th:switch`, `th:case`, `th:if`, `th:unless`, `th:object`, `th:with`, then `th:text` and the rest |
+
+- **A `null`, or a value of another type, fails the template.** An attribute quotes itself, as in
+  `hkj:just="prev : ${page.previous}" needs a Maybe, not null`. A method names itself for a `null`, and
+  SpEL reports another type. Thymeleaf adds the template and the line.
+- **A misspelt name after `hkj:` fails the template.** The message lists the names there are:
+  `hkj:rigth is not one of hkj:right, hkj:left, hkj:just, hkj:nothing`. Thymeleaf passes over a
+  misspelt prefix, as in `hjk:just`, which then guards and binds nothing.
+- **An editor may ask for a namespace.** Declare `xmlns:hkj="https://higher-kinded-j.github.io"` on
+  the `html` element, and it does not reach the page. `data-hkj-just` is the same attribute, for a
+  template that must be valid HTML.
 - **`orElse` refuses a `null` fallback, as `Maybe.orElse`'s contract asks.** The message is
   `#maybe.orElse needs a fallback, not null: use #maybe.orNull for null`.
 - **A fallback may be of another type than the value.** SpEL calls `orElse` without its type
   arguments, so `#maybe.orElse(page.previous, 'none')` answers a `Step` or the `String`.
-- **There is no `map` or `fold` on these expression objects.** Thymeleaf evaluates expressions with
-  SpEL under Spring, and SpEL has no lambda syntax, so a template cannot pass a function. `orNull`
-  with `?.` reads into a value instead.
-- **Without the dialect, `#maybe` is `null`.** A template then fails with SpEL's
-  `EL1011E: Method call: Attempted to call method isJust(...) on null context object`, which does
-  not name the module. Check that the module is on the classpath and that `hkj.thymeleaf.enabled`
-  is not `false`.
+- **There is no `map` or `fold` on these expression objects.** SpEL has no lambda syntax, so a template
+  cannot pass a function. `orNull` with `?.` reads into a value instead.
+- **Without the dialect, `hkj:just` guards and binds nothing, and `#maybe` is `null`.** An element that
+  reads a property of the bound name fails with SpEL's
+  `EL1007E: Property or field 'number' cannot be found on null`. Any other renders every time. `#maybe`
+  fails with `EL1011E: Method call: Attempted to call method isJust(...) on null context object`. Check
+  that the module is on the classpath and that `hkj.thymeleaf.enabled` is not `false`.
 - **An application that builds its own template engine adds the dialect itself.** Call
   `engine.addDialect(new HkjDialect())`.
 - **Spring's SpEL reads some of a `Maybe` without the module.** `${page.previous.just}` reads
@@ -268,7 +331,8 @@ when you need it.
 ~~~admonish tip title="See Also"
 - [Bean Validation and Views](bean_validation_and_views.md): how the starter renders a page controller's `Either`, and how a `Left` names its view
 - [Error Status Mapping](spring_boot_integration.md#error-status-mapping): every rule that gives a `Left` its status
-- [Maybe](../monads/maybe_monad.md): the type `#maybe` reads
+- [Maybe](../monads/maybe_monad.md): the type `hkj:just` and `#maybe` read
+- [Either](../monads/either_monad.md): the type `hkj:right` and `hkj:left` read
 - [Try](../monads/try_monad.md): the type `#try` reads
 - [Validated](../monads/validated_monad.md): the type `#validated` reads
 ~~~

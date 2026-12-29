@@ -17,7 +17,6 @@ dependencies {
   testImplementation(libs.spring.boot.starter.test)
   testImplementation(libs.spring.web)
   testImplementation(project(":hkj-test"))
-  testImplementation(platform(libs.junit.bom))
   testImplementation(libs.junit.jupiter)
 }
 

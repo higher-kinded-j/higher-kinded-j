@@ -16,6 +16,7 @@ import org.higherkindedj.hkt.id.Id;
 import org.higherkindedj.hkt.id.IdKind;
 import org.higherkindedj.hkt.id.IdKindHelper;
 import org.higherkindedj.hkt.id.IdMonad;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.optics.Affine;
 import org.higherkindedj.optics.Iso;
 import org.higherkindedj.optics.Lens;
@@ -796,10 +797,8 @@ public final class ForState {
           monad.flatMap(
               s -> {
                 X extracted = sourceLens.get(s);
-                return prism
-                    .getOptional(extracted)
-                    .map(a -> monad.of(targetLens.set(a, s)))
-                    .orElseGet(monad::zero);
+                return Maybe.fromOptional(prism.getOptional(extracted))
+                    .fold(monad::zero, a -> monad.of(targetLens.set(a, s)));
               },
               state);
       return new ForStateFilterableStepsImpl<>(monad, newState);
@@ -813,10 +812,8 @@ public final class ForState {
       Kind<M, S> newState =
           monad.flatMap(
               s ->
-                  extractor
-                      .apply(s)
-                      .map(a -> monad.of(targetLens.set(a, s)))
-                      .orElseGet(monad::zero),
+                  Maybe.fromOptional(extractor.apply(s))
+                      .fold(monad::zero, a -> monad.of(targetLens.set(a, s))),
               state);
       return new ForStateFilterableStepsImpl<>(monad, newState);
     }

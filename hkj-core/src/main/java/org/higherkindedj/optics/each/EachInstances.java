@@ -259,17 +259,8 @@ public final class EachInstances {
 
           Kind<F, List<A>> sequenced = IndexedTraversals.sequenceList(modifiedEffects, app);
 
-          return app.map(
-              list -> {
-                @SuppressWarnings("unchecked")
-                A[] result =
-                    (A[])
-                        java.lang.reflect.Array.newInstance(
-                            source.getClass().getComponentType(), list.size());
-                list.toArray(result);
-                return result;
-              },
-              sequenced);
+          // Fill a copy of the source, which has its component type
+          return app.map(list -> list.toArray(source.clone()), sequenced);
         }
       };
     }

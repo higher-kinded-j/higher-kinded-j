@@ -107,6 +107,19 @@ class EitherOrBothPathTest {
     }
 
     @Test
+    void getOrElseRejectsNullDefault() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> left().getOrElse(null))
+          .withMessage("defaultValue must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> right().getOrElse(null))
+          .withMessage("defaultValue must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> both().getOrElse(null))
+          .withMessage("defaultValue must not be null");
+    }
+
+    @Test
     @SuppressWarnings("DataFlowIssue") // null passed deliberately to verify rejection
     void getOrElseGetRejectsNull() {
       assertThatNullPointerException().isThrownBy(() -> right().getOrElseGet(null));

@@ -260,13 +260,13 @@ public final class IdPath<A> implements Chainable<IdPath<?>, A> {
    */
   public <B extends @Nullable Object> MaybePath<@NonNull B> focus(AffinePath<A, B> path) {
     Objects.requireNonNull(path, "path must not be null");
-    return path.getOptional(value.value()).map(Path::just).orElseGet(Path::nothing);
+    return Path.maybe(path.getOptional(value.value()));
   }
 
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof IdPath<?> other)) return false;
     return Objects.equals(value, other.value);

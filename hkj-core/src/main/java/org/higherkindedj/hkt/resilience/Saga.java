@@ -294,14 +294,24 @@ public final class Saga<A> {
     private final String stepName;
 
     SagaStepFailure(String stepName, Throwable cause) {
-      super(cause);
+      super(Objects.requireNonNull(cause, "cause must not be null"));
       this.stepName = stepName;
+    }
+
+    @Override
+    public Throwable getCause() {
+      return Objects.requireNonNull(super.getCause(), "a step failure holds its cause");
     }
   }
 
-  /** Unwraps a {@link VTaskExecutionException} to expose the original checked exception. */
+  /**
+   * Unwraps a {@link VTaskExecutionException} to expose the original checked exception. A subclass
+   * whose {@code getCause()} gives none is the failure itself.
+   */
   private static Throwable unwrap(Throwable e) {
-    return (e instanceof VTaskExecutionException vte) ? vte.getCause() : e;
+    return (e instanceof VTaskExecutionException vte)
+        ? Objects.requireNonNullElse(vte.getCause(), vte)
+        : e;
   }
 
   /**

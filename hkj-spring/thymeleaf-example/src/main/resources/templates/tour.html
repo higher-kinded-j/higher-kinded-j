@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      xmlns:hkj="https://higher-kinded-j.github.io">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -20,23 +21,19 @@
       <p class="label" th:text="|Step ${page.step.number} of ${size}|">Step 1 of 4</p>
       <h2 th:text="${page.step.title}">Title</h2>
       <p th:text="${page.step.text}">What the step says.</p>
-      <th:block th:with="demo=${#maybe.orNull(page.step.demo)}">
-        <div th:if="${demo != null}" class="demo" th:insert="~{demos :: __${demo}__}"></div>
+      <th:block hkj:just="demo : ${page.step.demo}">
+        <div class="demo" th:insert="~{demos :: __${demo}__}"></div>
       </th:block>
       <!--/* ANCHOR: neighbours */-->
       <nav>
-        <th:block th:with="prev=${#maybe.orNull(page.previous)}">
-          <a th:if="${prev != null}" class="previous"
-             th:href="@{/steps/{n}(n=${prev.number})}" th:hx-get="@{/steps/{n}(n=${prev.number})}"
-             hx-target="#panel" hx-swap="outerHTML" hx-push-url="true"
-             th:text="|&larr; ${prev.title}|">Previous</a>
-        </th:block>
-        <th:block th:with="next=${#maybe.orNull(page.next)}">
-          <a th:if="${next != null}" class="next"
-             th:href="@{/steps/{n}(n=${next.number})}" th:hx-get="@{/steps/{n}(n=${next.number})}"
-             hx-target="#panel" hx-swap="outerHTML" hx-push-url="true"
-             th:text="|${next.title} &rarr;|">Next</a>
-        </th:block>
+        <a hkj:just="prev : ${page.previous}" class="previous"
+           th:href="@{/steps/{n}(n=${prev.number})}" th:hx-get="@{/steps/{n}(n=${prev.number})}"
+           hx-target="#panel" hx-swap="outerHTML" hx-push-url="true"
+           th:text="|&larr; ${prev.title}|">Previous</a>
+        <a hkj:just="next : ${page.next}" class="next"
+           th:href="@{/steps/{n}(n=${next.number})}" th:hx-get="@{/steps/{n}(n=${next.number})}"
+           hx-target="#panel" hx-swap="outerHTML" hx-push-url="true"
+           th:text="|${next.title} &rarr;|">Next</a>
       </nav>
       <!--/* ANCHOR_END: neighbours */-->
     </th:block>

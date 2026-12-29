@@ -48,6 +48,11 @@ public final class FetchOptics {
    * The resulting optic, run through {@link FetchApplicative}, fetches each {@code A} into a {@code
    * B} (one batched dispatch over the substrate) and produces the rebuilt {@code T}.
    *
+   * <p>{@code f} runs on the elements in order. Under an applicative whose {@link
+   * Applicative#map2Lazy} stops at a failure, such as {@code Either}'s or {@code Maybe}'s, it does
+   * not run on the elements after the first one that fails. Under any other, such as {@code
+   * Validated}'s or a transformer's, it runs on every element.
+   *
    * @param <S> the source structure type
    * @param <T> the rebuilt structure type
    * @param <A> the focused element type (typically a key/identifier)
@@ -68,8 +73,7 @@ public final class FetchOptics {
         // applicative (including multi-branch ones like List).
         Kind<F, FList<B>> accumulator = applicative.of(new FList.Nil<>());
         for (A item : items) {
-          Kind<F, B> next = f.apply(item);
-          accumulator = applicative.map2(accumulator, next, FList::cons);
+          accumulator = applicative.map2Lazy(accumulator, () -> f.apply(item), FList::cons);
         }
         return applicative.map(flist -> rebuild.apply(s, flist.toList()), accumulator);
       }

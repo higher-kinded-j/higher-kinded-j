@@ -21,6 +21,7 @@ import org.higherkindedj.hkt.free.Free;
 import org.higherkindedj.hkt.free.FreeKind;
 import org.higherkindedj.hkt.free.FreeKindHelper;
 import org.higherkindedj.hkt.function.Function3;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A fluent path wrapper for {@link Free} monad computations.
@@ -411,7 +412,7 @@ public final class FreePath<F extends WitnessArity<TypeArity.Unary>, A>
   // ===== Object Methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof FreePath<?, ?> other)) return false;
     return free.equals(other.free);

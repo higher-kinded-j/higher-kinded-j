@@ -50,7 +50,7 @@ The release that first shipped each feature, with the page that teaches it.
 | `Either`, `Try`, `IO`, `Lazy`, `Reader`, `State`, `Writer` and `EitherT` | [0.1.0](release-history/earlier.md#v010-3-may-2025) | [Monads](monads/ch_intro.md) |
 | For comprehensions | [0.1.5](release-history/earlier.md#v015-12-june-2025) | [For Comprehension](functional/for_comprehension.md) |
 | The Free monad and Trampoline | [0.2.0](release-history/earlier.md#v020-21-november-2025) | [Free Monad](monads/free_monad.md) |
-| The Effect Path API | [0.2.6](release-history/earlier.md#v026-19-december-2025) | [Effect Path Overview](effect/effect_path_overview.md) |
+| The Effect Path API | [0.2.6](release-history/earlier.md#v026-19-december-2025) | [The Railway](effect/effect_path_overview.md) |
 | `ForPath` comprehensions | [0.2.8](release-history/earlier.md#v028-26-december-2025) | [ForPath Comprehension](effect/forpath_comprehension.md) |
 | `WriterT` and the MTL capability interfaces | [0.3.7](release-history/v0_3.md#v037-15-march-2026) | [WriterT](transformers/writert_transformer.md) |
 | Effect handlers: `@EffectAlgebra` and `@ComposeEffects` | [0.4.1](release-history/v0_4_1.md) | [Effect Handlers](effect/effect_handlers.md) |

@@ -52,9 +52,10 @@ public class TryMonad extends TryApplicative implements MonadError<TryKind.Witne
    * that produces the second, and flattening the result.
    *
    * <p>If {@code ma} is a {@link Try.Success}, its value is passed to the function {@code f}. If
-   * {@code f} returns a {@link Try.Success}, that becomes the result. If {@code f} throws an
-   * exception or returns a {@link Try.Failure}, that failure is captured as the result. If {@code
-   * ma} is already a {@link Try.Failure}, its error is propagated, and {@code f} is not called.
+   * {@code f} returns a {@link Try.Success}, that becomes the result. If {@code f} throws an {@link
+   * Exception} or returns a {@link Try.Failure}, that failure is captured as the result. If {@code
+   * ma} is already a {@link Try.Failure}, its error is propagated, and {@code f} is not called. An
+   * {@link Error} that {@code f} throws is not caught.
    *
    * @param <A> The value type of the first {@code Try}.
    * @param <B> The value type of the {@code Try} produced by the function {@code f}.
@@ -77,13 +78,9 @@ public class TryMonad extends TryApplicative implements MonadError<TryKind.Witne
     Try<B> resultTry =
         tryA.flatMap(
             a -> {
-              try {
-                Kind<TryKind.Witness, B> kindB = f.apply(a);
-                Validation.function().requireNonNullResult(kindB, "f", FLAT_MAP);
-                return TRY.narrow(kindB);
-              } catch (Throwable t) {
-                return Try.failure(t);
-              }
+              Kind<TryKind.Witness, B> kindB = f.apply(a);
+              Validation.function().requireNonNullResult(kindB, "f", FLAT_MAP);
+              return TRY.narrow(kindB);
             });
     return TRY.widen(resultTry);
   }
@@ -108,6 +105,9 @@ public class TryMonad extends TryApplicative implements MonadError<TryKind.Witne
    * the {@code handler} function is applied to its {@link Throwable} to produce a recovery {@code
    * Kind<TryKind.Witness, A>}. If {@code ma} is a {@link Try.Success}, it is returned unchanged.
    *
+   * <p>An {@link Exception} the handler throws becomes the new failure. An {@link Error} it throws
+   * is not caught.
+   *
    * @param <A> The type of the value.
    * @param ma The {@code Kind<TryKind.Witness, A>} that might have failed. Must not be null.
    * @param handler The non-null function that takes a {@link Throwable} and returns a new {@code
@@ -130,14 +130,10 @@ public class TryMonad extends TryApplicative implements MonadError<TryKind.Witne
     Try<A> resultTry =
         tryA.recoverWith(
             throwable -> {
-              try {
-                Kind<TryKind.Witness, A> recoveryKind = handler.apply(throwable);
-                Validation.function()
-                    .requireNonNullResult(recoveryKind, "handler", HANDLE_ERROR_WITH);
-                return TRY.narrow(recoveryKind);
-              } catch (Throwable t) {
-                return Try.failure(t);
-              }
+              Kind<TryKind.Witness, A> recoveryKind = handler.apply(throwable);
+              Validation.function()
+                  .requireNonNullResult(recoveryKind, "handler", HANDLE_ERROR_WITH);
+              return TRY.narrow(recoveryKind);
             });
     return TRY.widen(resultTry);
   }

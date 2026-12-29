@@ -5,7 +5,9 @@ package org.higherkindedj.hkt.eitherorboth;
 import static org.higherkindedj.hkt.eitherorboth.EitherOrBothKindHelper.EITHER_OR_BOTH;
 import static org.higherkindedj.hkt.util.validation.Operation.*;
 
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monad;
 import org.higherkindedj.hkt.Semigroup;
@@ -133,6 +135,37 @@ public class EitherOrBothMonad<L> extends EitherOrBothFunctor<L>
 
     EitherOrBoth<L, B> result = eobF.flatMap(semigroup, eobA::map);
     return EITHER_OR_BOTH.widen(result);
+  }
+
+  /**
+   * Combines two values as {@code map2} does, without calling {@code fb} when {@code fa} is a
+   * {@code Left}, which is then the result.
+   *
+   * @param fa The first value. Must not be null.
+   * @param fb Supplies the second value. Must not be null, even when it is not called.
+   * @param f Combines the two values. Must not be null, even when it is not called.
+   * @param <A> The type of the first value.
+   * @param <B> The type of the second value.
+   * @param <C> The type of the result.
+   * @return The combined value, or {@code fa}'s own failure. Never null.
+   * @throws NullPointerException if {@code fa}, {@code fb} or {@code f} is null, or if {@code fb}
+   *     is called and supplies null.
+   */
+  @Override
+  public <A, B, C> Kind<EitherOrBothKind.Witness<L>, C> map2Lazy(
+      Kind<EitherOrBothKind.Witness<L>, A> fa,
+      Supplier<? extends Kind<EitherOrBothKind.Witness<L>, ? extends B>> fb,
+      BiFunction<? super A, ? super B, ? extends C> f) {
+    Validation.kind().requireNonNull(fa, MAP_2_LAZY, "first");
+    Validation.function().require(fb, "fb", MAP_2_LAZY);
+    Validation.function().require(f, "combining function", MAP_2_LAZY);
+
+    if (EITHER_OR_BOTH.narrow(fa).isLeft()) {
+      @SuppressWarnings("unchecked") // a failure holds no A
+      Kind<EitherOrBothKind.Witness<L>, C> failure = (Kind<EitherOrBothKind.Witness<L>, C>) fa;
+      return failure;
+    }
+    return Monad.super.map2Lazy(fa, fb, f);
   }
 
   // map is inherited from EitherOrBothFunctor and is correct.

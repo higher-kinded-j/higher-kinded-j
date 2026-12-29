@@ -1,10 +1,13 @@
-# Advanced Effects
+<!-- description: Read shared configuration, carry state from step to step, and keep a log beside a result in Java with ReaderPath, WithStatePath and WriterPath. -->
 
+# Reader, State and Writer Paths
+
+<!-- source: J. G. Ballard, A User's Guide to the Millennium (1996); the ellipsis drops his list of institutions -->
 > *"We are surrounded by huge institutions we can never penetrate... They've
-> made themselves user-friendly, but they define the tastes to which we conform.
-> They're rather subtle, subservient tyrannies, but no less sinister for that."*
+> made themselves more user-friendly, but they define the tastes to which we
+> conform. They're rather subtle, subservient tyrannies, but no less sinister for that."*
 >
-> — J.G. Ballard
+> — J. G. Ballard, *A User's Guide to the Millennium*
 
 Ballard was describing the modern landscape of invisible systems: banks,
 networks, bureaucracies that shape our choices while remaining opaque. Software
@@ -13,7 +16,7 @@ infrastructure. These are the "institutions" your code must navigate. They're
 everywhere, they're necessary, and handling them explicitly at every call site
 creates clutter that obscures your actual logic.
 
-This chapter introduces three effect types that model these pervasive concerns:
+This page introduces three effect types that model these pervasive concerns:
 **Reader** for environment access, **State** for threaded computation state, and
 **Writer** for accumulated output. Each represents a different kind of
 computational context that you'd otherwise pass explicitly through every
@@ -48,6 +51,20 @@ Think of it as **implicit parameter passing**. Instead of threading a
 `Config` or `DatabaseConnection` through every method signature, you
 describe computations that *assume* the environment exists, then provide
 it once at the edge of your system.
+
+### In use: a quote under two configurations {#readerpath-in-use}
+
+The order service prices an order from a `PricingConfig`: the VAT rate, the delivery charge and the order value from which delivery is free. A quote gives the usual price and the members' price, and for a member delivery is always free. It reads the same configuration twice, once as it is and once changed for one reader alone:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/reader/ReaderBook.java:quote}}
+```
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/reader/ReaderBook.java:quote_outcome}}
+```
+
+`quoted` is `"53.94, or 48.00 for members"`. `toPay` is the order's total as a `Reader`. The configuration is passed once, at `run`, and no pricing step takes it as a parameter. [On a `ReaderPath`](../monads/reader_monad.md#on-a-readerpath), on the Reader page, builds this example up from the type.
 
 ### Why Reader?
 
@@ -167,7 +184,7 @@ is unaffected.
 
 If you use Spring Boot, you already have a dependency injection mechanism.
 `ReaderPath` solves a similar problem in a different way. Understanding
-where each approach shines helps you choose the right tool.
+what each does well helps you choose the right tool.
 
 | Aspect | Spring DI (`@Autowired` / constructor) | `ReaderPath<R, A>` |
 |--------|----------------------------------------|---------------------|
@@ -239,6 +256,20 @@ current state, produce a value, and update the state for subsequent steps.
 
 Unlike mutable state, `WithStatePath` keeps everything pure: the "mutation"
 is actually a transformation that produces new state values.
+
+### In use: a basket checked line by line {#withstatepath-in-use}
+
+At checkout the order service adds each line to the basket only while the total stays within a limit. Each line is handed the basket the line before it left, which is state carried from step to step with no mutable variable:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/state/StateBook.java:checkout}}
+```
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/state/StateBook.java:checkout_outcome}}
+```
+
+`receipt` is `"pay 50.00, refused [SOFA]"`. The sofa would take the basket over 100.00, so `addAll` refuses it, and the bulbs still go in. [On a `WithStatePath`](../monads/state_monad.md#on-a-withstatepath), on the State page, builds this example up from the type.
 
 ### Why State?
 
@@ -350,9 +381,23 @@ Counter finalState = computation.execState(initial);
 ## WriterPath: Accumulating Output
 
 `WriterPath<W, A>` wraps `Writer<W, A>`, representing a computation that
-produces both a value and accumulated output. The output (type `W`) is
-combined using a `Monoid`, allowing automatic aggregation of logs, metrics,
-or any combinable data.
+produces both a value and accumulated output. Outputs (type `W`) are
+joined by a [`Monoid`](../glossary/type-classes.md#monoid), which says how to
+combine two and what an empty one is.
+
+### In use: an order fulfilled, with its audit trail {#writerpath-in-use}
+
+Fulfilling an order takes several steps, and the service keeps a line for the audit trail at each. A `WriterPath` carries the lines beside the result and joins them itself. `pay` and `ship` each return a `Writer` holding the order and one audit entry. `emailCustomer` has only an entry to add, so its `Writer` holds `Unit`, and the last `map` puts the shipped order back as the result. `AUDIT` is the `Monoid` that joins the entries:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/writer/WriterBook.java:path}}
+```
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/writer/WriterBook.java:path_outcome}}
+```
+
+`fulfil` is the same three steps chained on a plain `Writer`, whose log reads `[paid, shipped, customer emailed]`, and the path gives the same `Writer`. `run()` gives that `Writer`, `value()` the result and `written()` the log. [On a `WriterPath`](../monads/writer_monad.md#on-a-writerpath), on the Writer page, builds this example up from the type.
 
 ### Why Writer?
 
@@ -579,6 +624,7 @@ provide for error handling.
 The systems remain subtle and pervasive, but no longer tyrannical.
 
 ~~~admonish tip title="See Also"
+- [RequestContext](context_request.md), [SecurityContext](context_security.md) and [Context vs ConfigContext](context_vs_config.md) - A `ReaderPath` is given its environment once, where it runs. Request data that forked tasks must also see, such as a trace id or the signed-in user, travels in a `ScopedValue` instead. The library registers the keys in `RequestContext` and `SecurityContext`; [register a key of your own](../monads/context_scoped.md#a-key-of-your-own) so that forked tasks see it too
 - [Reader Monad](../monads/reader_monad.md) - The underlying type for ReaderPath
 - [State Monad](../monads/state_monad.md) - The underlying type for WithStatePath
 - [Writer Monad](../monads/writer_monad.md) - The underlying type for WriterPath
@@ -587,5 +633,5 @@ The systems remain subtle and pervasive, but no longer tyrannical.
 
 ---
 
-**Previous:** [ForPath Traverse](forpath_traverse.md)
-**Next:** [Effect Contexts](effect_contexts.md)
+**Previous:** [Advanced Paths](advanced_topics.md)
+**Next:** [RequestContext](context_request.md)

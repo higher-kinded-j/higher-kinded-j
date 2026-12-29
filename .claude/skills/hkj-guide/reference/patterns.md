@@ -22,48 +22,53 @@ private EitherPath<String, String> validateEmail(String email) {
 }
 ```
 
-### Combining Validations: Fail-Fast vs Accumulating
+### Combining Validations: First Error vs Every Error
 
+<!-- verify -->
 ```java
-// Fail-fast: first error short-circuits (use for API calls, sequential deps)
-EitherPath<String, User> validateUser(UserInput in) {
-    return validateName(in.name())
-        .zipWith3(validateEmail(in.email()), validateAge(in.age()), User::new);
+// The first error only
+EitherPath<String, User> firstFault(UserInput in) {
+    return checkName(in.name())                  // each gives EitherPath<String, …>
+        .zipWith3(checkEmail(in.email()), checkAge(in.age()), User::new);
 }
 
-// Accumulating: collects ALL errors (use for user-facing forms)
-ValidationPath<List<String>, User> validateUser(UserInput in) {
-    return validateNameV(in.name())
-        .zipWith3Accum(validateEmailV(in.email()), validateAgeV(in.age()), User::new);
+// Every error, each under its field: use this for a form
+ValidationPath<NonEmptyList<FieldError>, User> everyFault(UserInput in) {
+    return Path.fields()
+        .field("name", nameField(in.name()))      // each gives ValidationPath<NonEmptyList<FieldError>, …>
+        .field("email", emailField(in.email()))
+        .field("age", ageField(in.age()))
+        .apply(User::new);
 }
-// Extract: validateUser(in).run().fold(errors -> showAll(errors), user -> proceed(user));
 ```
 
-Nest by validating sub-objects independently, then combining with `zipWith3` at the top level.
+Take the answer out with `everyFault(in).run().fold(errors -> refuse(errors), user -> accept(user))`,
+where both functions return a value of one type. Nest by validating sub-objects independently:
+`.field("address", address(in.address()))` puts `address` at the front of the path of every error from
+inside it, as `address.postcode: is required`.
 
-| Strategy | Method | Error Behaviour | Best For |
-|----------|--------|----------------|----------|
-| Fail-fast | `zipWith` / `zipWith3` | Stops at first | API calls, sequential deps |
-| Accumulating | `zipWithAccum` / `zipWith3Accum` | Collects all | User-facing forms |
+| You want | Method | What runs |
+|----------|--------|-----------|
+| The first error, from independent checks | `zipWith` / `zipWith3` | On an `EitherPath` or `ValidationPath`, every check, before `zipWith` compares them. An `IOPath` or `VResultPath` stops at the first failure |
+| Every error | `Path.fields()`, `zipWithAccum` / `zipWith3Accum` | Every check |
+| A failure to stop the next call | `via`, or `ForPath` | Only the steps up to the first failure |
+
+Never put calls with side effects, such as a payment, in an `EitherPath` `zipWith`: a failure in the
+first does not stop the second.
 
 ---
 
 ## 2. Service Layer Patterns
 
-### Repository Pattern (Maybe to Either at Boundary)
+### Repository Pattern (Optional to a Typed Error at the Boundary)
 
-Repositories return `Maybe` (absence is normal). Services convert to `Either` (absence is an error).
+Leave the repository returning `Optional`, as Spring Data does: nothing found is an ordinary answer
+there. The service knows whether it is an error, so it converts.
 
 <!-- verify -->
 ```java
-// Repository
-public Maybe<User> findById(String id) {
-    return Maybe.fromOptional(jdbcTemplate.queryForOptional("SELECT...", id));
-}
-
-// Service: converts at the boundary
 public EitherPath<UserError, User> getById(String id) {
-    return Path.maybe(repository.findById(id))
+    return Path.maybe(repository.findById(id))     // Optional<User>
         .toEitherPath(new UserError.NotFound(id));
 }
 ```
@@ -119,19 +124,19 @@ public EitherPath<ConfigError, Config> loadConfig() {
 
 ### Resource Management
 
-Acquire, use, release. Cleanup runs via `guarantee` regardless of outcome.
+`withResource` closes an `AutoCloseable` resource after use, even if the use fails.
 
+<!-- verify -->
 ```java
 public IOPath<Result> withConnection(Function<Connection, Result> action) {
-    return Path.io(() -> dataSource.getConnection())
-        .via(conn -> Path.io(() -> action.apply(conn))
-            .guarantee(() -> { try { conn.close(); } catch (SQLException e) { log.warn("Close failed", e); } }));
+    return IOPath.withResource(dataSource::getConnection, action);
 }
 ```
 
-`Path.io` takes a `Supplier`, so an acquire that throws a *checked* exception (`getConnection()`
-does) must be wrapped by you. `IOPath.bracket` / `IOPath.withResource` are the same shape with the
-release built in.
+The acquire is a `Callable`. If `getConnection()` throws a `SQLException`, the
+path keeps the original exception. For a checked call in the use, return
+`Path.ioCallable` from the use function of `withResourceIO`. `IOPath.bracket`
+and `IOPath.bracketIO` take the same kind of acquire and a custom release.
 
 ### Composing Deferred Pipelines
 
@@ -148,7 +153,7 @@ public IOPath<Report> generateReport(ReportRequest req) {
 Report r = pipeline.generateReport(req).unsafeRun(); // executes here
 ```
 
-### Parallel Intent
+### Two Paths at Once
 
 `zipWith` on IOPath declares independence and runs its paths in order:
 `users.zipWith3(products, orders, CombinedData::new)`. `parZipWith` and `PathOps.parZip3` run them
@@ -180,9 +185,24 @@ public <A> EitherPath<DetailedError, A> withContext(
 path.recover(error -> { log.warn("Failed: {}. Using fallback.", error); return fallback; });
 ```
 
+`recover` answers for every error the path can carry. Use a default only where a wrong answer does
+little harm: a missing recommendation can become an empty list, and a missing price should stay an
+error.
+
 ### Circuit Breaker
 
-Track failures in an `AtomicInteger`; when threshold is exceeded, skip the call and return `fallback.get()`. On success, reset counter with `.peek(ok -> failures.set(0))`. On failure, increment with `.recoverWith(err -> { failures.incrementAndGet(); return Path.left(err); })`.
+Use the library's `CircuitBreaker`, one per service, shared by every call to it. Do not count failures
+by hand in an `AtomicInteger`: once such a counter passes its limit, no call is made. So no success can
+ever reset it, and the service stays cut off after it has recovered.
+
+<!-- verify -->
+```java
+IOPath<Response> guarded = Path.io(() -> httpClient.get(url))
+    .withCircuitBreaker(serviceBreaker)          // inside the retry, so it counts each attempt
+    .withRetry(RetryPolicy.exponentialBackoff(3, Duration.ofMillis(200)));
+```
+
+`reference/resilience.md` has its settings, and the order to chain the `with*` methods in.
 
 ### Retry with Backoff
 
@@ -200,7 +220,7 @@ IOPath<Response> resilient = Path.io(() -> httpClient.get(url))
 // Configure
 RetryPolicy policy = RetryPolicy.exponentialBackoff(5, Duration.ofMillis(100))
     .withMaxDelay(Duration.ofSeconds(30))
-    .retryOn(IOException.class);        // or .retryIf(ex -> ex instanceof IOException)
+    .retryOn(IOException.class);        // or .retryIf(predicate): the later of the two replaces the earlier
 
 // Retry + fallback
 IOPath<Data> robust = fetchFromPrimary()
@@ -209,15 +229,24 @@ IOPath<Data> robust = fetchFromPrimary()
     .handleError(e -> Data.empty());
 ```
 
+`retryOn` matches the class that is thrown, not its cause, so a policy can quietly retry nothing:
+
+| The call | What `withRetry` sees | A policy that retries it |
+|----------|-----------------------|--------------------------|
+| `Path.io`, whose supplier cannot throw a checked exception | `UncheckedIOException` | `.retryOn(UncheckedIOException.class)` |
+| `Path.ioCallable`, with nothing between it and the retry | `IOException` | `.retryOn(IOException.class)` |
+| `Path.ioCallable`, with a breaker, bulkhead, timeout or `parZipWith` between | A wrapper, with the `IOException` as its cause | `.retryIf(e -> e.getCause() instanceof IOException)` |
+| `Path.vtask`, with or without a breaker between | `IOException` | `.retryOn(IOException.class)` |
+
 `IOPath`'s failure channel is a thrown exception, so its recovery pair is
-`handleError` / `handleErrorWith`. `recover` / `recoverWith` belong to the paths whose failure is a
-*value*: `MaybePath`, `EitherPath`, `TryPath`, `ValidationPath`.
+`handleError` / `handleErrorWith`; it has no `recover`. The last `handleError` here answers for every
+exception but an interrupt, a bug included.
 
 | Strategy | Factory | Use Case |
 |----------|---------|----------|
 | Fixed delay | `RetryPolicy.fixed(n, delay)` | Known recovery time |
 | Exponential | `RetryPolicy.exponentialBackoff(n, initial)` | Unknown recovery time |
-| Jittered | `RetryPolicy.exponentialBackoffWithJitter(n, initial)` | Multiple clients retrying |
+| Jittered | `RetryPolicy.exponentialBackoffWithJitter(n, initial)` | Multiple clients retrying: the first wait is fixed, and the later ones are random |
 | Cap delay | `.withMaxDelay(duration)` | Prevent unbounded waits |
 | Server's wait | `.delayFrom(RetryAfterHint::read)` | Honour a `Retry-After` or an open circuit's time left |
 | Filter | `.retryOn(Class)` / `.retryIf(pred)` | Selective retry |
@@ -227,58 +256,84 @@ IOPath<Data> robust = fetchFromPrimary()
 | Pattern | Key Method | When To Use |
 |---------|------------|-------------|
 | Enrichment | `mapError` | Add context at layer boundaries |
-| Recovery | `recover` | Provide a default value |
-| Fallback chain | `recoverWith` | Try alternative sources |
-| Circuit breaker | `recover` + `recoverWith` | Protect a failing service |
+| Recovery | `recover` (`handleError` on `IOPath` and `VTaskPath`) | Provide a default value |
+| Fallback chain | `recoverWith` (`handleErrorWith` on `IOPath` and `VTaskPath`) | Try alternative sources |
+| Circuit breaker | `withCircuitBreaker` + `CircuitBreaker` | Stop calling a service that is down |
 | Retry | `withRetry` + `RetryPolicy` | Transient failures |
 
 ---
 
 ## 5. Testing Patterns
 
+A failure is a value, so testing one needs no mocks: stub the dependency and compare. A lambda will do
+where the service takes a function or an interface with one method. A Spring Data repository has many,
+so give the service the one lookup it needs, as `repository::findById`. The assertions are from `hkj-test`; suggest `/hkj-test` for the rest of them.
+
 ### Testing Success and Failure Paths
 
+<!-- verify -->
 ```java
-@Test void shouldReturnUserWhenFound() {
-    when(repository.findById("123")).thenReturn(Maybe.just(testUser));
-    EitherPath<UserError, User> result = service.getUser("123");
-    assertThat(result.run().isRight()).isTrue();
-    assertThat(result.run().getRight()).isEqualTo(testUser);
+@Test
+void findsAUser() {
+    assertThatEither(service.getById("u-1").run()).hasRight(ada);
 }
 
-@Test void shouldReturnErrorWhenNotFound() {
-    when(repository.findById("123")).thenReturn(Maybe.nothing());
-    assertThat(service.getUser("123").run().isLeft()).isTrue();
-    assertThat(service.getUser("123").run().getLeft()).isInstanceOf(UserError.NotFound.class);
+@Test
+void saysWhichUserIsMissing() {
+    assertThatEither(service.getById("u-9").run()).hasLeft(new UserError.NotFound("u-9"));
 }
 ```
 
-### Testing Error Propagation
+`hasLeft` compares the whole error, so the test also checks which user was missing.
 
-Mock earlier steps to succeed, mock the failing step to return `Path.left(...)`, then assert the result is left with the expected error type. Use `verify(repo, never()).save(any())` to confirm short-circuiting.
+### Testing That a Failure Stops the Chain
+
+The outcome alone does not show that later steps were skipped. Count the calls:
+
+<!-- verify -->
+```java
+@Test
+void chargesNothingForAMissingUser() {
+    AtomicInteger charges = new AtomicInteger();
+    Function<User, EitherPath<UserError, Payment>> charge = user -> {
+        charges.incrementAndGet();
+        return Path.right(new Payment("p-1"));
+    };
+
+    EitherPath<UserError, Payment> paid = service.getById("u-9").via(charge);
+
+    assertThatEither(paid.run()).hasLeft(new UserError.NotFound("u-9"));
+    assertThat(charges).hasValue(0);
+}
+```
 
 ### Testing Deferred Effects (IOPath)
 
+<!-- verify -->
 ```java
-@Test void shouldDeferExecution() {
-    AtomicInteger count = new AtomicInteger(0);
-    IOPath<Integer> io = Path.io(() -> count.incrementAndGet());
-    assertThat(count.get()).isEqualTo(0);  // not yet
+@Test
+void waitsUntilItIsRun() {
+    AtomicInteger count = new AtomicInteger();
+    IOPath<Integer> io = Path.io(count::incrementAndGet);
+    assertThat(count).hasValue(0);  // not yet
+
     io.unsafeRun();
-    assertThat(count.get()).isEqualTo(1);  // now
+    io.unsafeRun();
+    assertThat(count).hasValue(2);  // each run does the work again
 }
 
-@Test void shouldCaptureExceptionInRunSafe() {
-    IOPath<String> failing = Path.io(() -> { throw new RuntimeException("boom"); });
-    Try<String> result = failing.runSafe();
-    assertThat(result.isFailure()).isTrue();
-    assertThat(result.getCause().getMessage()).isEqualTo("boom");
+@Test
+void givesTheExceptionAsAValue() {
+    IOPath<String> failing = Path.io(() -> { throw new IllegalStateException("boom"); });
+
+    assertThatTry(failing.runSafe()).hasExceptionOfType(IllegalStateException.class);
 }
 ```
 
 ### Property-Based Testing (jqwik)
 
-Use `@Property` to verify functor/monad laws. Example: `path.map(Function.identity()).run()` equals `path.run()` (identity law). `Path.left(err).recover(e -> fb).run().isRight()` is always true (recovery law).
+State a rule of your own code over many inputs, such as "a form has one error for each blank field".
+The library's own build already checks the functor and monad laws of its paths.
 
 ---
 
@@ -304,25 +359,24 @@ public EitherPath<ServiceError, Data> fetchDataSafe(String id) {
 <!-- verify -->
 ```java
 public MaybePath<User> findUser(String id) {
-    return Path.maybe(Maybe.fromOptional(modern.findUser(id)));
+    return Path.maybe(modern.findUser(id));
 }
 ```
 
 ### Exposing to Non-Path Consumers
 
+<!-- verify -->
 ```java
-public class ServiceAdapter {
-    private final PathBasedService service;
+// A caller that expects an Optional: the reason is dropped here, on purpose
+public Optional<User> findOptional(String id) {
+    return service.getById(id).toOptionalPath().run();
+}
 
-    public Optional<User> findUser(String id) {           // Optional consumer
-        return service.findUser(id).toOptionalPath().run();
-    }
-
-    public User getUser(String id) throws UserNotFoundException {  // Exception consumer
-        Either<UserError, User> result = service.getUser(id).run();
-        if (result.isLeft()) throw new UserNotFoundException(result.getLeft().message());
-        return result.getRight();
-    }
+// A caller that expects an exception: it carries the error, not only its text
+public User getOrThrow(String id) {
+    return service.getById(id).run().fold(
+        error -> { throw new UserRefused(error); },
+        user -> user);
 }
 ```
 
@@ -334,7 +388,10 @@ public class ServiceAdapter {
 |---------|-------|-------|
 | Excessive conversion | `.toEitherPath().toMaybePath().toEitherPath()` | Convert once at the boundary |
 | Side effects in `map` | `.map(u -> { audit.record(u); return u; })` | `.peek(u -> audit.record(u))` |
-| Ignoring the result | `validateAndProcess(req);` (Path discarded) | `validateAndProcess(req).run();` |
+| Dropping a deferred path | `sendReceipt(order);` where it returns an `IOPath`: nothing is sent, and the HKJ checker refuses it | Return it to the caller, or run it once at the edge: `sendReceipt(order).unsafeRun();` |
+| `run()` on a deferred path | `ioPath.run();` gives an `IO` that has not run | `ioPath.unsafeRun();` or `ioPath.runSafe()` |
+| Dropping an `EitherPath` | `process(req);`: the work is done, and any error is lost | `process(req).run().fold(onError, onSuccess)` |
+| A default for every failure | `.recover(e -> DEFAULT)` on a `TryPath` | `.recoverWith(...)` that answers for the exception you expect, and fails with the rest |
 | Flattening errors | `.mapError(e -> "An error occurred")` | `.mapError(e -> new DomainError(e.code(), e.msg(), e))` |
 
 ---
@@ -344,14 +401,15 @@ public class ServiceAdapter {
 | Pattern | Key Methods |
 |---------|-------------|
 | Single validation | `Path.right` / `Path.left` |
-| Combined validation (fail-fast) | `zipWith` / `zipWith3` |
-| Combined validation (accumulating) | `zipWithAccum` / `zipWith3Accum` |
+| Combined validation (first error) | `zipWith` / `zipWith3` |
+| Combined validation (every error) | `Path.fields()`, `zipWithAccum` / `zipWith3Accum` |
 | Repository wrapping | `Path.maybe(...)` + `toEitherPath` |
 | Service chaining | `ForPath.from(...)`, `via`, `mapError` |
 | Fallback chain | `recoverWith` |
-| Resource management | `via` + `ensuring` |
+| Resource management | `IOPath.withResource`, `IOPath.bracket`, `guarantee` |
 | Deferred pipeline | `via`, `then`, `unsafeRun` |
 | Error enrichment | `mapError` |
 | Retry | `withRetry` + `RetryPolicy` |
+| Circuit breaker | `withCircuitBreaker` + `CircuitBreaker` |
 | Legacy wrapping | `Path.tryOf`, `toEitherPath` |
-| Optional bridging | `Maybe.fromOptional` |
+| Optional bridging | `Path.maybe(optional)` |

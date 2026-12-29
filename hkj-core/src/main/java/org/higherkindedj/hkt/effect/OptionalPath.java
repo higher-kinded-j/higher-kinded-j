@@ -92,10 +92,17 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
   /**
    * Returns the contained value if present, otherwise returns the default.
    *
-   * @param defaultValue the value to return if empty
-   * @return the contained value or the default
+   * <p>A {@code null} is not a default: {@code getOrElse(null)} throws. To leave the path for code
+   * that takes {@code null}, use {@link #fold(Supplier, Function)}, as in {@code path.<@Nullable
+   * String>fold(() -> null, value -> value)}.
+   *
+   * @param defaultValue the non-null value to return if empty. Checked even when the path holds a
+   *     value.
+   * @return the contained value or the default. Never null.
+   * @throws NullPointerException if {@code defaultValue} is null.
    */
   public A getOrElse(A defaultValue) {
+    Objects.requireNonNull(defaultValue, "defaultValue must not be null");
     return value.orElse(defaultValue);
   }
 
@@ -108,8 +115,8 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
    */
   public A getOrElseGet(Supplier<? extends A> supplier) {
     Objects.requireNonNull(supplier, "supplier must not be null");
-    return value.orElseGet(
-        () -> Objects.requireNonNull(supplier.get(), "supplier must not return null"));
+    return Maybe.fromOptional(value)
+        .orElseGet(() -> Objects.requireNonNull(supplier.get(), "supplier must not return null"));
   }
 
   /**
@@ -175,9 +182,7 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
    * @return a MaybePath containing the value if present
    */
   public MaybePath<A> toMaybePath() {
-    return value
-        .<MaybePath<A>>map(a -> new MaybePath<>(Maybe.just(a)))
-        .orElseGet(() -> new MaybePath<>(Maybe.nothing()));
+    return new MaybePath<>(Maybe.fromOptional(value));
   }
 
   /**
@@ -190,9 +195,8 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
    */
   public <E> EitherPath<E, A> toEitherPath(E errorIfEmpty) {
     Objects.requireNonNull(errorIfEmpty, "errorIfEmpty must not be null");
-    return value
-        .<EitherPath<E, A>>map(a -> new EitherPath<>(Either.right(a)))
-        .orElseGet(() -> new EitherPath<>(Either.left(errorIfEmpty)));
+    return fold(
+        () -> new EitherPath<>(Either.left(errorIfEmpty)), a -> new EitherPath<>(Either.right(a)));
   }
 
   /**
@@ -220,9 +224,9 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
    */
   public <E> EitherPath<E, A> toEitherPath(Supplier<? extends E> errorSupplier) {
     Objects.requireNonNull(errorSupplier, "errorSupplier must not be null");
-    return value
-        .<EitherPath<E, A>>map(a -> new EitherPath<>(Either.right(a)))
-        .orElseGet(() -> new EitherPath<>(Either.left(suppliedError(errorSupplier))));
+    return fold(
+        () -> new EitherPath<>(Either.left(suppliedError(errorSupplier))),
+        a -> new EitherPath<>(Either.right(a)));
   }
 
   /** Holds a supplied error to the non-null contract the eager conversions enforce. */
@@ -245,9 +249,9 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
   public <E> ValidationPath<E, A> toValidationPath(E errorIfEmpty, Semigroup<E> semigroup) {
     Objects.requireNonNull(errorIfEmpty, "errorIfEmpty must not be null");
     Objects.requireNonNull(semigroup, "semigroup must not be null");
-    return value
-        .<ValidationPath<E, A>>map(a -> new ValidationPath<>(Validated.valid(a), semigroup))
-        .orElseGet(() -> new ValidationPath<>(Validated.invalid(errorIfEmpty), semigroup));
+    return fold(
+        () -> new ValidationPath<>(Validated.invalid(errorIfEmpty), semigroup),
+        a -> new ValidationPath<>(Validated.valid(a), semigroup));
   }
 
   /**
@@ -276,14 +280,18 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
       Supplier<? extends E> errorSupplier, Semigroup<E> semigroup) {
     Objects.requireNonNull(errorSupplier, "errorSupplier must not be null");
     Objects.requireNonNull(semigroup, "semigroup must not be null");
-    return value
-        .<ValidationPath<E, A>>map(a -> new ValidationPath<>(Validated.valid(a), semigroup))
-        .orElseGet(
-            () -> new ValidationPath<>(Validated.invalid(suppliedError(errorSupplier)), semigroup));
+    return fold(
+        () -> new ValidationPath<>(Validated.invalid(suppliedError(errorSupplier)), semigroup),
+        a -> new ValidationPath<>(Validated.valid(a), semigroup));
   }
 
   // ===== Composable implementation =====
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>A mapper that returns {@code null} gives an empty path.
+   */
   @Override
   public <B> OptionalPath<B> map(Function<? super A, ? extends B> mapper) {
     Objects.requireNonNull(mapper, "mapper must not be null");
@@ -299,6 +307,11 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
 
   // ===== Combinable implementation =====
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>A combiner that returns {@code null} gives an empty path, as {@link #map(Function)} does.
+   */
   @Override
   public <B, C> OptionalPath<C> zipWith(
       Combinable<? extends OptionalPath<?>, B> other,
@@ -318,11 +331,13 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
     }
 
     return new OptionalPath<>(
-        Optional.of(combiner.apply(this.value.get(), typedOther.value.get())));
+        Optional.ofNullable(combiner.apply(this.value.get(), typedOther.value.get())));
   }
 
   /**
    * Combines this path with two others using a ternary function.
+   *
+   * <p>A combiner that returns {@code null} gives an empty path, as {@link #map(Function)} does.
    *
    * @param second the second path; must not be null
    * @param third the third path; must not be null
@@ -345,7 +360,8 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
     }
 
     return new OptionalPath<>(
-        Optional.of(combiner.apply(this.value.get(), second.value.get(), third.value.get())));
+        Optional.ofNullable(
+            combiner.apply(this.value.get(), second.value.get(), third.value.get())));
   }
 
   // ===== Chainable implementation =====
@@ -474,7 +490,7 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof OptionalPath<?> other)) return false;
     return value.equals(other.value);

@@ -6,12 +6,17 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
+import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.util.InterruptedWaitReports;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
@@ -64,13 +69,75 @@ import org.jspecify.annotations.Nullable;
  * #retryTaskWithRecovery} throws it rather than start its recovery task: a cancelled retry starts
  * no new work.
  *
+ * <p>{@link #observe} watches every retry in the JVM, for metrics.
+ *
  * @see RetryPolicy
  * @see RetryExhaustedException
  */
 public final class Retry {
 
+  // Replaced, never changed, so a retry reads one consistent list without a lock
+  private static final AtomicReference<List<Observation>> OBSERVATIONS =
+      new AtomicReference<>(List.of());
+
   private Retry() {
     // Utility class - no instantiation
+  }
+
+  /**
+   * Tells an observer of every retry in the JVM, until the observation is closed.
+   *
+   * <p>The registry is one for the whole JVM, so an observer registered by one application context
+   * sees the retries of every other. Each call registers anew: an observer registered twice is told
+   * twice. An observation nobody closes lasts as long as the JVM.
+   *
+   * @param observer the observer to tell; must not be null
+   * @return the observation, which stops telling the observer when closed
+   * @throws NullPointerException if observer is null
+   */
+  public static Observation observe(RetryObserver observer) {
+    Observation observation =
+        new Observation(Objects.requireNonNull(observer, "observer must not be null"));
+    OBSERVATIONS.updateAndGet(
+        open -> Stream.concat(open.stream(), Stream.of(observation)).toList());
+    return observation;
+  }
+
+  /**
+   * An observer's place among those told of each retry, from {@link #observe}. Closing it stops the
+   * observer being told.
+   */
+  public static final class Observation implements AutoCloseable {
+
+    private final RetryObserver observer;
+
+    private Observation(RetryObserver observer) {
+      this.observer = observer;
+    }
+
+    /**
+     * Stops the observer being told of retries. A retry already telling its observers may still
+     * tell this one. Closing again does nothing.
+     */
+    @Override
+    public void close() {
+      OBSERVATIONS.updateAndGet(open -> open.stream().filter(other -> other != this).toList());
+    }
+  }
+
+  // An observer only watches. An interrupt status already set is cleared while it runs and then set
+  // again, so it neither hides the interrupt nor is cut short by it
+  private static void tell(Consumer<RetryObserver> what) {
+    for (Observation observation : OBSERVATIONS.get()) {
+      try {
+        Cleanup.withInterruptCleared(() -> what.accept(observation.observer));
+      } catch (Exception e) {
+        // Dropped, as RetryObserver says, but not an interrupt it reports, which stops the retry
+        if (reportsInterrupt(e)) {
+          Thread.currentThread().interrupt();
+        }
+      }
+    }
   }
 
   /**
@@ -81,18 +148,22 @@ public final class Retry {
    * appropriate delay.
    *
    * @param policy the retry policy; must not be null
-   * @param supplier the operation to execute; must not be null
+   * @param supplier the operation to execute; must not be null, and must not return null: a null
+   *     result fails that attempt with a {@link NullPointerException}, and the policy retries it as
+   *     any other failure
    * @param <A> the result type
-   * @return the result of the operation
+   * @return the result of the operation; never null
    * @throws RetryExhaustedException if all attempts fail, or an interrupt stops the retry
    * @throws CircuitOpenException if an open circuit stops the retry
-   * @throws NullPointerException if policy or supplier is null
+   * @throws NullPointerException if policy or supplier is null, or the supplier returns null under
+   *     a policy that does not retry that
    */
   public static <A> A execute(RetryPolicy policy, Supplier<A> supplier) {
     Objects.requireNonNull(policy, "policy must not be null");
     Objects.requireNonNull(supplier, "supplier must not be null");
     try {
-      return retrying(policy, supplier::get);
+      return retrying(
+          policy, () -> Objects.requireNonNull(supplier.get(), "supplier must not return null"));
     } catch (RuntimeException | Error e) {
       throw e;
     } catch (Throwable t) {
@@ -121,7 +192,7 @@ public final class Retry {
         policy,
         () -> {
           runnable.run();
-          return null;
+          return Unit.INSTANCE;
         });
   }
 
@@ -132,7 +203,8 @@ public final class Retry {
    *
    * @param maxAttempts maximum number of attempts
    * @param initialDelay initial delay between attempts
-   * @param supplier the operation to execute; must not be null
+   * @param supplier the operation to execute; must not be null, and must not return null (see
+   *     {@link #execute(RetryPolicy, Supplier)})
    * @param <A> the result type
    * @return the result of the operation
    * @throws RetryExhaustedException if all attempts fail, or an interrupt stops the retry
@@ -152,7 +224,8 @@ public final class Retry {
    *
    * @param maxAttempts maximum number of attempts
    * @param delay delay between attempts
-   * @param supplier the operation to execute; must not be null
+   * @param supplier the operation to execute; must not be null, and must not return null (see
+   *     {@link #execute(RetryPolicy, Supplier)})
    * @param <A> the result type
    * @return the result of the operation
    * @throws RetryExhaustedException if all attempts fail, or an interrupt stops the retry
@@ -287,6 +360,8 @@ public final class Retry {
           if (reportsInterrupt(t)) {
             Thread.currentThread().interrupt();
           }
+          int made = attempts;
+          tell(observer -> observer.onExhausted(made, t));
           // An open circuit's rejection reaches the caller as thrown, not as a retry that ran out
           if (t instanceof CircuitOpenException) {
             throw t;
@@ -308,18 +383,23 @@ public final class Retry {
         }
         Duration delay = hint.isPresent() ? hint.get() : policy.delayForAttempt(attempts);
         @Nullable Consumer<RetryEvent> listener = policy.retryListener();
-        if (listener != null) {
-          listener.accept(
+        if (listener != null || !OBSERVATIONS.get().isEmpty()) {
+          RetryEvent event =
               new RetryEvent(
                   attempts,
                   t,
                   delay,
                   Instant.now(),
-                  hint.isPresent() ? RetryEvent.DelaySource.HINT : RetryEvent.DelaySource.BACKOFF));
+                  hint.isPresent() ? RetryEvent.DelaySource.HINT : RetryEvent.DelaySource.BACKOFF);
+          // The policy's listener goes first: it may throw to stop the retry, and that is no retry
+          if (listener != null) {
+            listener.accept(event);
+          }
+          tell(observer -> observer.onRetry(event));
         }
 
         // Wait before the next attempt; an interrupt while waiting stops the retry, and so does
-        // one that arrived while the listener ran when there is no wait
+        // one that arrived while the listener or an observer ran when there is no wait
         if (!delay.isZero() && !delay.isNegative()) {
           try {
             Thread.sleep(delay);

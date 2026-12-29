@@ -106,6 +106,8 @@ The library ships `State`, `Reader` and `Writer` as types of their own, which ar
 
 A traversal's `modify` runs through `Id`, so `Id` holds whatever an element holds. `Id.of(null)` holds the null, and the monad's `map` keeps a `null` that its function returns. `IdPath` refuses one: `Path.id(null)` throws `NullPointerException`, and so does `Path.idPath` given an `Id` that holds `null`. [Values, never null](../hkts/core-concepts.md#values-never-null) sets out the rule for each type.
 
+To a nullness checker, an `Id<@Nullable String>` may hold `null` and an `Id<String>` holds none, unless `IdMonad.of` was handed one. `Applicative.of` takes a `null`, `Id` keeps it, and the checker still reads the value as non-null.
+
 ## Creating instances {#creating-instances}
 
 `Id.of(value)` wraps a value, and `Instances.monad(id()).of(value)` does the same through the instance. `Path.id(value)` starts an `IdPath`, and `Path.idPath(id)` turns an `Id` into one.
@@ -132,6 +134,7 @@ Generic code takes `Id` through its `Monad`, from `Instances.monad(id())`, which
 | A transformer's inner monad, when the code is written for any | `Id`, as in `StateT<S, IdKind.Witness, A>` |
 | A state, an environment or a log threaded through steps | [State](state_monad.md), [Reader](reader_monad.md) or [Writer](writer_monad.md) |
 | A step that cannot fail, in a chain of Paths | [`IdPath`](../glossary/effect-paths.md#idpath) |
+| A Path to hand to code written for any Path, such as a method that takes a `Composable<A>`, in a test | `IdPath`, which has no failure to set up |
 | A value in ordinary code | The value itself: `Id` adds nothing |
 
 ~~~admonish info title="Hands-On Learning"

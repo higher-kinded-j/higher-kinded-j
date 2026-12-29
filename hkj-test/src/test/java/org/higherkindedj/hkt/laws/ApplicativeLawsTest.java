@@ -5,8 +5,10 @@ package org.higherkindedj.hkt.laws;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
 
+import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.assertions.KindEquivalence;
@@ -58,6 +60,14 @@ class ApplicativeLawsTest {
   }
 
   @Test
+  @DisplayName("assertLazyMap2 passes for a lawful applicative, on a success and on a failure")
+  void lazyMap2Passes() {
+    Kind<MaybeKind.Witness, Integer> nothing = MAYBE.widen(Maybe.nothing());
+    ApplicativeLaws.assertLazyMap2(good, v, v, Integer::sum, eq);
+    ApplicativeLaws.assertLazyMap2(good, nothing, v, Integer::sum, eq);
+  }
+
+  @Test
   @DisplayName("assertIdentity fails when the applicative violates the law")
   void identityFails() {
     // BrokenApplicative whose of() always returns Nothing — ap(Nothing, v) returns Nothing
@@ -79,9 +89,19 @@ class ApplicativeLawsTest {
         .hasMessageContaining("Applicative homomorphism");
   }
 
+  @Test
+  @DisplayName("assertLazyMap2 fails when map2Lazy gives another result than map2")
+  void lazyMap2Fails() {
+    // map2 always gives Nothing here, and map2Lazy the sum
+    Applicative<MaybeKind.Witness> broken = BrokenApplicative.INSTANCE;
+    assertThatThrownBy(() -> ApplicativeLaws.assertLazyMap2(broken, v, v, Integer::sum, eq))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("Applicative lazy map2");
+  }
+
   /**
    * Applicative whose of() returns Just(value) but ap() always returns Nothing — breaks identity &
-   * interchange.
+   * interchange. Its map2Lazy() works, which breaks the law that ties it to map2.
    */
   private enum BrokenApplicative implements Applicative<MaybeKind.Witness> {
     INSTANCE;
@@ -101,6 +121,14 @@ class ApplicativeLawsTest {
     public <A, B> Kind<MaybeKind.Witness, B> ap(
         Kind<MaybeKind.Witness, ? extends Function<A, B>> ff, Kind<MaybeKind.Witness, A> fa) {
       return MAYBE.widen(Maybe.nothing());
+    }
+
+    @Override
+    public <A, B, C> Kind<MaybeKind.Witness, C> map2Lazy(
+        Kind<MaybeKind.Witness, A> fa,
+        Supplier<? extends Kind<MaybeKind.Witness, ? extends B>> fb,
+        BiFunction<? super A, ? super B, ? extends C> f) {
+      return MaybeMonad.INSTANCE.map2Lazy(fa, fb, f);
     }
   }
 }

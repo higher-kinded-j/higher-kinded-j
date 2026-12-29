@@ -24,10 +24,6 @@ import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Selective;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
-import org.higherkindedj.hkt.id.Id;
-import org.higherkindedj.hkt.id.IdKind;
-import org.higherkindedj.hkt.id.IdKindHelper;
-import org.higherkindedj.hkt.id.IdMonad;
 import org.higherkindedj.hkt.list.ListKind;
 import org.higherkindedj.hkt.list.ListKindHelper;
 import org.higherkindedj.hkt.list.ListTraverse;
@@ -58,8 +54,8 @@ public final class Traversals {
   /**
    * Modifies all targets of a {@link Traversal} using a pure, non-effectful function.
    *
-   * <p>This is a convenience method that wraps the function in the {@link Id} monad, which
-   * represents a direct, synchronous computation, and then immediately unwraps the result.
+   * <p>Delegates to {@link Traversal#modify(Function, Object)}, which runs directly on traversals
+   * that override it and falls back to {@code modifyF} through an identity applicative on others.
    *
    * @param traversal The {@code Traversal} to use.
    * @param f A pure function to apply to each focused part.
@@ -68,11 +64,9 @@ public final class Traversals {
    * @param <A> The type of the focused parts.
    * @return A new, updated source structure.
    */
-  public static <S extends @Nullable Object, A extends @Nullable Object> @Nullable S modify(
+  public static <S extends @Nullable Object, A extends @Nullable Object> S modify(
       final Traversal<S, A> traversal, final Function<A, A> f, S source) {
-    Function<A, Kind<IdKind.Witness, A>> fId = a -> Id.of(f.apply(a));
-    Kind<IdKind.Witness, S> resultInId = traversal.modifyF(fId, source, IdMonad.instance());
-    return IdKindHelper.ID.narrow(resultInId).value();
+    return traversal.modify(f, source);
   }
 
   /**
@@ -137,6 +131,11 @@ public final class Traversals {
           final Function<A, Kind<F, A>> f, final A source, final Applicative<F> applicative) {
         return predicate.test(source) ? f.apply(source) : applicative.of(source);
       }
+
+      @Override
+      public A modify(final Function<A, A> f, final A source) {
+        return predicate.test(source) ? f.apply(source) : source;
+      }
     };
   }
 
@@ -160,6 +159,11 @@ public final class Traversals {
         Kind<F, Kind<ListKind.Witness, A>> traversed =
             ListTraverse.INSTANCE.traverse(applicative, f, ListKindHelper.LIST.widen(source));
         return applicative.map(ListKindHelper.LIST::narrow, traversed);
+      }
+
+      @Override
+      public List<A> modify(final Function<A, A> f, final List<A> source) {
+        return modifyToList(f, source);
       }
     };
   }
@@ -245,6 +249,11 @@ public final class Traversals {
           final Applicative<F> applicative) {
         return traverseOptional(source, f, applicative);
       }
+
+      @Override
+      public Optional<A> modify(final Function<A, A> f, final Optional<A> source) {
+        return source.isPresent() ? Optional.ofNullable(f.apply(source.get())) : Optional.empty();
+      }
     };
   }
 
@@ -283,7 +292,43 @@ public final class Traversals {
           final Function<A, Kind<F, A>> f, final Set<A> source, final Applicative<F> applicative) {
         return traverseSet(source, f, applicative);
       }
+
+      @Override
+      public Set<A> modify(final Function<A, A> f, final Set<A> source) {
+        return modifyToSet(f, source);
+      }
     };
+  }
+
+  /**
+   * Maps a collection's elements into a fresh unmodifiable list that permits null elements. {@link
+   * Collection#toArray()} reads the source in one step, so one that another thread changes is
+   * mapped as it stood, and a {@link java.util.LinkedList} takes linear time.
+   */
+  private static <A extends @Nullable Object> List<A> modifyToList(
+      final Function<A, A> f, final Collection<A> source) {
+    @SuppressWarnings("unchecked") // holds the source's elements, then f's results
+    A[] array = (A[]) source.toArray();
+    for (int i = 0; i < array.length; i++) {
+      array[i] = f.apply(array[i]);
+    }
+    return Collections.unmodifiableList(Arrays.asList(array));
+  }
+
+  /**
+   * Maps a collection's elements into a fresh unmodifiable set in iteration order, permitting null
+   * elements and collapsing duplicates.
+   */
+  private static <A extends @Nullable Object> Set<A> modifyToSet(
+      final Function<A, A> f, final Collection<A> source) {
+    if (source.isEmpty()) {
+      return Collections.emptySet();
+    }
+    Set<A> result = LinkedHashSet.newLinkedHashSet(source.size());
+    for (A a : source) {
+      result.add(f.apply(a));
+    }
+    return Collections.unmodifiableSet(result);
   }
 
   /**
@@ -339,6 +384,14 @@ public final class Traversals {
           final Collection<A> source,
           final Applicative<F> applicative) {
         return traverseCollection(source, f, applicative);
+      }
+
+      @Override
+      public Collection<A> modify(final Function<A, A> f, final Collection<A> source) {
+        if (source instanceof Set<?>) {
+          return modifyToSet(f, source);
+        }
+        return source.isEmpty() ? List.of() : modifyToList(f, source);
       }
     };
   }
@@ -443,18 +496,20 @@ public final class Traversals {
   public static <A extends @Nullable Object> Traversal<A[], A> forArray() {
     return new Traversal<>() {
       @Override
-      @SuppressWarnings("unchecked")
       public <F extends WitnessArity<TypeArity.Unary>> Kind<F, A[]> modifyF(
           final Function<A, Kind<F, A>> f, final A[] source, final Applicative<F> applicative) {
-        // Traverse to a list, then convert back to array using the source's component type
+        // Traverse to a list, then fill a copy of the source, which has its component type
         Kind<F, List<A>> listResult = traverseArray(source, f, applicative);
-        return applicative.map(
-            list ->
-                list.toArray(
-                    (A[])
-                        java.lang.reflect.Array.newInstance(
-                            source.getClass().getComponentType(), list.size())),
-            listResult);
+        return applicative.map(list -> list.toArray(source.clone()), listResult);
+      }
+
+      @Override
+      public A[] modify(final Function<A, A> f, final A[] source) {
+        A[] result = source.clone();
+        for (int i = 0; i < result.length; i++) {
+          result[i] = f.apply(result[i]);
+        }
+        return result;
       }
     };
   }
@@ -502,6 +557,13 @@ public final class Traversals {
           final Map<K, V> source,
           final Applicative<F> applicative) {
         return traverseMapValues(source, f, applicative);
+      }
+
+      @Override
+      public Map<K, V> modify(final Function<V, V> f, final Map<K, V> source) {
+        Map<K, V> result = MapEntries.mutableCopy(source);
+        result.replaceAll((_, value) -> f.apply(value));
+        return result;
       }
     };
   }
@@ -925,6 +987,10 @@ public final class Traversals {
    * <p>This helper traverses both positions in the tuple, applying the effectful function {@code f}
    * to each element. The result is {@code F<Tuple2<B, B>>} where both effects have been sequenced.
    *
+   * <p>{@code f} runs on the first element, then on the second. Under an applicative whose {@link
+   * Applicative#map2Lazy} stops at a failure, such as {@code Either}'s, it does not run on the
+   * second when the first fails.
+   *
    * @param tuple The source tuple to traverse.
    * @param f The effectful function to apply to each element.
    * @param applicative The {@code Applicative} instance for the effect {@code F}.
@@ -942,10 +1008,8 @@ public final class Traversals {
 
     @SuppressWarnings("unchecked")
     final Kind<F, B> first = (Kind<F, B>) f.apply(tuple._1());
-    @SuppressWarnings("unchecked")
-    final Kind<F, B> second = (Kind<F, B>) f.apply(tuple._2());
 
-    return applicative.map2(first, second, Tuple2::new);
+    return applicative.map2Lazy(first, () -> f.apply(tuple._2()), Tuple2::new);
   }
 
   /**
@@ -1263,7 +1327,7 @@ public final class Traversals {
    * @param <A> The type of the focused elements (must be Comparable)
    * @return A new structure with focused elements sorted
    */
-  public static <S extends @Nullable Object, A extends Comparable<? super A>> @Nullable S sorted(
+  public static <S extends @Nullable Object, A extends Comparable<? super A>> S sorted(
       final Traversal<S, A> traversal, final S source) {
     final Lens<S, List<A>> partsLens = partsOf(traversal);
     final List<A> parts = new ArrayList<>(partsLens.get(source));
@@ -1301,7 +1365,7 @@ public final class Traversals {
    * @param <A> The type of the focused elements
    * @return A new structure with focused elements sorted
    */
-  public static <S extends @Nullable Object, A extends @Nullable Object> @Nullable S sorted(
+  public static <S extends @Nullable Object, A extends @Nullable Object> S sorted(
       final Traversal<S, A> traversal, final Comparator<? super A> comparator, final S source) {
     final Lens<S, List<A>> partsLens = partsOf(traversal);
     final List<A> parts = new ArrayList<>(partsLens.get(source));
@@ -1338,7 +1402,7 @@ public final class Traversals {
    * @param <A> The type of the focused elements
    * @return A new structure with focused elements reversed
    */
-  public static <S extends @Nullable Object, A extends @Nullable Object> @Nullable S reversed(
+  public static <S extends @Nullable Object, A extends @Nullable Object> S reversed(
       final Traversal<S, A> traversal, final S source) {
     final Lens<S, List<A>> partsLens = partsOf(traversal);
     final List<A> parts = new ArrayList<>(partsLens.get(source));
@@ -1378,7 +1442,7 @@ public final class Traversals {
    * @param <A> The type of the focused elements
    * @return A new structure with duplicate focused elements removed
    */
-  public static <S extends @Nullable Object, A extends @Nullable Object> @Nullable S distinct(
+  public static <S extends @Nullable Object, A extends @Nullable Object> S distinct(
       final Traversal<S, A> traversal, final S source) {
     final Lens<S, List<A>> partsLens = partsOf(traversal);
     final List<A> parts = partsLens.get(source);

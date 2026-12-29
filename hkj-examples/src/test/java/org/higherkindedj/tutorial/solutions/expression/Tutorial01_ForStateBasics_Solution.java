@@ -12,11 +12,13 @@ import java.util.Optional;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monad;
 import org.higherkindedj.hkt.MonadZero;
+import org.higherkindedj.hkt.expression.For;
 import org.higherkindedj.hkt.expression.ForState;
 import org.higherkindedj.hkt.id.Id;
 import org.higherkindedj.hkt.id.IdKind;
 import org.higherkindedj.hkt.id.IdKindHelper;
 import org.higherkindedj.hkt.instances.Instances;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.maybe.MaybeKind;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Prism;
@@ -407,5 +409,109 @@ public class Tutorial01_ForStateBasics_Solution {
             .yield(ctx -> ctx.orderId() + ":" + ctx.confirmationId());
 
     assertThatMaybe(MAYBE.narrow(result)).hasValue("ORD-800:CONF-ORD-800");
+  }
+
+  // --- Exercise 9 Solutions ---
+
+  record Dashboard(String user, int count, boolean ready) {}
+
+  static final Lens<Dashboard, Boolean> dashboardReadyLens =
+      Lens.of(Dashboard::ready, (d, v) -> new Dashboard(d.user(), d.count(), v));
+
+  static final Lens<Dashboard, Integer> dashboardCountLens =
+      Lens.of(Dashboard::count, (d, v) -> new Dashboard(d.user(), v, d.ready()));
+
+  /**
+   * Why this is idiomatic: The value gathered so far becomes the first state through {@code
+   * toState}. The chain can continue without unwrapping the name.
+   *
+   * <p>Alternative: Use {@code yield} to return the name, then start a separate workflow with
+   * {@code ForState.withState}.
+   *
+   * <p>Common wrong attempt: Treat the gathered name as the whole dashboard. The constructor still
+   * needs to supply the initial count and readiness.
+   */
+  @Test
+  void exercise9a_basicToStateBridge() {
+    Monad<IdKind.Witness> idMonad = Instances.monad(id());
+
+    Kind<IdKind.Witness, Dashboard> result =
+        For.from(idMonad, Id.of("Alice"))
+            .toState(name -> new Dashboard(name, 0, false))
+            .update(dashboardReadyLens, true)
+            .yield();
+
+    Dashboard dashboard = IdKindHelper.ID.unwrap(result);
+    assertThat(dashboard.user()).isEqualTo("Alice");
+    assertThat(dashboard.ready()).isTrue();
+  }
+
+  /**
+   * Why this is idiomatic: The constructor passed to {@code toState} takes one argument for each
+   * gathered value. The name and its length become the dashboard user and count.
+   *
+   * <p>Alternative: Gather the name and length in a record before starting a separate state
+   * workflow.
+   *
+   * <p>Common wrong attempt: Try to update a lens before {@code toState}. That does not compile
+   * because the comprehension has no state yet.
+   */
+  @Test
+  void exercise9b_multiValueToStateBridge() {
+    Monad<IdKind.Witness> idMonad = Instances.monad(id());
+
+    Kind<IdKind.Witness, Dashboard> result =
+        For.from(idMonad, Id.of("Bob"))
+            .from(name -> Id.of(name.length()))
+            .toState((name, count) -> new Dashboard(name, count, false))
+            .modify(dashboardCountLens, c -> c * 10)
+            .update(dashboardReadyLens, true)
+            .yield();
+
+    Dashboard dashboard = IdKindHelper.ID.unwrap(result);
+    assertThat(dashboard.user()).isEqualTo("Bob");
+    assertThat(dashboard.count()).isEqualTo(30); // 3 * 10
+    assertThat(dashboard.ready()).isTrue();
+  }
+
+  /**
+   * Why this is idiomatic: The bridge keeps the empty value supplied by the {@code MonadZero} for
+   * {@code Maybe}. This lets {@code when} stop the chain when the count is too small.
+   *
+   * <p>Alternative: Filter the gathered values before building the dashboard. Here the guard reads
+   * the count directly from the state.
+   *
+   * <p>Common wrong attempt: Use the same chain over {@code Id}. It has no empty value, so the
+   * resulting state workflow has no {@code when}.
+   */
+  @Test
+  void exercise9c_filterableToStateBridge() {
+    MonadZero<MaybeKind.Witness> maybeMonad = Instances.monadZero(maybe());
+
+    Kind<MaybeKind.Witness, Dashboard> passResult =
+        For.from(maybeMonad, MAYBE.just("Grace"))
+            .from(name -> MAYBE.just(8))
+            .toState((name, count) -> new Dashboard(name, count, false))
+            .when(d -> d.count() > 5) // guard passes
+            .update(dashboardReadyLens, true)
+            .yield();
+
+    Kind<MaybeKind.Witness, Dashboard> failResult =
+        For.from(maybeMonad, MAYBE.just("Hank"))
+            .from(name -> MAYBE.just(2))
+            .toState((name, count) -> new Dashboard(name, count, false))
+            .when(d -> d.count() > 5) // guard fails
+            .yield();
+
+    Maybe<Dashboard> pass = MAYBE.narrow(passResult);
+    assertThatMaybe(pass)
+        .isJust()
+        .hasValueSatisfying(
+            dashboard -> {
+              assertThat(dashboard.user()).isEqualTo("Grace");
+              assertThat(dashboard.ready()).isTrue();
+            });
+
+    assertThatMaybe(MAYBE.narrow(failResult)).isNothing();
   }
 }

@@ -6,6 +6,7 @@ import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Kind interface marker for the {@link Id} type in Higher-Kinded-J. Represents {@code Id} as a type
@@ -18,7 +19,7 @@ import org.jspecify.annotations.NullMarked;
  * @param <A> The type of the value wrapped by the Id.
  */
 @NullMarked
-public interface IdKind<A> extends Kind<IdKind.Witness, A> {
+public interface IdKind<A extends @Nullable Object> extends Kind<IdKind.Witness, A> {
   /**
    * The phantom type marker (witness type) for the {@link Id} type constructor. This is used as the
    * 'F' in {@code Kind<F, A>} for {@code Id}.

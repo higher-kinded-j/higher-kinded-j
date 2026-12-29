@@ -199,7 +199,7 @@ public class VStreamBenchmark {
 
   // ========== Pipeline Composition ==========
 
-  /** Multi-stage pipeline: filter then map. */
+  /** Filter then map, which run as one stage. */
   @Benchmark
   public List<Integer> pipelineFilterMap() {
     return prebuiltStream.filter(x -> x % 2 == 0).map(x -> x * 3).toList().run();
@@ -209,6 +209,52 @@ public class VStreamBenchmark {
   @Benchmark
   public List<Integer> pipelineMapFilterTake() {
     return prebuiltStream.map(x -> x * 2).filter(x -> x % 3 == 0).take(10).toList().run();
+  }
+
+  /** Map, filter, map, which run as one stage. */
+  @Benchmark
+  public List<Integer> pipelineMapFilterMap() {
+    return prebuiltStream.map(x -> x + 1).filter(x -> x % 2 == 0).map(x -> x * 3).toList().run();
+  }
+
+  /** Three flatMap calls in a row, which run as one stage. */
+  @Benchmark
+  public List<Integer> pipelineThreeFlatMaps() {
+    return prebuiltStream
+        .flatMap(x -> VStream.of(x, x * 2))
+        .flatMap(x -> VStream.of(x + 1))
+        .flatMap(x -> VStream.of(x * 3))
+        .toList()
+        .run();
+  }
+
+  /** A pipeline with a user-written, pull-only stage between library operators. */
+  @Benchmark
+  public List<Integer> pipelineWithCustomStage() {
+    return new PullOnlyStage<>(prebuiltStream.map(x -> x + 1))
+        .filter(x -> x % 2 == 0)
+        .map(x -> x * 3)
+        .toList()
+        .run();
+  }
+
+  /** Uses only the public pull/close contract, including on every continuation. */
+  private record PullOnlyStage<A>(VStream<A> upstream) implements VStream<A> {
+    @Override
+    public VTask<Step<A>> pull() {
+      return () ->
+          switch (upstream.pull().execute()) {
+            case Step.Emit<A> e -> new Step.Emit<>(e.value(), new PullOnlyStage<>(e.tail()));
+            case Step.Skip<A> s -> new Step.Skip<>(new PullOnlyStage<>(s.tail()));
+            case Step.Fail<A> f -> new Step.Fail<>(f.error(), new PullOnlyStage<>(f.tail()));
+            case Step.Done<A> _ -> new Step.Done<>();
+          };
+    }
+
+    @Override
+    public VTask<Unit> close() {
+      return upstream.close();
+    }
   }
 
   /** Deep map chain construction (lazy). */

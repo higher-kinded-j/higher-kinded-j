@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -15,7 +16,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.stream.Stream;
 import org.apache.maven.MavenExecutionException;
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Build;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.DependencyManagement;
@@ -23,6 +26,7 @@ import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
 import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -45,6 +49,17 @@ class HKJLifecycleParticipantTest {
     project = new MavenProject();
     project.setBuild(new Build());
     previewConfig = new HKJConfiguration("0.3.7", true, false, false, true);
+  }
+
+  /** Links {@code link} to {@code target}, skipping the test where the system refuses. */
+  private static Path link(Path link, Path target) throws IOException {
+    try {
+      return Files.createSymbolicLink(link, target);
+    } catch (UnsupportedOperationException | FileSystemException refused) {
+      return Assumptions.abort(
+          "no symbolic link can be made here (Windows needs Developer Mode or an administrator): "
+              + refused);
+    }
   }
 
   private Plugin compilerPlugin() {
@@ -661,7 +676,7 @@ class HKJLifecycleParticipantTest {
           throws IOException {
         MavenProject root = Sessions.project(repo.toFile());
         MavenProject module = Sessions.project(repo.resolve("module").toFile());
-        Path skills = InstalledSkills.skillsIn(repo.toFile());
+        Path skills = InstalledSkills.skillsIn(repo.toFile(), ".claude/skills");
         Files.createDirectories(skills.resolve("hkj-guide"));
 
         HKJLifecycleParticipant.reportAfterSession(
@@ -675,6 +690,114 @@ class HKJLifecycleParticipantTest {
             .singleElement()
             .asString()
             .contains(skills + " do not say which Higher-Kinded-J release they describe");
+      }
+
+      @Test
+      @DisplayName("in each folder skillsDirs names are reported, each on its own")
+      void reportedInEachFolder(@TempDir Path repo) throws IOException {
+        MavenProject root = Sessions.project(repo.toFile());
+        Plugin plugin = hkjPlugin();
+        Xpp3Dom config = new Xpp3Dom("configuration");
+        Xpp3Dom dirs = new Xpp3Dom("skillsDirs");
+        for (String folder : List.of(".claude/skills", ".agents/skills")) {
+          Xpp3Dom dir = new Xpp3Dom("skillsDir");
+          dir.setValue(folder);
+          dirs.addChild(dir);
+        }
+        config.addChild(dirs);
+        plugin.setConfiguration(config);
+        root.getBuild().addPlugin(plugin);
+        Path claude = repo.resolve(".claude/skills");
+        Path agents = repo.resolve(".agents/skills");
+        Files.createDirectories(claude.resolve("hkj-guide"));
+        Files.writeString(
+            claude.resolve(InstalledSkills.STAMP_FILE), InstalledSkills.stamp(RELEASE));
+        Files.createDirectories(agents.resolve("hkj-guide"));
+        Files.writeString(agents.resolve(InstalledSkills.STAMP_FILE), "version=0.0.1\n");
+
+        HKJLifecycleParticipant.reportAfterSession(
+            Sessions.session(repo.toFile(), root), warnings::add, infos::add);
+
+        assertThat(warnings)
+            .singleElement()
+            .asString()
+            .contains(agents + " describe Higher-Kinded-J 0.0.1");
+        assertThat(infos).isEmpty();
+      }
+
+      @Test
+      @DisplayName("left in .claude/skills, when the build names other folders, are reported")
+      void leftInClaudeSkills_whenTheBuildNamesOthers(@TempDir Path repo) throws IOException {
+        MavenProject root = Sessions.project(repo.toFile());
+        MavenProject module = Sessions.project(repo.resolve("module").toFile());
+        Plugin plugin = hkjPlugin();
+        Xpp3Dom config = new Xpp3Dom("configuration");
+        Xpp3Dom dirs = new Xpp3Dom("skillsDirs");
+        dirs.setValue(".agents/skills");
+        config.addChild(dirs);
+        plugin.setConfiguration(config);
+        root.getBuild().addPlugin(plugin);
+        Path left = repo.resolve(".claude/skills");
+        Files.createDirectories(left.resolve("hkj-guide"));
+        Files.writeString(left.resolve(InstalledSkills.STAMP_FILE), "version=0.0.1\n");
+        Path inModule = repo.resolve("module/.claude/skills");
+        Files.createDirectories(inModule.resolve("hkj-guide"));
+        MavenSession session = Sessions.session(repo.toFile(), root, module);
+
+        HKJLifecycleParticipant.reportAfterSession(session, warnings::add, infos::add);
+        HKJLifecycleParticipant.reportStrayCopies(session, infos::add);
+
+        assertThat(warnings).isEmpty();
+        assertThat(infos)
+            .hasSize(2)
+            .anySatisfy(
+                line ->
+                    assertThat(line)
+                        .contains(left + " are a copy this build no longer updates")
+                        .contains("<skillsDir>.claude/skills</skillsDir>"))
+            .anySatisfy(
+                line ->
+                    assertThat(line)
+                        .contains(inModule + " are a copy this build no longer updates")
+                        .contains("Remove the hkj-* directories")
+                        .doesNotContain("Run mvn hkj:install-skills"));
+      }
+
+      @Test
+      @DisplayName(
+          "in a module's folder the build names from the root are to reinstall, not remove")
+      void inAModulesFolderTheBuildNames_areToReinstall(@TempDir Path repo) throws IOException {
+        MavenProject root = Sessions.project(repo.toFile());
+        MavenProject module = Sessions.project(repo.resolve("module").toFile());
+        MavenProject other = Sessions.project(repo.resolve("other").toFile());
+        Plugin plugin = hkjPlugin();
+        Xpp3Dom config = new Xpp3Dom("configuration");
+        Xpp3Dom dirs = new Xpp3Dom("skillsDirs");
+        dirs.setValue(".agents/skills,module/.agents/skills,module/.claude/skills");
+        config.addChild(dirs);
+        plugin.setConfiguration(config);
+        root.getBuild().addPlugin(plugin);
+        List<Path> installed =
+            List.of(repo.resolve("module/.agents/skills"), repo.resolve("module/.claude/skills"));
+        Path left = repo.resolve("other/.agents/skills");
+        for (Path dir : Stream.concat(installed.stream(), Stream.of(left)).toList()) {
+          Files.createDirectories(dir.resolve("hkj-guide"));
+          Files.writeString(dir.resolve(InstalledSkills.STAMP_FILE), "version=0.0.1\n");
+        }
+        MavenSession session = Sessions.session(repo.toFile(), root, module, other);
+
+        HKJLifecycleParticipant.reportAfterSession(session, warnings::add, infos::add);
+        HKJLifecycleParticipant.reportStrayCopies(session, infos::add);
+
+        // The module's folders are ones to reinstall, and only the other copy is one to remove
+        assertThat(warnings)
+            .hasSize(2)
+            .anySatisfy(line -> assertThat(line).contains(installed.getFirst() + " describe"))
+            .anySatisfy(line -> assertThat(line).contains(installed.getLast() + " describe"));
+        assertThat(infos)
+            .singleElement()
+            .asString()
+            .contains(left + " are a copy this build no longer updates");
       }
 
       @Test
@@ -701,7 +824,7 @@ class HKJLifecycleParticipantTest {
         for (String dir : List.of("", "app", "lib", "web", "current")) {
           applying.add(Sessions.project(repo.resolve(dir).toFile()));
         }
-        Path skills = InstalledSkills.skillsIn(repo.toFile());
+        Path skills = InstalledSkills.skillsIn(repo.toFile(), ".claude/skills");
         Files.createDirectories(skills.resolve("hkj-guide"));
         Files.createDirectories(repo.resolve("app/.claude/skills/hkj-guide"));
         Files.createDirectories(repo.resolve("lib/.claude/skills/my-own-skill"));
@@ -713,7 +836,8 @@ class HKJLifecycleParticipantTest {
             repo.resolve("current/.claude/skills/.hkj-skills-version"),
             InstalledSkills.stamp(RELEASE));
 
-        HKJLifecycleParticipant.reportStrayCopies(applying, skills, RELEASE, infos::add);
+        HKJLifecycleParticipant.reportStrayCopies(
+            applying, List.of(skills), ".claude/skills", RELEASE, infos::add);
 
         assertThat(infos)
             .hasSize(2)
@@ -756,12 +880,13 @@ class HKJLifecycleParticipantTest {
       @DisplayName("at the root, reached through a symbolic link, are not a copy in a module")
       void atTheRoot_throughALink_areNotAStrayCopy(@TempDir Path dir) throws IOException {
         Path repo = Files.createDirectory(dir.resolve("repo"));
-        Path link = Files.createSymbolicLink(dir.resolve("link"), repo);
+        Path link = link(dir.resolve("link"), repo);
         Files.createDirectories(repo.resolve(".claude/skills/hkj-guide"));
 
         HKJLifecycleParticipant.reportStrayCopies(
             List.of(Sessions.project(link.toFile())),
-            InstalledSkills.skillsIn(repo.toFile()),
+            List.of(InstalledSkills.skillsIn(repo.toFile(), ".claude/skills")),
+            ".claude/skills",
             RELEASE,
             infos::add);
 
@@ -1162,6 +1287,42 @@ class HKJLifecycleParticipantTest {
           project, new HKJConfiguration("0.3.7", false, false, false, true));
 
       assertThat(project.getProperties().getProperty("argLine")).isNull();
+    }
+  }
+
+  @Nested
+  @DisplayName("what it tells the diagnostics goal")
+  class Marks {
+
+    @TempDir File root;
+
+    private Plugin declared() {
+      Plugin plugin = new Plugin();
+      plugin.setGroupId("io.github.higher-kinded-j");
+      plugin.setArtifactId("hkj-maven-plugin");
+      return plugin;
+    }
+
+    @Test
+    @DisplayName("marks each project it configures, whichever of them loaded the extension")
+    void marksEachProjectItConfigures() throws MavenExecutionException {
+      MavenProject extension = Sessions.project(root);
+      Plugin loaded = declared();
+      loaded.setExtensions(true);
+      extension.getBuild().addPlugin(loaded);
+      // Declared without <extensions>, and configured all the same once a sibling has loaded it
+      MavenProject sibling = Sessions.project(root);
+      sibling.getBuild().addPlugin(declared());
+      MavenProject without = Sessions.project(root);
+
+      participant.configureProjects(Sessions.session(root, extension, sibling, without), 26);
+
+      assertThat(HKJDiagnosticsMojo.hasConfigured(extension)).isTrue();
+      assertThat(HKJDiagnosticsMojo.hasConfigured(sibling)).isTrue();
+      assertThat(sibling.getDependencies())
+          .extracting(dependency -> dependency.getArtifactId())
+          .contains("hkj-core");
+      assertThat(HKJDiagnosticsMojo.hasConfigured(without)).isFalse();
     }
   }
 }

@@ -304,10 +304,10 @@ public class StreamMonad implements MonadZero<StreamKind.Witness> {
     Stream<A> concatenated =
         Stream.concat(
             streamA,
-            Stream.of((A) null)
+            Stream.of(sb)
                 .flatMap(
-                    ignored -> {
-                      Kind<StreamKind.Witness, A> kindB = sb.get();
+                    second -> {
+                      Kind<StreamKind.Witness, A> kindB = second.get();
                       Validation.function().requireNonNullResult(kindB, "sb", OR_ELSE);
                       return STREAM.narrow(kindB);
                     }));

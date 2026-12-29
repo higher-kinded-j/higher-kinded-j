@@ -163,8 +163,8 @@ The method's declared focus is held to what the traversal hands back the same wa
 
 Where the lens focus names its own type arguments outright, with no wildcard among them (a nested `List<List<?>>` still qualifies), the auto-detected composition is generated with no cast and no suppression, so javac checks it end to end. An explicit `traversal` keeps the cast, as the author's undertaking that theirs rebuilds the declared type.
 
-~~~admonish warning title="`Traversal` has no instance `modify`"
-Reads and writes through a bare `Traversal` go through the `Traversals` utility: `Traversals.getAll(traversal, source)` and `Traversals.modify(traversal, f, source)`. The instance methods are `andThen`, `filtered`, `filterBy`, `asFold`, `modifyF`, `modifyWhen` and `branch`; `asFold()` is how you reach the read side, as in `traversal.asFold().foldMap(...)`. (A `TraversalPath` from the [Focus DSL](focus_dsl.md) does carry `getAll` and `modifyAll` directly, which is often the more comfortable surface.)
+~~~admonish warning title="`Traversal` has no instance `getAll`"
+A bare `Traversal` writes with `traversal.modify(f, source)`, which `Traversals.modify(traversal, f, source)` calls. It reads through the `Traversals` utility, `Traversals.getAll(traversal, source)`, or as a `Fold`, as in `traversal.asFold().foldMap(...)`. The other instance methods are `andThen`, `filtered`, `filterBy`, `modifyF`, `modifyWhen` and `branch`. (A `TraversalPath` from the [Focus DSL](focus_dsl.md) carries both `getAll` and `modifyAll`, which is often the more comfortable surface.)
 ~~~
 
 ---
@@ -342,7 +342,7 @@ Start with `@ViaBuilder`: it is the pattern most generated code uses. Fall back 
 * **`@ViaBuilder` is the default choice**, and covers JOOQ, Lombok, AutoValue and Protobuf between them. Immutables generates both a builder and withers, so either strategy works there.
 * **Every name is overridable.** Getter, builder accessor, setter and build method can each be spelled out when a library's conventions differ, and `@ViaCopyAndSet(copyConstructor = ...)` picks between overloaded copy constructors.
 * **`@ThroughField` reaches into collection fields**, auto-detecting the traversal for a field declared as `List`, `Set`, `Collection`, `Map`, `Optional` or an array; a concrete container type is refused with the remedy named, and an explicit `traversal` covers it.
-* **`Traversal` reads and writes through `Traversals`**, not through a plain instance `modify`; `andThen`, `filtered`, `filterBy`, `asFold`, `modifyF`, `modifyWhen` and `branch` do live on the optic.
+* **A `Traversal` writes with its own `modify`, and reads through `Traversals` or `asFold()`.** `andThen`, `filtered`, `filterBy`, `modifyF`, `modifyWhen` and `branch` live on the optic too.
 * **Not everything needs a strategy.** A type that already implements `List`, `Map` or `Optional` works with the standard traversals for reads, though rebuilding the exact container type needs `forIterableCollecting`.
 ~~~
 

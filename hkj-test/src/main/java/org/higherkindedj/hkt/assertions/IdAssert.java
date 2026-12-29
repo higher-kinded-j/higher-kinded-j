@@ -31,10 +31,12 @@ import org.jspecify.annotations.Nullable;
  *
  * @param <T> The type of value held by the Id
  */
-public class IdAssert<T> extends AbstractAssert<IdAssert<T>, Kind<IdKind.Witness, T>> {
+public class IdAssert<T extends @Nullable Object>
+    extends AbstractAssert<IdAssert<T>, Kind<IdKind.Witness, T>> {
 
   /** Entry point. */
-  public static <T> IdAssert<T> assertThatId(@Nullable Kind<IdKind.Witness, T> actual) {
+  public static <T extends @Nullable Object> IdAssert<T> assertThatId(
+      @Nullable Kind<IdKind.Witness, T> actual) {
     return new IdAssert<>(actual);
   }
 

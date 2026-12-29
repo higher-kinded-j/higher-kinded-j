@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.maven;
 
+import java.util.List;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -17,8 +18,6 @@ import org.apache.maven.project.MavenProject;
  */
 abstract class AbstractHKJMojo extends AbstractMojo {
 
-  private static final String PLUGIN_KEY = "io.github.higher-kinded-j:hkj-maven-plugin";
-
   @Parameter private String version;
 
   @Parameter private Boolean preview;
@@ -26,6 +25,8 @@ abstract class AbstractHKJMojo extends AbstractMojo {
   @Parameter private Boolean spring;
 
   @Parameter private Boolean skills;
+
+  @Parameter private List<String> skillsDirs;
 
   @Parameter private Boolean pathTypeMismatch;
 
@@ -37,9 +38,7 @@ abstract class AbstractHKJMojo extends AbstractMojo {
     HKJConfiguration config;
     try {
       config =
-          project.getBuildPlugins().stream()
-              .filter(plugin -> PLUGIN_KEY.equals(plugin.getKey()))
-              .findFirst()
+          HKJLifecycleParticipant.findPlugin(project, HKJLifecycleParticipant.PLUGIN_KEY)
               .map(HKJConfiguration::fromPlugin)
               .orElseGet(HKJConfiguration::defaults);
     } catch (IllegalStateException e) {
@@ -55,6 +54,10 @@ abstract class AbstractHKJMojo extends AbstractMojo {
     warnIfDiffers("preview", preview, config.preview());
     warnIfDiffers("spring", spring, config.spring());
     warnIfDiffers("skills", skills, config.skills());
+    warnIfDiffers(
+        "skillsDirs",
+        skillsDirs == null ? null : HKJConfiguration.folders(skillsDirs),
+        config.skillsDirs());
     warnIfDiffers("pathTypeMismatch", pathTypeMismatch, config.pathTypeMismatch());
   }
 

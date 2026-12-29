@@ -19,6 +19,7 @@ import com.palantir.javapoet.WildcardTypeName;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -85,10 +86,14 @@ import org.jspecify.annotations.Nullable;
  * MaybePath}. For an endpoint whose errors carry nothing, {@code E} is {@code Unit}: the default
  * decoder reads no error body and gives {@code Left(Unit.INSTANCE)}. {@code Void} is refused as
  * either type, and as an {@code @OnStatus} error type, since a success and an error always hold a
- * value.
+ * value. Where {@code E} marks a method {@code @OnUndecodable}, the client asks it for the error of
+ * a response its decoder cannot decode, as {@link Fallback} says.
  */
 @AutoService(Processor.class)
-@SupportedAnnotationTypes("org.higherkindedj.spring.client.HkjHttpClient")
+@SupportedAnnotationTypes({
+  "org.higherkindedj.spring.client.HkjHttpClient",
+  "org.higherkindedj.spring.client.OnUndecodable"
+})
 public class HkjHttpClientProcessor extends AbstractProcessor {
 
   private static final String EITHER_PATH = "org.higherkindedj.hkt.effect.EitherPath";
@@ -193,8 +198,28 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /** A validated {@link OnStatus} override: a status code mapped to an error subtype. */
   private record StatusOverride(int status, TypeMirror errorType) {}
 
+  /**
+   * How a method's error responses are decoded, beyond its declared error type.
+   *
+   * @param overrides the method's own {@link OnStatus} mappings
+   * @param fallback what the error type says a response becomes that cannot be decoded
+   */
+  private record ErrorDecoding(List<StatusOverride> overrides, Optional<Fallback> fallback) {}
+
   /** The clients waiting for a later round. */
   private final WaitingClients waiting = new WaitingClients();
+
+  /** The types javac hides though a round has brought them. */
+  private final HiddenTypes hidden = new HiddenTypes();
+
+  /** What there is to say of the client being decided. */
+  private final Reports reports = new Reports();
+
+  /**
+   * The check of each {@code @OnUndecodable} method where it is declared, in a compilation that
+   * holds no client too: a client that declares a type this has reported says nothing more of it.
+   */
+  private final MarkedMethods marked = new MarkedMethods();
 
   /** Creates a new processor. */
   public HkjHttpClientProcessor() {}
@@ -207,19 +232,28 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /**
    * Processes each client this round can: one whose annotations, interfaces or signatures name in
    * source a type javac could not resolve waits for the round that brings it, as {@link
-   * WaitingClients} says. Nothing is written in the last round, where a client still waiting is
-   * reported.
+   * WaitingClients} says, and one refused only for such a type a class file names waits too, as
+   * {@link Restating.Refuse} says. Nothing is written in the last round. Where the rounds ran out,
+   * a client still waiting is reported for the types source names that no round brought, and
+   * refused for those a class file names. Where an error ended them, only a client waiting for no
+   * type source names is refused so. A client javac hides, or one that reads more than the name of
+   * a type javac hides, is refused with the cause, as {@link HiddenTypes} says.
    */
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+    hidden.bring(roundEnv);
+    marked.check(roundEnv, processingEnv);
     TypeElement marker = processingEnv.getElementUtils().getTypeElement(HKJ_HTTP_CLIENT);
     if (marker == null) {
       return false;
     }
     List<TypeElement> waited = waiting.resume(processingEnv);
     if (roundEnv.processingOver()) {
+      // After an error too, for a client that waits for no type source names: javac says nothing of
+      // one only a class file names.
+      waited.forEach(client -> settle(client, roundEnv));
       if (!roundEnv.errorRaised()) {
-        WaitingClients.reportStillWaiting(waited, processingEnv);
+        WaitingClients.reportStillWaiting(waited, processingEnv, hidden);
       }
       return true;
     }
@@ -230,17 +264,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
             .distinct()
             .toList();
     for (TypeElement type : clients) {
-      if (type.getKind() != ElementKind.INTERFACE) {
-        error("@HkjHttpClient can only be applied to interfaces.", type);
-        continue;
-      }
-      try {
-        if (!generateClient(type)) {
-          waiting.hold(type, processingEnv.getElementUtils());
-        }
-      } catch (RuntimeException e) {
-        // Never abort the whole round with an internal stack trace: report and move on.
-        error("Failed to generate @HkjHttpClient client: " + e, type);
+      if (!settle(type, roundEnv)) {
+        waiting.hold(type, processingEnv.getElementUtils());
       }
     }
     return true;
@@ -249,11 +274,35 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /**
    * Generates a client, or reports why it cannot be, and returns whether this round settled it:
    * false where it waits for another round.
+   *
+   * @param roundEnv the round the client is decided in; in the last, nothing is written
    */
-  private boolean generateClient(TypeElement iface) {
+  private boolean settle(TypeElement type, RoundEnvironment roundEnv) {
+    boolean settled = true;
+    if (type.getKind() != ElementKind.INTERFACE) {
+      error("@HkjHttpClient can only be applied to interfaces.", type);
+    } else if (HiddenTypes.hidden(type)) {
+      refuseHiddenClient(type);
+    } else {
+      try {
+        settled = generateClient(type, roundEnv);
+      } catch (RuntimeException e) {
+        // Never abort the whole round with an internal stack trace: report and move on.
+        error("Failed to generate @HkjHttpClient client: " + e, type);
+      }
+    }
+    reports.sendTo(
+        processingEnv.getMessager(), roundEnv.processingOver() && !roundEnv.errorRaised());
+    return settled;
+  }
+
+  /** Decides a client as {@link #settle} says, once it is known to be one javac shows. */
+  private boolean generateClient(TypeElement iface, RoundEnvironment roundEnv) {
     String packageName =
         processingEnv.getElementUtils().getPackageOf(iface).getQualifiedName().toString();
     List<ReturnInfo> infos = new ArrayList<>();
+    List<ErrorDecoding> decodings = new ArrayList<>();
+    Map<TypeElement, Optional<Fallback>> fallbacks = new HashMap<>();
     HttpExchanges.Inherited inherited =
         HttpExchanges.inheritedBy(iface, copyingInto(packageName)::springCouldRead);
     List<Copying.Carried> typeLevel = typeLevelOf(iface, inherited);
@@ -263,9 +312,20 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         ClientMethods.inheritedBy(
             iface, processingEnv.getElementUtils(), processingEnv.getTypeUtils());
     List<ClientMethod> methods = groups.stream().map(List::getFirst).toList();
-    if (!WaitingClients.awaited(
-            iface, inherited, groups.stream().flatMap(List::stream).toList(), processingEnv)
-        .isEmpty()) {
+    WaitingClients.Searched searched =
+        WaitingClients.searched(
+            iface,
+            inherited,
+            groups.stream().flatMap(List::stream).toList(),
+            processingEnv,
+            hidden);
+    if (refusesHiddenTypes(iface, searched.unshown(), groups)) {
+      return true;
+    }
+    if (!searched.awaited().isEmpty()) {
+      if (roundEnv.processingOver() && !roundEnv.errorRaised()) {
+        refuseForCompiledNames(iface, inherited, methods, packageName);
+      }
       return false;
     }
     boolean valid = !refusesTypeLevelAnnotations(iface, inherited, packageName);
@@ -281,13 +341,11 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       }
     }
     for (ClientMethod method : methods) {
+      // refuseForCompiledNames makes each check that can refuse for a type a class file names.
       if (refusesUnwritableAnnotations(iface, method, packageName)) {
         valid = false;
       }
-      ReturnInfo info =
-          refusesRawRead(iface, method) || refusesShadowedTypeParameter(iface, method)
-              ? null
-              : analyseReturnType(iface, method);
+      ReturnInfo info = readReturnType(iface, method);
       if (info == null) {
         valid = false;
       }
@@ -295,9 +353,23 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         valid = false;
       }
       infos.add(info);
+      decodings.add(
+          new ErrorDecoding(
+              readStatusOverrides(iface, method.element(), info),
+              readFallback(iface, method.element(), info, packageName, fallbacks)));
     }
-    if (!valid) {
-      // Errors already reported per offending method; skip generating an incomplete client.
+    // An @OnStatus refused for a class that may yet come holds the client too; any other, and an
+    // @OnUndecodable method, is left out of the client, beside its error.
+    if (!valid || reports.refusesForAType()) {
+      if (!roundEnv.processingOver() && reports.mayLift()) {
+        reports.drop();
+        return false;
+      }
+      // Each offending method has its errors; skip generating an incomplete client.
+      return true;
+    }
+    if (roundEnv.processingOver()) {
+      // An error elsewhere ended the build as the client's types came: too late to write it.
       return true;
     }
     warnOfIneffectiveOverrides(iface, groups, infos);
@@ -338,6 +410,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                 typeVars,
                 groups,
                 infos,
+                decodings,
                 typeLevelAnnotations),
             iface)) {
       return true;
@@ -364,6 +437,131 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
           packageName, buildConfiguration(iface, nativeName, facadeName, simpleName, group), iface);
     }
     return true;
+  }
+
+  /**
+   * Refuses, in the last round, a client that still waits for a type source names, for each type a
+   * class file names that no round brought either. {@link WaitingClients} reports only what the
+   * client waits for, and javac reports nothing about a type source does not name, so the author
+   * would otherwise hear of that one only once the other had come. It is for rounds that ran out:
+   * where an error ended them, the client may lack nothing, and {@link WaitingClients} is silent
+   * there too.
+   *
+   * <p>Only the checks that can refuse for such a type are made, and only those refusals are kept,
+   * as a check can misread a type that never came: an unresolved return type reads as one the
+   * client does not support. An {@code @OnStatus} that source writes is not read. A class it names
+   * is waited for, never refused, and javac throws where its status is a constant that never came.
+   */
+  private void refuseForCompiledNames(
+      TypeElement iface,
+      HttpExchanges.Inherited inherited,
+      List<ClientMethod> methods,
+      String packageName) {
+    refusesTypeLevelAnnotations(iface, inherited, packageName);
+    for (ClientMethod method : methods) {
+      refusesUnwritableAnnotations(iface, method, packageName);
+      ReturnInfo info = readReturnType(iface, method);
+      refusesMissingTypes(iface, method, info);
+      if (classFiles().readFrom(method.element())) {
+        readStatusOverrides(iface, method.element(), info);
+      }
+    }
+    reports.keepRefusalsForTypes();
+  }
+
+  /**
+   * Refuses a client javac hides from the processors though a round brought it, as {@link
+   * HiddenTypes} says: with none of its methods to read, the client would be written with nothing
+   * to call, where a clean build writes each method. javac gives the hidden interface no position,
+   * so it is named in full.
+   */
+  private void refuseHiddenClient(TypeElement client) {
+    error(
+        "@HkjHttpClient cannot generate the client for '"
+            + client.getQualifiedName()
+            + "' in this compilation. "
+            + HiddenTypes.why("none of its methods")
+            + " "
+            + HiddenTypes.fix(client),
+        client);
+  }
+
+  /**
+   * Reports each type javac hides that the client cannot be generated without, as {@link
+   * HiddenTypes} says, and returns whether it reported any. A type the client only restates, in a
+   * signature, is generated from its name, which javac shows, with one exception: the type of a
+   * parameter whose binding annotation gives no name. Spring binds every pair of a {@code Map}
+   * there, and one value of anything else under the parameter's name, and javac shows none of the
+   * type's supertypes to tell them apart.
+   */
+  private boolean refusesHiddenTypes(
+      TypeElement iface, List<WaitingClients.Unshown> unshown, List<List<ClientMethod>> groups) {
+    String opening =
+        "@HkjHttpClient cannot generate the client for '"
+            + iface.getQualifiedName()
+            + "' in this compilation: ";
+    List<String> refusals =
+        Stream.concat(
+                unshown.stream()
+                    .map(
+                        one ->
+                            opening
+                                + one.use()
+                                + " "
+                                + HiddenTypes.why(
+                                    "none of the type parameters, supertypes or members of '"
+                                        + one.name()
+                                        + "'")
+                                + " "
+                                + HiddenTypes.fix(one.written())),
+                // Every declaration, as the client may follow any, and one that names the binding
+                // would hide another that does not.
+                groups.stream()
+                    .flatMap(List::stream)
+                    .flatMap(
+                        method ->
+                            method.parameters().stream()
+                                .flatMap(
+                                    parameter ->
+                                        hiddenBindingRefusal(opening, method, parameter).stream())))
+            .distinct()
+            .toList();
+    refusals.forEach(refusal -> error(refusal, iface));
+    return !refusals.isEmpty();
+  }
+
+  /**
+   * The refusal of a parameter of a type javac hides whose binding annotation gives no name, or
+   * empty where the parameter is no such one.
+   */
+  private Optional<String> hiddenBindingRefusal(
+      String opening, ClientMethod method, ClientMethod.Parameter parameter) {
+    TypeMirror type = ClientMethods.erasureOf(parameter, processingEnv.getTypeUtils());
+    return hidden
+        .hiding(type)
+        .flatMap(
+            written ->
+                parameter.element().getAnnotationMirrors().stream()
+                    .filter(mirror -> needsExplicitName(mirror, parameter))
+                    .findFirst()
+                    .map(
+                        mirror ->
+                            opening
+                                + "parameter '"
+                                + parameter.name()
+                                + "' of "
+                                + method.element().getSimpleName()
+                                + " carries "
+                                + nameOf(mirror)
+                                + " with no name, which binds every pair of a Map and one value"
+                                + " of any other type. "
+                                + HiddenTypes.why(
+                                    "none of the supertypes of '"
+                                        + processingEnv.getTypeUtils().asElement(type)
+                                        + "'")
+                                + " "
+                                + HiddenTypes.fix(written)
+                                + " Or give the annotation a name, which binds one value."));
   }
 
   /**
@@ -471,6 +669,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       List<TypeVariableName> typeVars,
       List<List<ClientMethod>> groups,
       List<ReturnInfo> infos,
+      List<ErrorDecoding> decodings,
       List<AnnotationMirror> typeLevel) {
     String packageName = facadeName.packageName();
     Elements elements = processingEnv.getElementUtils();
@@ -523,7 +722,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     List<@Nullable String> decoderFields = new ArrayList<>();
     // Each decoder names its error classes, in its field's type and in the constructor that
     // builds it: as class literals, and, where it has overrides, the error type as the type
-    // argument of the chain.
+    // argument of the chain. The constructor names the error type's @OnUndecodable method too.
     Set<Lint> constructorDrawn = EnumSet.noneOf(Lint.class);
     for (int i = 0; i < methods.size(); i++) {
       ExecutableElement method = methods.get(i).element();
@@ -538,7 +737,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         fieldName = method.getSimpleName() + "Decoder" + suffix++;
       }
       TypeMirror error = Objects.requireNonNull(info.error());
-      List<StatusOverride> overrides = readStatusOverrides(iface, method, error);
+      ErrorDecoding decoding = decodings.get(i);
+      List<StatusOverride> overrides = decoding.overrides();
       builder.addField(
           FieldSpec.builder(
                   ParameterizedTypeName.get(RESPONSE_ERROR_DECODER, rawClass(error)),
@@ -554,7 +754,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       if (!overrides.isEmpty()) {
         constructorDrawn.addAll(drawnByWriting(List.of(error)));
       }
-      constructor.addStatement("this.$L = $L", fieldName, decoderExpression(error, overrides));
+      constructorDrawn.addAll(
+          Deprecations.drawnBy(decoding.fallback().stream().map(Fallback::method), elements));
+      constructor.addStatement("this.$L = $L", fieldName, decoderExpression(error, decoding));
       copy.addStatement("this.$L = client.$L", fieldName, fieldName);
       decoderFields.add(fieldName);
     }
@@ -688,9 +890,18 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /**
    * Builds the {@link ResponseErrorDecoder} expression for a method: {@code
    * decoderFactory.create(E.class)} by default, or a {@code ResponseErrorDecoders} status-dispatch
-   * chain when the method carries {@link org.higherkindedj.spring.client.OnStatus} overrides.
+   * chain when the method carries {@link org.higherkindedj.spring.client.OnStatus} overrides. The
+   * error type's {@link Fallback}, where it has one, wraps the whole of either.
    */
-  private static CodeBlock decoderExpression(TypeMirror error, List<StatusOverride> overrides) {
+  private static CodeBlock decoderExpression(TypeMirror error, ErrorDecoding decoding) {
+    CodeBlock decoder = dispatchExpression(error, decoding.overrides());
+    return decoding
+        .fallback()
+        .map(fallback -> CodeBlock.join(List.of(decoder, fallback.call(rawClass(error))), ""))
+        .orElse(decoder);
+  }
+
+  private static CodeBlock dispatchExpression(TypeMirror error, List<StatusOverride> overrides) {
     ClassName errorRaw = rawClass(error);
     if (overrides.isEmpty()) {
       return CodeBlock.of("decoderFactory.create($T.class)", errorRaw);
@@ -710,18 +921,26 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
 
   /**
    * Reads valid {@link org.higherkindedj.spring.client.OnStatus} overrides off a method, reporting
-   * each that is not, so it is read once per method.
+   * each that is not, so it is read once per method. It reads none where the method has no error
+   * type to check them against: its return type is refused, or is a {@code MaybePath}.
+   *
+   * @param info the method's return type as the analysis matched it, or null where it did not
    */
   private List<StatusOverride> readStatusOverrides(
-      TypeElement iface, ExecutableElement method, TypeMirror methodError) {
+      TypeElement iface, ExecutableElement method, @Nullable ReturnInfo info) {
+    if (info == null || info.kind() == PathKind.MAYBE) {
+      return List.of();
+    }
+    TypeMirror methodError = Objects.requireNonNull(info.error());
     List<StatusOverride> result = new ArrayList<>();
     Set<Integer> seen = new HashSet<>();
     for (OnStatus annotation : method.getAnnotationsByType(OnStatus.class)) {
       TypeMirror errorType = onStatusErrorType(annotation);
       // Checked first: the assignability check below would call a missing type not assignable.
-      Optional<String> refusal = missingTypeRefusal("@OnStatus error type", errorType, method);
+      Optional<Reports.Refusal> refusal =
+          missingTypeRefusal("@OnStatus error type", errorType, method);
       if (refusal.isPresent()) {
-        error(refusal.get(), iface, method);
+        refuse(refusal.get(), iface, method);
         continue;
       }
       if (!isConcreteClass(errorType)) {
@@ -733,7 +952,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
             method);
         continue;
       }
-      if (!processingEnv.getTypeUtils().isSubtype(errorType, methodError)) {
+      // javac shows no supertypes where it hides the method's error type, so its compile of the
+      // generated client checks the class against it.
+      if (hidden.hiding(methodError).isEmpty()
+          && !processingEnv.getTypeUtils().isSubtype(errorType, methodError)) {
         error(
             "@OnStatus error type "
                 + errorType
@@ -762,6 +984,44 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       result.add(new StatusOverride(annotation.value(), errorType));
     }
     return List.copyOf(result);
+  }
+
+  /**
+   * The method the error type marks {@code @OnUndecodable}, reporting one the generated client
+   * cannot use, unless it is already reported where it is declared. It reads none where the method
+   * has no error type: its return type is refused, or is a {@code MaybePath}.
+   *
+   * @param info the method's return type as the analysis matched it, or null where it did not
+   * @param read what each error type of this client was read as, so that one is reported once,
+   *     however many methods declare it
+   */
+  private Optional<Fallback> readFallback(
+      TypeElement iface,
+      ExecutableElement method,
+      @Nullable ReturnInfo info,
+      String packageName,
+      Map<TypeElement, Optional<Fallback>> read) {
+    if (info == null || info.kind() == PathKind.MAYBE) {
+      return Optional.empty();
+    }
+    TypeMirror error = Objects.requireNonNull(info.error());
+    return read.computeIfAbsent(
+        (TypeElement) ((DeclaredType) error).asElement(),
+        errorType ->
+            switch (Fallback.of(
+                error,
+                packageName,
+                processingEnv.getElementUtils(),
+                processingEnv.getTypeUtils())) {
+              case Fallback.None _ -> Optional.empty();
+              case Fallback.Usable(Fallback fallback) -> Optional.of(fallback);
+              case Fallback.Refused(String message, boolean ofTheType) -> {
+                if (!(ofTheType && marked.reported(errorType))) {
+                  error(message, iface, method);
+                }
+                yield Optional.empty();
+              }
+            });
   }
 
   /** Extracts the {@code error()} class of an {@link OnStatus} as a {@link TypeMirror}. */
@@ -833,11 +1093,21 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * so a deprecated one it leaves off stays on the parameter, as the only copy. A nested type's
    * name carries it after the dot, as {@code Outer.@A Inner}, where javac reads it as the type's
    * alone, so there too the parameter's copy stays.
+   *
+   * <p>An inner class is the exception among nested types. Its enclosing type is part of the type,
+   * so javac puts the annotation on the outermost type it is an inner class of, and the name is
+   * written {@code @A Outer.Inner}, annotation first, where javac reads it as the parameter's too.
+   * Where that outermost type is itself a static nested one, its name carries the annotation after
+   * a dot again, and the parameter's copy stays.
    */
   private boolean writtenWithTheType(AnnotationMirror mirror, TypeMirror type, String packageName) {
     TypeMirror first = type;
     while (first.getKind() == TypeKind.ARRAY) {
       first = ((ArrayType) first).getComponentType();
+    }
+    while (first.getKind() == TypeKind.DECLARED
+        && ((DeclaredType) first).getEnclosingType().getKind() == TypeKind.DECLARED) {
+      first = ((DeclaredType) first).getEnclosingType();
     }
     if (first.getKind() == TypeKind.DECLARED
         && ((DeclaredType) first).asElement().getEnclosingElement().getKind().isDeclaredType()) {
@@ -994,7 +1264,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       TypeElement iface, HttpExchanges.Inherited inherited, String packageName) {
     String client = iface.getSimpleName().toString();
     String declare = "declare @HttpExchange on " + client + " as the client should have it.";
-    Stream<String> inheritedRefusals =
+    Stream<Reports.Refusal> inheritedRefusals =
         switch (inherited) {
           case HttpExchanges.None _ -> Stream.empty();
           case HttpExchanges.Found(TypeElement base, List<AnnotationMirror> annotations) ->
@@ -1019,13 +1289,16 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                   TypeElement writer) ->
               switch (restating().decide(missing, writer)) {
                 case Restating.Refuse _ ->
-                    Stream.of(unreadableRefusal(iface, base, annotation, missing, writer, declare));
-                // In source the client waits for it, and javac resolved nothing an Unreadable
-                // names.
-                case Restating.Await _, Restating.Restate _ -> Stream.empty();
+                    Stream.of(
+                        new Reports.Refusal(
+                            unreadableRefusal(iface, base, annotation, missing, writer, declare),
+                            true));
+                // In source the client waits for it, one javac hides has refused the client
+                // already, and javac resolved nothing an Unreadable names.
+                case Restating.Await _, Restating.Restate _, Restating.Hidden _ -> Stream.empty();
               };
         };
-    List<String> refusals =
+    List<Reports.Refusal> refusals =
         Stream.concat(
                 refusalsOf(
                     iface,
@@ -1037,7 +1310,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                     HkjHttpClientProcessor::ownRemedy),
                 inheritedRefusals)
             .toList();
-    refusals.forEach(refusal -> error(refusal, iface));
+    refusals.forEach(refusal -> reports.refuse(refusal, refusal.message(), iface));
     return !refusals.isEmpty();
   }
 
@@ -1112,7 +1385,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                                 new Restated(
                                     "a bound of type parameter " + parameter.getSimpleName(),
                                     new ClientMethods.Written(bound, declaring))));
-    List<String> refusals =
+    List<Reports.Refusal> refusals =
         Stream.of(success, parameters, bounds)
             .flatMap(restated -> restated)
             .flatMap(
@@ -1127,7 +1400,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                                     .stream()))
             .distinct()
             .toList();
-    refusals.forEach(refusal -> error(refusal, iface, element));
+    refusals.forEach(refusal -> refuse(refusal, iface, element));
     return !refusals.isEmpty();
   }
 
@@ -1149,7 +1422,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
             + " as the client should have it.";
     Function<AnnotationSpecs.Refusable, String> remedy =
         method.declaring().equals(iface) ? HkjHttpClientProcessor::ownRemedy : _ -> redeclare;
-    List<String> refusals =
+    List<Reports.Refusal> refusals =
         Stream.concat(
                 refusalsOf(
                     iface,
@@ -1172,7 +1445,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                                 packageName,
                                 remedy)))
             .toList();
-    refusals.forEach(refusal -> error(refusal, iface, element));
+    refusals.forEach(refusal -> refuse(refusal, iface, element));
     return !refusals.isEmpty();
   }
 
@@ -1200,7 +1473,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * package cannot write at {@code place} and Spring could read, each labelled as {@code label}
    * names it.
    */
-  private Stream<String> refusalsOf(
+  private Stream<Reports.Refusal> refusalsOf(
       TypeElement iface,
       List<? extends AnnotationMirror> annotations,
       AnnotationSpecs.Place place,
@@ -1214,12 +1487,14 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                 obstacleTo(iface, annotation, place, writer, packageName, remedy)
                     .map(
                         obstacle ->
-                            "@HkjHttpClient cannot copy "
-                                + label.apply(annotation)
-                                + " onto "
-                                + nativeNameOf(iface)
-                                + ", the interface Spring proxies: "
-                                + obstacle)
+                            new Reports.Refusal(
+                                "@HkjHttpClient cannot copy "
+                                    + label.apply(annotation)
+                                    + " onto "
+                                    + nativeNameOf(iface)
+                                    + ", the interface Spring proxies: "
+                                    + obstacle.message(),
+                                obstacle.mayCome()))
                     .stream());
   }
 
@@ -1227,7 +1502,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * Why the client's package cannot write an annotation that {@code writer} carries, ending with
    * the remedy, or nothing where {@link Copying} does not refuse the client for it.
    */
-  private Optional<String> obstacleTo(
+  private Optional<Reports.Refusal> obstacleTo(
       TypeElement iface,
       AnnotationMirror annotation,
       AnnotationSpecs.Place place,
@@ -1237,37 +1512,40 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     return switch (copyingInto(packageName).decide(annotation, place, writer)) {
       case Copying.Refuse(AnnotationSpecs.Refusable reason) ->
           Optional.of(
-              switch (reason) {
-                case AnnotationSpecs.NotPublic notPublic ->
-                    itOr(notPublic.named(), annotation)
-                        + " is not public, so "
-                        + nativeNameOf(iface)
-                        + " cannot name it; "
-                        + remedy.apply(notPublic);
-                case AnnotationSpecs.Missing missing ->
-                    itOr(missing.named(), annotation)
-                        + missing.where().map(where -> ", " + where + ",").orElse("")
-                        + NOT_ON_CLASSPATH
-                        + ", or "
-                        + remedy.apply(missing);
-                case AnnotationSpecs.Skewed skewed ->
-                    skewed.type()
-                        + " on this compilation's classpath "
-                        + skewed.differs()
-                        + "; build against the version of it "
-                        + declaringTypeOf(writer).getSimpleName()
-                        + " was compiled with, or "
-                        + remedy.apply(skewed);
-                case AnnotationSpecs.UnknownTargetKind unknown ->
-                    unknown.type()
-                        + " names "
-                        + unknown.kind()
-                        + " in its @Target, an ElementType constant this JDK lacks; build against a"
-                        + " version of it made for this JDK, or "
-                        + remedy.apply(unknown);
-              });
-      // The client waits, or nothing stops the copy.
-      case Copying.Await _, Copying.Copy _, Copying.LeaveOff _ -> Optional.empty();
+              new Reports.Refusal(
+                  switch (reason) {
+                    case AnnotationSpecs.NotPublic notPublic ->
+                        itOr(notPublic.named(), annotation)
+                            + " is not public, so "
+                            + nativeNameOf(iface)
+                            + " cannot name it; "
+                            + remedy.apply(notPublic);
+                    case AnnotationSpecs.Missing missing ->
+                        itOr(missing.named(), annotation)
+                            + missing.where().map(where -> ", " + where + ",").orElse("")
+                            + NOT_ON_CLASSPATH
+                            + ", or "
+                            + remedy.apply(missing);
+                    case AnnotationSpecs.Skewed skewed ->
+                        skewed.type()
+                            + " on this compilation's classpath "
+                            + skewed.differs()
+                            + "; build against the version of it "
+                            + declaringTypeOf(writer).getSimpleName()
+                            + " was compiled with, or "
+                            + remedy.apply(skewed);
+                    case AnnotationSpecs.UnknownTargetKind unknown ->
+                        unknown.type()
+                            + " names "
+                            + unknown.kind()
+                            + " in its @Target, an ElementType constant this JDK lacks; build"
+                            + " against a version of it made for this JDK, or "
+                            + remedy.apply(unknown);
+                  },
+                  reason instanceof AnnotationSpecs.Missing));
+      // The client waits, or is refused whole for a type javac hides, or nothing stops the copy.
+      case Copying.Await _, Copying.Copy _, Copying.LeaveOff _, Copying.Hidden _ ->
+          Optional.empty();
     };
   }
 
@@ -1315,7 +1593,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
 
   /** How the client treats each type javac could not resolve. */
   private Restating restating() {
-    return new Restating(classFiles());
+    return new Restating(classFiles(), hidden);
   }
 
   /**
@@ -1492,14 +1770,15 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       Element writer,
       String packageName) {
     return switch (copyingInto(packageName).decide(annotation, place, writer)) {
-      case Copying.Copy _, Copying.Refuse _, Copying.Await _ -> true;
+      case Copying.Copy _, Copying.Refuse _, Copying.Await _, Copying.Hidden _ -> true;
       case Copying.LeaveOff _ -> false;
     };
   }
 
   /** How the client generated in {@code packageName} treats each annotation it restates. */
   private Copying copyingInto(String packageName) {
-    return new Copying(packageName, processingEnv.getElementUtils(), processingEnv.getTypeUtils());
+    return new Copying(
+        packageName, processingEnv.getElementUtils(), processingEnv.getTypeUtils(), hidden);
   }
 
   /**
@@ -1617,6 +1896,13 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     return method.declaring().getSimpleName() + "." + method.element();
   }
 
+  /** A method's return type as the client reads it, or null where the client is refused for it. */
+  private @Nullable ReturnInfo readReturnType(TypeElement iface, ClientMethod method) {
+    return refusesRawRead(iface, method) || refusesShadowedTypeParameter(iface, method)
+        ? null
+        : analyseReturnType(iface, method);
+  }
+
   private @Nullable ReturnInfo analyseReturnType(TypeElement iface, ClientMethod clientMethod) {
     ExecutableElement method = clientMethod.element();
     TypeMirror returnType = clientMethod.returnType();
@@ -1684,13 +1970,13 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     ExecutableElement method = clientMethod.element();
     TypeMirror error = typeAt(clientMethod.returnType(), kind.errorPath);
     TypeMirror success = typeAt(clientMethod.returnType(), kind.successPath);
-    Optional<String> refusal =
+    Optional<Reports.Refusal> refusal =
         missingTypeRefusal(
             "@HkjHttpClient error type",
             error,
             ClientMethods.writerOf(clientMethod, kind.errorPath));
     if (refusal.isPresent()) {
-      error(refusal.get(), iface, method);
+      refuse(refusal.get(), iface, method);
       return null;
     }
     if (error.getKind() == TypeKind.TYPEVAR) {
@@ -1799,17 +2085,20 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
 
   /**
    * The refusal of a type that {@code writer} names at {@code place}, where {@link Restating}
-   * refuses the client for it: a class file names it and this compilation's classpath lacks it.
-   * Empty where javac resolved the type, and where source names one it could not, as the client
-   * then waits for a round to bring it.
+   * refuses the client for it: a class file names it and no round has brought it. Whether the
+   * client is told so now or waits is decided once all its refusals are known, as {@link
+   * Reports#mayLift} says. Empty where javac resolved the type, where source names one it could
+   * not, as the client then waits for a round to bring it, and for one javac hides, which the
+   * client restates by name.
    *
    * @param place how the refusal opens, naming where the type stands
    */
-  private Optional<String> missingTypeRefusal(String place, TypeMirror type, Element writer) {
+  private Optional<Reports.Refusal> missingTypeRefusal(
+      String place, TypeMirror type, Element writer) {
     return switch (restating().decide(type, writer)) {
       case Restating.Refuse(DeclaredType missing) ->
-          Optional.of(place + " " + missing + NOT_ON_CLASSPATH + ".");
-      case Restating.Await _, Restating.Restate _ -> Optional.empty();
+          Optional.of(new Reports.Refusal(place + " " + missing + NOT_ON_CLASSPATH + ".", true));
+      case Restating.Await _, Restating.Restate _, Restating.Hidden _ -> Optional.empty();
     };
   }
 
@@ -2076,47 +2365,49 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   }
 
   private void error(String message, TypeElement type) {
-    processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, message, type);
+    reports.add(Diagnostic.Kind.ERROR, message, type);
   }
 
   private void error(String message, TypeElement iface, ExecutableElement method) {
-    report(Diagnostic.Kind.ERROR, message, iface, method);
+    reports.add(Diagnostic.Kind.ERROR, wordedAt(message, iface, method), placeOf(iface, method));
+  }
+
+  private void refuse(Reports.Refusal refusal, TypeElement iface, ExecutableElement method) {
+    reports.refuse(refusal, wordedAt(refusal.message(), iface, method), placeOf(iface, method));
   }
 
   private void warn(String message, TypeElement iface, ExecutableElement method) {
-    report(Diagnostic.Kind.WARNING, message, iface, method);
+    reports.add(Diagnostic.Kind.WARNING, wordedAt(message, iface, method), placeOf(iface, method));
   }
 
   /**
-   * Reports a problem with one of a client's methods somewhere the author can navigate to.
+   * Where a problem with one of a client's methods is reported, somewhere the author can navigate
+   * to.
    *
    * <p>A method the client declares is reported at its declaration. An inherited method is reported
-   * on the client interface, naming the method and the interface it came from: one read from a
-   * compiled dependency has no file and no line of its own, and a base compiled alongside follows
-   * the same rule, so where an inherited method's problem appears never depends on how its base was
-   * built.
+   * on the client interface, naming the method and the interface it came from, as {@link #wordedAt}
+   * does: one read from a compiled dependency has no file and no line of its own, and a base
+   * compiled alongside follows the same rule, so where an inherited method's problem appears never
+   * depends on how its base was built.
    */
-  private void report(
-      Diagnostic.Kind kind, String message, TypeElement iface, ExecutableElement method) {
+  private static Element placeOf(TypeElement iface, ExecutableElement method) {
+    return iface.equals(method.getEnclosingElement()) ? method : iface;
+  }
+
+  /** A problem with one of a client's methods, as it is worded at {@link #placeOf}. */
+  private static String wordedAt(String message, TypeElement iface, ExecutableElement method) {
     Element declaring = method.getEnclosingElement();
-    if (iface.equals(declaring)) {
-      processingEnv.getMessager().printMessage(kind, message, method);
-    } else {
-      processingEnv
-          .getMessager()
-          .printMessage(
-              kind,
-              "'"
-                  + method.getSimpleName()
-                  + "', inherited from '"
-                  + declaring.getSimpleName()
-                  + "': "
-                  + message,
-              iface);
-    }
+    return iface.equals(declaring)
+        ? message
+        : "'"
+            + method.getSimpleName()
+            + "', inherited from '"
+            + declaring.getSimpleName()
+            + "': "
+            + message;
   }
 
   private void note(String message, TypeElement type) {
-    processingEnv.getMessager().printMessage(Diagnostic.Kind.NOTE, message, type);
+    reports.add(Diagnostic.Kind.NOTE, message, type);
   }
 }

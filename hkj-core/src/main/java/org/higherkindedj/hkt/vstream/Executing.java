@@ -64,7 +64,17 @@ final class Executing {
    */
   static <A> VStream.Step<A> pulledUnlessInterrupted(VStream<A> stream) throws Throwable {
     stopIfInterrupted();
-    return executed(stream.pull());
+    // Keep fallback at the original call depth: another helper can retain a finaliser's pull task.
+    return stream instanceof SteppedStream<A> direct
+        ? direct.checkedStep()
+        : executed(stream.pull());
+  }
+
+  /** Runs a direct library step, or the public pull of a custom or not-yet-converted stage. */
+  static <A> VStream.Step<A> pulled(VStream<A> stream) throws Throwable {
+    return stream instanceof SteppedStream<A> direct
+        ? direct.checkedStep()
+        : executed(stream.pull());
   }
 
   /**

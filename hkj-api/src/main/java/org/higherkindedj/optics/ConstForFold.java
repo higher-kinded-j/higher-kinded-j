@@ -61,7 +61,7 @@ record ConstForFold<M, A extends @Nullable Object>(M value)
   static <M> Applicative<Witness<M>> applicative(Monoid<M> monoid) {
     return new Applicative<>() {
       @Override
-      public <A> Kind<Witness<M>, A> of(A value) {
+      public <A> Kind<Witness<M>, A> of(@Nullable A value) {
         return new ConstForFold<>(monoid.empty());
       }
 

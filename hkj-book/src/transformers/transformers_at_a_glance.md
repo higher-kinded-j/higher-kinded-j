@@ -16,7 +16,7 @@ A one-page reference card for every monad transformer in Higher-Kinded-J. Use th
 | Transformer | Wraps | MonadError? | Path Type | MTL Capability |
 |-------------|-------|-------------|-----------|----------------|
 | `EitherT<F, L, R>`   | `Kind<F, Either<L, R>>` | yes (`L`)    | [`EitherPath<E, A>`](../effect/path_either.md) | - |
-| `OptionalT<F, A>`    | `Kind<F, Optional<A>>`  | yes (`Unit`) | [`OptionalPath<A>`](../effect/path_optional.md) | - |
+| `OptionalT<F, A>`    | `Kind<F, Optional<A>>`  | yes (`Unit`) | [`OptionalPath<A>`](../effect/path_maybe.md#optionalpath) | - |
 | `MaybeT<F, A>`       | `Kind<F, Maybe<A>>`     | yes (`Unit`) | [`MaybePath<A>`](../effect/path_maybe.md) | - |
 | `ReaderT<F, R, A>`   | `R -> Kind<F, A>`       | no           | [`ReaderPath<R, A>`](../effect/advanced_effects.md) | [`MonadReader`](mtl_reader.md) |
 | `StateT<S, F, A>`    | `S -> Kind<F, (S, A)>`  | no           | [`WithStatePath<S, A>`](../effect/advanced_effects.md) | [`MonadState`](mtl_state.md) |
@@ -28,7 +28,7 @@ A one-page reference card for every monad transformer in Higher-Kinded-J. Use th
 
 ## Factory Methods
 
-Every transformer exposes a small set of static factories. The names follow a consistent shape: `lift` for outer-monad values, `fromKind` for already-nested values, and a primitive constructor for each effect-specific case.
+Every transformer exposes a small set of static factories. The names follow a consistent shape: `liftF` for outer-monad values, `fromKind` for already-nested values, and a primitive constructor for each effect-specific case.
 
 ### EitherT
 
@@ -65,7 +65,7 @@ Every transformer exposes a small set of static factories. The names follow a co
 | Factory | Produces |
 |---------|----------|
 | `ReaderT.of(r -> fa)`                    | from `R -> Kind<F, A>` |
-| `ReaderT.lift(monad, fa)`                | environment ignored, returns `F<A>` |
+| `ReaderT.liftF(monad, fa)`               | environment ignored, returns `F<A>` |
 | `ReaderT.reader(monad, r -> a)`          | result lifted into `F` |
 | `ReaderT.ask(monad)`                     | the environment as the value |
 
@@ -169,8 +169,8 @@ var logged     = WriterT.tell(Instances.monad(id()), List.of("started"));
 
 | Path Type | Reach for the Transformer When |
 |-----------|--------------------------------|
-| `EitherPath<E, A>`    | The outer monad must be `CompletableFuture`, `IO`, `VTask`, or a custom monad rather than the Path's default |
-| `MaybePath<A>` / `OptionalPath<A>` | Same as above, plus you need to combine absence with another effect |
+| `EitherPath<E, A>`    | The typed error must sit inside a `CompletableFuture` or a custom monad. `VResultPath` covers `VTask`, and `ErrorContext` covers `IO` |
+| `MaybePath<A>` / `OptionalPath<A>` | The absence must sit inside a `CompletableFuture`, `VTask` or a custom monad. `OptionalContext` and `JavaOptionalContext` cover `IO` |
 | `ReaderPath<R, A>`    | You need environment threading inside an explicit async or error monad |
 | `WithStatePath<S, A>` | You need stateful threading combined with another effect |
 | All of the above      | You are writing polymorphic library code that names an MTL capability |

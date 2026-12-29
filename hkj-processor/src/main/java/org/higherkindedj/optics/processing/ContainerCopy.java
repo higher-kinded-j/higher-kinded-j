@@ -349,15 +349,33 @@ record ContainerCopy(ContainerCopy.Shape shape, ContainerCopy inner, TypeMirror 
 
   /**
    * {@code value} as an identity leg hands it over: through {@code copy}, or as it is where the
-   * value's type has no copy.
+   * value's type has no copy. The lambda that copies each row of an array of arrays declares its
+   * parameter as the row's type, read from {@code read}, where a type is declared nullable at or
+   * inside the row: a nullness checker infers such a row without the nullness declared inside it,
+   * and then holds the copy to a type the read does not have. The row is read from {@code read},
+   * not from the copy's own type, since the two sides of a mapping may declare it differently.
    *
+   * @param types the round's type utilities, which read a class value against its member's bound
+   * @param elements the round's element utilities, which read a deprecation
    * @param copy the copy the leg takes, or null
+   * @param read the type of the value the leg reads
+   * @param targetPackage the package the generated class is written into
    * @param value the read the leg makes
    * @param taken the names the copy's element lambdas must keep clear of
    * @return the value to hand over
    */
-  static CodeBlock through(ContainerCopy copy, CodeBlock value, Set<String> taken) {
-    return copy == null ? value : copy.on(value, taken, 0, Emission.COPY);
+  static CodeBlock through(
+      Types types,
+      Elements elements,
+      ContainerCopy copy,
+      TypeMirror read,
+      String targetPackage,
+      CodeBlock value,
+      Set<String> taken) {
+    return copy == null
+        ? value
+        : copy.on(
+            value, taken, 0, new Emission(false, null, null, read, targetPackage, types, elements));
   }
 
   /**
@@ -445,27 +463,76 @@ record ContainerCopy(ContainerCopy.Shape shape, ContainerCopy inner, TypeMirror 
       TypeName named) {
     boolean array = copy.shape == Shape.ARRAY;
     CodeBlock copied =
-        copy.on(value, taken, 0, new Emission(true, owner, array ? named : null, types, elements));
+        copy.on(
+            value,
+            taken,
+            0,
+            new Emission(
+                true, owner, array ? named : null, null, owner.packageName(), types, elements));
     return named == null || array ? copied : CodeBlock.of("($T) $L", named, copied);
   }
 
   /**
    * How a copy is written out: made {@code again} for a sparse update's apply, or not, into the
-   * class {@code owner}, and the type an array's helpers take as their type argument at this level,
-   * {@code named}, or null where inference types them. A copy made again names types in {@code
-   * owner}'s package, read with the round's {@code types} and {@code elements}; a first copy names
-   * none.
+   * class {@code owner}, the type an array's helpers take as their type argument at this level,
+   * {@code named}, or null where inference types them, and the type of the value at this level,
+   * {@code read}, or null where it is not followed. A read is followed only while it has the copy's
+   * shape: a generic record's component is read as declared, as {@code List<T>}, while its copy is
+   * made for the type the spec gives it. Types are named in {@code targetPackage}, read with the
+   * round's {@code types} and {@code elements}. A copy made again names its helpers' type
+   * arguments, and a first copy declares its rows' lambda parameters ({@link #through}).
    */
   private record Emission(
-      boolean again, ClassName owner, TypeName named, Types types, Elements elements) {
-
-    static final Emission COPY = new Emission(false, null, null, null, null);
+      boolean again,
+      ClassName owner,
+      TypeName named,
+      TypeMirror read,
+      String targetPackage,
+      Types types,
+      Elements elements) {
 
     /** The same emission one level inside an array: the type its rows have. */
     Emission rows() {
-      return named == null
-          ? this
-          : new Emission(again, owner, ((ArrayTypeName) named).componentType(), types, elements);
+      return new Emission(
+          again,
+          owner,
+          named == null ? null : ((ArrayTypeName) named).componentType(),
+          read != null && read.getKind() == TypeKind.ARRAY
+              ? ((ArrayType) read).getComponentType()
+              : null,
+          targetPackage,
+          types,
+          elements);
+    }
+
+    /**
+     * The same emission one level inside a declared container: the type its elements (or values)
+     * have, the argument {@code shape} copies. A wildcard there, which only an {@code Optional}
+     * copied through {@code map} reaches inside, stops the read one level on, since it is neither
+     * an array nor a declared type.
+     */
+    Emission inside(Shape shape) {
+      return new Emission(
+          again,
+          owner,
+          null,
+          read != null && read.getKind() == TypeKind.DECLARED
+              ? ((DeclaredType) read).getTypeArguments().get(shape.argument)
+              : null,
+          targetPackage,
+          types,
+          elements);
+    }
+
+    /**
+     * The type a lambda over a value at this level declares its parameter as, where no type
+     * argument is named and the read is followed ({@link NullableArgumentCast#declared}); null
+     * elsewhere, where inference types the parameter.
+     */
+    TypeName declared() {
+      return named != null || read == null
+          ? null
+          : NullableArgumentCast.declared(types, elements, read, targetPackage);
     }
 
     /** {@code helper} as the copy calls it: with its type argument, where one is named. */
@@ -511,24 +578,30 @@ record ContainerCopy(ContainerCopy.Shape shape, ContainerCopy inner, TypeMirror 
     }
     // Optional.map hands its function only a present value, so an array inside takes no guard.
     // The function takes its value as the wildcard's bound: javac reads no capture as an array,
-    // and a nullness checker reads a capture's type arguments without their nullness.
+    // and a nullness checker reads a capture's type arguments without their nullness. map is
+    // given the bound as its result type too, since NullAway, inferring it from the function over
+    // the capture, throws.
     if (mapped()) {
       TypeName bound =
           ProcessorUtils.typeNameOf(
               emission.types(),
               emission.elements(),
               ProcessorUtils.resolveWildcard(element),
-              emission.owner().packageName());
+              emission.targetPackage());
       return CodeBlock.of(
-          "$L.map($L)",
+          "$L.<$T>map($L)",
           value,
+          bound,
           inner.shape == Shape.ARRAY
-              ? inner.arrayCopy(taken, depth + 1, emission, bound)
-              : inner.asLambda(taken, depth + 1, emission, bound));
+              ? inner.arrayCopy(taken, depth + 1, emission.inside(shape), bound)
+              : inner.asLambda(taken, depth + 1, emission.inside(shape), bound));
     }
     if (inner != null) {
       return CodeBlock.of(
-          "$L($L, $L)", HELPER, value, inner.asLambda(taken, depth + 1, emission, null));
+          "$L($L, $L)",
+          HELPER,
+          value,
+          inner.asLambda(taken, depth + 1, emission.inside(shape), null));
     }
     // A raw container reaches its helper through the wildcard view of its type, which it converts
     // to without a warning; the helper's own parameter would ask for an unchecked conversion.
@@ -579,7 +652,7 @@ record ContainerCopy(ContainerCopy.Shape shape, ContainerCopy inner, TypeMirror 
         parameter,
         emission.call(HELPER, rows.named()),
         array,
-        inner.asLambda(scope, depth + 1, rows, null));
+        inner.asLambda(scope, depth + 1, rows, rows.declared()));
   }
 
   private static TypeName wildcardView(Shape shape) {

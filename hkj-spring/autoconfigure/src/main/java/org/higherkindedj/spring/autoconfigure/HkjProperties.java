@@ -185,6 +185,13 @@ public class HkjProperties {
     /** Enable EitherOrBothPath return value handler. Default: true */
     private boolean eitherOrBothPathEnabled = true;
 
+    /**
+     * The most bytes the {@code X-Hkj-Warnings} header may hold. Warnings that do not fit are left
+     * out and counted in {@code X-Hkj-Warnings-Omitted}. Keep it below the server's own limit on
+     * response headers, and that of any proxy in front of it. Default: 4096
+     */
+    private int warningsHeaderMaxBytes = 4096;
+
     /** Enable IOPath return value handler. Default: true */
     private boolean ioPathEnabled = true;
 
@@ -389,6 +396,24 @@ public class HkjProperties {
      */
     public void setEitherOrBothPathEnabled(boolean eitherOrBothPathEnabled) {
       this.eitherOrBothPathEnabled = eitherOrBothPathEnabled;
+    }
+
+    /**
+     * Returns the most bytes the {@code X-Hkj-Warnings} header may hold.
+     *
+     * @return the most bytes the warnings header may hold
+     */
+    public int getWarningsHeaderMaxBytes() {
+      return warningsHeaderMaxBytes;
+    }
+
+    /**
+     * Sets the most bytes the {@code X-Hkj-Warnings} header may hold.
+     *
+     * @param warningsHeaderMaxBytes the most bytes the warnings header may hold
+     */
+    public void setWarningsHeaderMaxBytes(int warningsHeaderMaxBytes) {
+      this.warningsHeaderMaxBytes = warningsHeaderMaxBytes;
     }
 
     /**
@@ -976,8 +1001,17 @@ public class HkjProperties {
 
   /** Actuator configuration properties. */
   public static class Actuator {
-    /** Enable Micrometer metrics for HKJ handlers. Default: true */
+    /**
+     * Enable the Micrometer metrics for HKJ handlers, effect boundaries, circuit breakers,
+     * bulkheads and retries. Default: true
+     */
     private boolean metricsEnabled = true;
+
+    /**
+     * The health status to report while a circuit breaker is open, such as OUT_OF_SERVICE or DOWN.
+     * Default: UP, so an open breaker shows in the details without failing the health check.
+     */
+    private String circuitBreakerOpenStatus = "UP";
 
     /** Creates a new Actuator configuration with default values. */
     public Actuator() {}
@@ -998,6 +1032,24 @@ public class HkjProperties {
      */
     public void setMetricsEnabled(boolean metricsEnabled) {
       this.metricsEnabled = metricsEnabled;
+    }
+
+    /**
+     * Returns the health status to report while a circuit breaker is open.
+     *
+     * @return the status code, such as UP, OUT_OF_SERVICE or DOWN
+     */
+    public String getCircuitBreakerOpenStatus() {
+      return circuitBreakerOpenStatus;
+    }
+
+    /**
+     * Sets the health status to report while a circuit breaker is open.
+     *
+     * @param circuitBreakerOpenStatus the status code, such as UP, OUT_OF_SERVICE or DOWN
+     */
+    public void setCircuitBreakerOpenStatus(String circuitBreakerOpenStatus) {
+      this.circuitBreakerOpenStatus = circuitBreakerOpenStatus;
     }
   }
 

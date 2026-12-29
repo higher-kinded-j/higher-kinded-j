@@ -135,6 +135,19 @@ class HKJPluginTest {
     }
 
     @Test
+    @DisplayName("adds hkj-test to no configuration by default")
+    void plugin_addsNoTestAssertions_byDefault() {
+      applyPlugin();
+      evaluateProject();
+
+      assertThat(project.getConfigurations())
+          .allSatisfy(
+              config ->
+                  assertThat(dependencyNotations(config.getName()))
+                      .noneMatch(dep -> dep.contains(":hkj-test:")));
+    }
+
+    @Test
     @DisplayName("adds hkj-processor-plugins to testAnnotationProcessor")
     void plugin_addsProcessorDependency_toTestAnnotationProcessor() {
       applyPlugin();
@@ -395,6 +408,21 @@ class HKJPluginTest {
 
       assertThat(dependencyNotations("implementation"))
           .anyMatch(dep -> dep.contains("hkj-spring-boot-starter"));
+    }
+
+    @Test
+    @DisplayName("adds hkj-test to testImplementation only, at the library version, when enabled")
+    void plugin_addsTestAssertions_whenEnabled() {
+      applyPlugin();
+      HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);
+      ext.getVersion().set("0.7.0");
+      ext.getTestAssertions().set(true);
+      evaluateProject();
+
+      assertThat(dependencyNotations("testImplementation"))
+          .contains("io.github.higher-kinded-j:hkj-test:0.7.0");
+      assertThat(dependencyNotations("implementation"))
+          .noneMatch(dep -> dep.contains(":hkj-test:"));
     }
 
     @Test
@@ -687,8 +715,57 @@ class HKJPluginTest {
         assertThat(module.getTasks().getByName("hkjInstallSkills"))
             .isInstanceOfSatisfying(
                 HKJInstallSkillsTask.class,
-                install -> assertThat(install.getOutputDir().get()).isEqualTo(rootSkills()));
+                install -> assertThat(install.getOutputDirs().get()).containsExactly(rootSkills()));
       }
+    }
+
+    @Test
+    @DisplayName(
+        "skillsDirs names the folders at the root of the build that a project installs into")
+    void skillsDirs_nameTheFoldersAtTheRoot() {
+      app.getExtensions()
+          .getByType(HKJExtension.class)
+          .getSkillsDirs()
+          .set(List.of(".claude/skills", ".agents/skills"));
+      HKJInstallSkillsTask install =
+          (HKJInstallSkillsTask) app.getTasks().getByName("hkjInstallSkills");
+
+      assertThat(install.getOutputDirs().get())
+          .containsExactly(
+              rootSkills(), root.getLayout().getProjectDirectory().dir(".agents/skills"));
+      assertThat(install.getInstallDirs())
+          .containsExactly(
+              rootSkills().getAsFile(),
+              root.getLayout().getProjectDirectory().dir(".agents/skills").getAsFile());
+    }
+
+    @Test
+    @SuppressWarnings("removal") // outputDir is deprecated, and still honoured
+    @DisplayName(
+        "the deprecated outputDir names the first folder, and setting it replaces that one")
+    void deprecatedOutputDir_replacesTheFirstFolder() {
+      app.getExtensions()
+          .getByType(HKJExtension.class)
+          .getSkillsDirs()
+          .set(List.of(".claude/skills", ".agents/skills"));
+      HKJInstallSkillsTask install =
+          (HKJInstallSkillsTask) app.getTasks().getByName("hkjInstallSkills");
+      assertThat(install.getOutputDir().get()).isEqualTo(rootSkills());
+
+      Directory elsewhere = root.getLayout().getProjectDirectory().dir("elsewhere");
+      install.getOutputDir().set(elsewhere);
+
+      assertThat(install.getInstallDirs())
+          .containsExactly(
+              elsewhere.getAsFile(),
+              root.getLayout().getProjectDirectory().dir(".agents/skills").getAsFile());
+
+      // An outputDir with no value replaces no folder
+      install.getOutputDir().set(app.getProviders().<Directory>provider(() -> null));
+      assertThat(install.getInstallDirs())
+          .containsExactly(
+              rootSkills().getAsFile(),
+              root.getLayout().getProjectDirectory().dir(".agents/skills").getAsFile());
     }
 
     @Test
@@ -714,7 +791,7 @@ class HKJPluginTest {
       HKJInstallSkillsTask own =
           lib.getTasks().register("installOwn", HKJInstallSkillsTask.class).get();
 
-      assertThat(own.getOutputDir().get()).isEqualTo(rootSkills());
+      assertThat(own.getOutputDirs().get()).containsExactly(rootSkills());
     }
   }
 

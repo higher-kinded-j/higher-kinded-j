@@ -13,13 +13,14 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -191,7 +192,7 @@ class ScopeTest {
 
       assertThat(scope.hasTimeout()).isTrue();
       assertThat(scope.getTimeout().isJust()).isTrue();
-      assertThat(scope.getTimeout().orElse(null)).isEqualTo(Duration.ofSeconds(5));
+      assertThat(scope.getTimeout().get()).isEqualTo(Duration.ofSeconds(5));
     }
 
     @Test
@@ -596,8 +597,8 @@ class ScopeTest {
     @Test
     @DisplayName("a joiner that throws is reported, and the run does not wait out its timeout")
     @SuppressWarnings("DataFlowIssue") // a hand-written subtask returns null
-    void aJoinerThatThrowsIsReported() {
-      List<Throwable> reported = new CopyOnWriteArrayList<>();
+    void aJoinerThatThrowsIsReported() throws InterruptedException {
+      BlockingQueue<Throwable> reported = new LinkedBlockingQueue<>();
       Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
       Thread.setDefaultUncaughtExceptionHandler((thread, failure) -> reported.add(failure));
       // A hand-written task, so the subtask succeeds with null and the joiner throws reading it
@@ -611,7 +612,8 @@ class ScopeTest {
       try {
         assertThatThrownBy(() -> assertTimeoutPreemptively(Duration.ofSeconds(10), race::run))
             .isInstanceOf(NullPointerException.class);
-        assertThat(reported).singleElement().isInstanceOf(NullPointerException.class);
+        assertThat(reported.poll(10, TimeUnit.SECONDS)).isInstanceOf(NullPointerException.class);
+        assertThat(reported).isEmpty();
       } finally {
         Thread.setDefaultUncaughtExceptionHandler(previous);
       }
@@ -820,7 +822,7 @@ class ScopeTest {
       Maybe<List<String>> maybe = result.run();
 
       assertThat(maybe.isJust()).isTrue();
-      assertThat(maybe.orElse(null)).containsExactly("test");
+      assertThat(maybe.get()).containsExactly("test");
     }
 
     @Test

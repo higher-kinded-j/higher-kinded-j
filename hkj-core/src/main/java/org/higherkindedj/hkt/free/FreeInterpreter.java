@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.hkt.free;
 
+import java.util.Objects;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monad;
@@ -18,13 +19,15 @@ import org.jspecify.annotations.Nullable;
  * <p>The interpreter walks the program in a loop, holding the {@code flatMap} continuations still
  * to run, and the {@code handleError} handlers around them, on a stack of its own, so a deep
  * program does not deepen the call stack. Each instruction gives a value in the monad, and the loop
- * maps over it to see what it holds:
+ * looks at what it holds. {@link StepInspectors} reads that from a value of the library's own
+ * strict monads; for any other strict monad, the loop maps over the value and counts how often the
+ * mapper runs:
  *
  * <ul>
- *   <li>When the mapper runs once, the value holds one result, and the loop carries on with it.
- *       Anything else the value holds, such as a {@code Writer}'s log or an {@code EitherOrBoth}'s
- *       warning, joins a context value that each later instruction's value is sequenced after. By
- *       the monad's associativity, that gives what nesting each instruction inside the last would.
+ *   <li>When the value holds one result, the loop carries on with it. Anything else the value
+ *       holds, such as a {@code Writer}'s log or an {@code EitherOrBoth}'s warning, joins a context
+ *       value that each later instruction's value is sequenced after. By the monad's associativity,
+ *       that gives what nesting each instruction inside the last would.
  *   <li>Otherwise the rest of the program, up to the nearest handler, runs inside the monad's
  *       {@code flatMap}. A value with no result, such as a {@code Left}, ends that part of the
  *       program. A lazy monad, such as {@code IO}, runs it later. A value with several results,
@@ -56,7 +59,7 @@ final class FreeInterpreter {
 
   /** A {@code flatMap} continuation still to run. */
   private record Then<F extends WitnessArity<TypeArity.Unary>>(
-      Function<Object, Free<F, ?>> continuation,
+      Function<@Nullable Object, Free<F, ?>> continuation,
       @Nullable Frame<F> rest,
       @Nullable Recover<F> handler)
       implements Frame<F> {}
@@ -157,6 +160,8 @@ final class FreeInterpreter {
           boolean direct,
           Target<F, M> target) {
     Monad<M> monad = target.monad();
+    StepInspectors.StepInspector inspector = null;
+    boolean inspectorResolved = false;
     Free<F, ?> current = program;
     Frame<F> rest = frames;
     // What the values so far held besides their results; null while they held nothing else
@@ -185,15 +190,38 @@ final class FreeInterpreter {
           rest = handler.rest();
           continue;
         } else if (target.strict()) {
-          Probe probe = probe(looked, monad);
-          if (probe.calls() == 1) {
-            if (!probe.nothingElse()) {
+          if (!inspectorResolved) {
+            inspector = StepInspectors.resolve(monad);
+            inspectorResolved = true;
+          }
+          boolean advanced = false;
+          Object seen = null;
+          if (inspector != null) {
+            StepInspectors.StepAnswer answer = inspector.inspect(looked);
+            if (answer instanceof StepInspectors.Only only) {
+              seen = only.value();
+              advanced = true;
+            } else if (answer instanceof StepInspectors.WithMore withMore) {
               context = withContext(context, looked, monad);
+              seen = withMore.value();
+              advanced = true;
             }
+          }
+          if (!advanced) {
+            Probe probe = probe(looked, monad);
+            if (probe.calls() == 1) {
+              if (!probe.nothingElse()) {
+                context = withContext(context, looked, monad);
+              }
+              seen = probe.seen();
+              advanced = true;
+            }
+          }
+          if (advanced) {
             if (stepIsProgram) {
-              current = (Free<F, ?>) probe.seen();
+              current = (Free<F, ?>) seen;
             } else {
-              value = probe.seen();
+              value = seen;
               handing = true;
             }
             continue;
@@ -217,7 +245,8 @@ final class FreeInterpreter {
         if (direct && rest instanceof Then<F> then) {
           rest = then.rest();
           try {
-            current = then.continuation().apply(value);
+            current =
+                Objects.requireNonNull(then.continuation().apply(value), "f must not return null");
             bound = true;
             boundRest = rest;
             boundContext = context;
@@ -237,7 +266,7 @@ final class FreeInterpreter {
       } else if (current instanceof Free.FlatMapped<F, ?, ?> flatMapped) {
         rest =
             new Then<>(
-                (Function<Object, Free<F, ?>>) (Function<?, ?>) flatMapped.continuation(),
+                (Function<@Nullable Object, Free<F, ?>>) (Function<?, ?>) flatMapped.continuation(),
                 rest,
                 rest == null ? null : rest.handler());
         current = flatMapped.sub();
@@ -251,7 +280,11 @@ final class FreeInterpreter {
         // A Suspend or an Ap, which the natural transformation gives a value in the monad
         stepIsProgram = current instanceof Free.Suspend;
         try {
-          step = instruction(current, target);
+          step =
+              instruction(
+                  Objects.requireNonNull(
+                      current, "natural transformation must not give a null program"),
+                  target);
         } catch (Throwable failure) {
           if (!bound) {
             throw failure;
@@ -272,7 +305,9 @@ final class FreeInterpreter {
   private static <F extends WitnessArity<TypeArity.Unary>, M extends WitnessArity<TypeArity.Unary>>
       Kind<M, ?> instruction(Free<F, ?> node, Target<F, M> target) {
     return node instanceof Free.Suspend<F, ?> suspend
-        ? target.transform().apply(suspend.computation())
+        ? Objects.requireNonNull(
+            target.transform().apply(suspend.computation()),
+            "natural transformation must not return null")
         : ((Free.Ap<F, ?>) node).applicative().foldMap(target.transform(), target.monad());
   }
 
@@ -337,7 +372,13 @@ final class FreeInterpreter {
         result,
         error ->
             node.errorType().isInstance(error)
-                ? interpret(node.handler().apply(error), null, null, true, target)
+                ? interpret(
+                    Objects.requireNonNull(
+                        node.handler().apply(error), "handler must not return null"),
+                    null,
+                    null,
+                    true,
+                    target)
                 : monadError.raiseError(error));
   }
 

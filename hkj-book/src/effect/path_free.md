@@ -1,8 +1,25 @@
+<!-- description: Write a program as data with FreePath and run it with an interpreter you choose: one program, a live interpreter and a test interpreter, with no mocking library. -->
+
 # FreePath
 
-`FreePath<F, A>` wraps `Free<F, A>` for building **domain-specific languages**
-(DSLs). It separates the *description* of a program from its *execution*,
-enabling multiple interpreters for the same program.
+_A program written as data, which an interpreter you choose then runs._
+
+~~~admonish abstract title="FreePath at a glance"
+| | |
+|---|---|
+| **Holds** | a `Free<F, A>`: a program built from the instructions of your own set `F` |
+| **Replaces** | an interface with a production and a mock implementation, where the code under test calls the mock |
+| **Fails with** | nothing of its own: an interpreter decides what a failed instruction does |
+| **Runs when** | when `foldMap` hands it to an interpreter and the `GenericPath` that comes back is run |
+| **Type page** | [Free Monad](../monads/free_monad.md) |
+| **Choose it when** | one program must run more than one way, such as live, under test and as a dry run. For steps that do not depend on each other, choose [FreeApPath](path_freeap.md); [Path Types Overview](path_types.md) compares the rest |
+~~~
+
+This page builds a small console language, since it shows the machinery with nothing else in the way. [Effect Handlers](effect_handlers_intro.md) builds the same idea for the order service, with the instruction set and its plumbing generated. This page calls an instruction set an *algebra*, and an interpreter is a [natural transformation](../functional/natural_transformation.md), written as a `Natural`.
+
+~~~admonish tip title="At the Spring boundary"
+With the [Spring Boot starter](../spring/spring_boot_integration.md), a controller method returns the `FreePath` as it is, and the starter interprets it through the registered `EffectBoundary`.
+~~~
 
 ~~~admonish info title="What You'll Learn"
 - Creating FreePath instances
@@ -13,7 +30,7 @@ enabling multiple interpreters for the same program.
 
 ---
 
-## The Idea
+## The Idea {#the-idea}
 
 Free monads let you:
 1. **Describe** operations as data structures
@@ -25,7 +42,7 @@ reasoning about programs as data.
 
 ---
 
-## Defining a DSL
+## Defining a DSL {#defining-a-dsl}
 
 First, define your operations as a sum type (algebra):
 
@@ -67,7 +84,7 @@ instruction set, at the cost of an extra wrapper.
 
 ---
 
-## Creating Programs
+## Creating Programs {#creating-programs}
 
 Lift operations into `FreePath`:
 
@@ -110,7 +127,7 @@ FreePath<ConsoleOp.Witness, Integer> chained = pure.via(n ->
 
 ---
 
-## Interpreters
+## Interpreters {#interpreters}
 
 An interpreter is a natural transformation from your algebra to a target monad:
 
@@ -168,20 +185,6 @@ Free<ConsoleOp.Witness, String> free = program.toFree();
 
 ---
 
-## When to Use
-
-`FreePath` is right when:
-- You want to separate description from execution
-- Multiple interpreters for the same program (prod/test/mock)
-- Building embedded DSLs for domain operations
-- You need to inspect or transform programs before running them
-
-`FreePath` is wrong when:
-- Simple direct effects suffice → use [IOPath](path_io.md)
-- You don't need multiple interpreters
-- Performance is critical (free monads have overhead)
-- Operations can be parallelised → consider [FreeApPath](path_freeap.md)
-
 ~~~admonish example title="Testing with Mock Interpreter"
 <!-- verify -->
 ```java
@@ -193,6 +196,27 @@ String answered = IOKindHelper.IO_OP.narrow(underTest.runKind()).unsafeRunSync()
 ```
 ~~~
 
+## When to use it, and when another Path fits better {#when-to-use}
+
+A Free structure earns its interpreter when one program must run more than one way:
+
+| Scenario | Recommendation |
+|----------|----------------|
+| Testing with mock interpreters | FreePath or FreeApPath |
+| Multiple interpretation strategies | FreePath or FreeApPath |
+| Sequential operations with dependencies | FreePath |
+| Independent steps, to list or batch before running | FreeApPath |
+| Static analysis or optimisation | FreeApPath |
+
+- When the work runs one way only: [IOPath](path_io.md) or [VTaskPath](path_vtask.md), which have no interpreter to write.
+- When the steps do not depend on each other and could be inspected or batched: [FreeApPath](path_freeap.md).
+
+## The fine print {#the-fine-print}
+
+- **An interpreter is a class, not a lambda.** Its `apply` is generic over the instruction's result type, which a lambda cannot be.
+- **Interpreting costs more than calling.** Each instruction is an object the interpreter visits, so keep a `FreePath` for the code that needs more than one interpreter, not for a tight loop.
+- **Dropping a `FreePath` runs nothing.** The [HKJ checker](../tooling/compile_checks.md) reports one built and left as a bare statement.
+
 ~~~admonish tip title="See Also"
 - [Free Monad](../monads/free_monad.md) - Underlying type for FreePath
 - [FreeApPath](path_freeap.md) - Applicative variant for parallel operations
@@ -200,5 +224,5 @@ String answered = IOKindHelper.IO_OP.narrow(underTest.runKind()).unsafeRunSync()
 
 ---
 
-**Previous:** [TrampolinePath](path_trampoline.md)
+**Previous:** [VStreamPath](path_vstream.md)
 **Next:** [FreeApPath](path_freeap.md)

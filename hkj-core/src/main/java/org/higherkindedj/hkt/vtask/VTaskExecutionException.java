@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.hkt.vtask;
 
+import java.util.Objects;
+
 /**
  * Unchecked exception that wraps checked exceptions thrown during {@link VTask} execution.
  *
@@ -45,9 +47,10 @@ public class VTaskExecutionException extends RuntimeException {
    * Creates a new {@code VTaskExecutionException} wrapping the given cause.
    *
    * @param cause the checked exception that was thrown during VTask execution; must not be null
+   * @throws NullPointerException if {@code cause} is null
    */
   public VTaskExecutionException(Throwable cause) {
-    super(cause);
+    super(Objects.requireNonNull(cause, "cause must not be null"));
   }
 
   /**
@@ -55,8 +58,20 @@ public class VTaskExecutionException extends RuntimeException {
    *
    * @param message a description of the context in which the exception occurred
    * @param cause the checked exception that was thrown during VTask execution; must not be null
+   * @throws NullPointerException if {@code cause} is null
    */
   public VTaskExecutionException(String message, Throwable cause) {
-    super(message, cause);
+    super(message, Objects.requireNonNull(cause, "cause must not be null"));
+  }
+
+  /**
+   * Returns the exception the task threw, which this exception always holds. An override must keep
+   * that promise.
+   *
+   * @return the wrapped exception; never null
+   */
+  @Override
+  public Throwable getCause() {
+    return Objects.requireNonNull(super.getCause(), "a VTaskExecutionException holds its cause");
   }
 }

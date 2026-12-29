@@ -151,7 +151,7 @@ A clean build and an incremental one refuse alike. A generator takes a class car
 
 A class file keeps no annotation retained in source alone, so what such an annotation decides happens only where Gradle compiles its type from source:
 
-- **A warning is reported by the build compiling its declaration.** An incremental build that reads the declaration from its class file does not report it again, as javac repeats none of its own lint warnings for a class it does not recompile. So a warning `@SuppressWarnings` kept quiet stays quiet.
+- **A warning is reported by the build compiling its declaration.** An incremental build that reads the declaration from its class file does not repeat it, nor does javac repeat its own. So a warning `@SuppressWarnings` kept quiet stays quiet. A new `@ImportOptics` spec draws those of this module's mix-ins in a clean build.
 - **A check reading another library's source-only annotation needs source.** The [`@Singular` refusal](../mapping/rules.md#nullable-where-build-throws) is one, so the next clean build reports what an incremental one let through.
 - **A Lombok bean's class file is read as Lombok's by `lombok.Generated`.** Lombok writes it by default from 1.18.34. With an earlier Lombok, an incremental build reads the bean's methods as hand-written, and can refuse what a clean build accepts. Use Lombok 1.18.34 or later, or set `lombok.addLombokGeneratedAnnotation = true` in `lombok.config`.
 - **A base's source-only annotation reaches a client from source alone.** An annotation such as `@SuppressWarnings` on a base interface's method is copied onto the client's generated interface only where Gradle compiles the base. The client compiles the same either way.
@@ -164,6 +164,7 @@ Where a class file Gradle reads names a type another processor writes, javac sho
 |---|---|
 | `@GenerateLenses`, `@GenerateFocus`, `@GenerateTraversals`, `@GenerateGetters`, `@GenerateSetters` or `@GenerateFolds`, on a record | generates what a clean build does, from its components |
 | The same, on a record with a type parameter its components name, or that a record the same generator reads in that round names with type arguments | refuses it, `the … class of '…' cannot be generated in this compilation`, as its type parameters cannot be read |
+| `@GenerateFolds`, on a record with a component of such a type | folds the component as one value, as a clean build does. Where the type is an `Iterable`, which a clean build folds element by element, the generated `Folds` class does not compile, at a call to `notIterable` |
 | `@GeneratePrisms`, on a sealed interface or an enum | refuses it the same way, as its type parameters or constants cannot be read |
 | `@GenerateFocus`, on a record a navigator steps into | navigates into it as a clean build does, but for a record whose type parameter leaves no trace |
 | An optics annotation on a type nested in it | generates or refuses as on a type of its own, where a record component names the nested type: one of the type it is nested in, of a record the generator meets, or of another type nested there that one of these names. Where none does, generates nothing, with no message |
@@ -171,7 +172,8 @@ Where a class file Gradle reads names a type another processor writes, javac sho
 | `@ImportOptics`, listing it | imports a record as a clean build does, raw where a type parameter no component names leaves no trace, and refuses anything else, or a record whose components name a type parameter, `the optics of '…' cannot be imported in this compilation` |
 | `@ImportOptics`, on it | imports what a class lists as a clean build does, and refuses an interface, `the importer '…' cannot be read in this compilation`, as the supertypes that tell a spec apart cannot be read |
 | `@ImportOptics`, on a spec whose source type or `@InstanceOf` target it is | refuses the spec, `the spec '…' cannot be read in this compilation`, as that type's methods, constructors or supertypes cannot be read |
-| `@ImportOptics`, on a spec whose source type or `@InstanceOf` target extends or implements it | generates what a clean build does where the spec reads nothing inherited through it, and otherwise refuses the spec the same way |
+| `@ImportOptics`, on an interface extending it, at any depth | refuses the spec the same way, as the optics it inherits cannot be read. An interface that lists classes imports them, unless it reaches `OpticsSpec` another way. A clean build refuses that list where the hidden interface makes the importer a spec |
+| `@ImportOptics`, on a spec whose source type or `@InstanceOf` target, or a type its optics compare, extends or implements it | generates what a clean build does where the spec needs nothing inherited through it, and otherwise refuses the spec the same way |
 | `@GenerateAssembly` or `@GenerateErrorEnvelope`, on it | generates what a clean build does; one with a type parameter, which a clean build refuses, fails in the generated code, or compiles naming it raw |
 
 The generated code can differ from a clean build's in a cast, a lambda or a `@SuppressWarnings`, and behaves the same. javac does not show whether such a type has a deprecated constructor, or another constructor or method a generated call could bind, so the code allows for one.
@@ -195,7 +197,23 @@ javac's annotation scan passes over the members of such a type, so a type nested
 | `@GeneratePathBridge`, on it | refuses it the same way, as its methods cannot be read |
 | `@GeneratePathBridge` or `@EffectAlgebra`, naming it as a type-use annotation in what it copies | generates what a clean build does, without that annotation, as an optic leaves one off |
 
-An algebra carrying `@EffectAlgebra` that is such a type, or that permits one, is refused whichever annotation names it. So is a `@GeneratePathBridge` interface that is such a type, or that has one anywhere among its supertypes, even a supertype declaring no `@PathVia` method. A clean build generates or checks each type these tables refuse, and each incremental build after a change refuses it again. To build incrementally, declare in source the type the refusal's last sentence names. Or have its processor write it in a source set of its own, with `hkj-processor` there too where the type carries an HKJ annotation. An effect or mapping annotation on a type nested in such a type is not met at all, and nothing says so.
+An algebra carrying `@EffectAlgebra` that is such a type, or that permits one, is refused whichever annotation names it. So is a `@GeneratePathBridge` interface that is such a type, or that has one anywhere among its supertypes, even a supertype declaring no `@PathVia` method.
+
+The `@HkjHttpClient` processor reads such a type so:
+
+| An `@HkjHttpClient` client | In the build after a change |
+|---|---|
+| Naming such a type in a signature: a success, error or parameter type, a type argument or a bound | generates what a clean build does, from the type's name. Where the signature names it raw, the generated files lack the `rawtypes` suppression a clean build writes. Where it is an error type that marks an `@OnUndecodable` method, the client does not ask that method until a clean build, as it cannot be read |
+| Naming it in a signature only through a method inherited from a base Gradle did not recompile | generates what a clean build does, as for a signature of its own, once a round has written the type |
+| Extending it, at any depth | refuses the client, `cannot generate the client for '…' in this compilation`, as the methods it inherits cannot be read. Where only a base Gradle did not recompile extends it, javac stops first, with `class file for … not found` |
+| Carrying it as an annotation on the interface, a method or a parameter, naming it in such an annotation's value, as an `@OnStatus` error class, or inheriting, from a base Gradle did not recompile, a run-time annotation there that reaches it through a default, a bound or a supertype | refuses the client the same way, as there is nothing to check a copy against. An annotation on a type in a signature, as in `EitherPath<UserError, @Later UserDto>`, is left off the generated files instead, and changes no request |
+| Giving a parameter of that type a binding annotation with no name, as a bare `@PathVariable` | refuses the client the same way, as a `Map`, which binds every pair, cannot be told from a single value. A binding with a name is generated |
+| That is such a type itself | refuses it the same way, as its methods cannot be read |
+| Nested in such a type | is not met at all, and nothing says so |
+
+That processor is isolating, so it reads a client only in a build that compiles the client again.
+
+A clean build generates or checks each type these tables refuse, and each incremental build after a change refuses it again. To build incrementally, declare in source the type the refusal says to declare. Or have its processor write it in a source set of its own. Where the type carries an HKJ annotation, put the processor that reads it there too: `hkj-processor`, or `hkj-spring-boot-client-processor` for an `@HkjHttpClient` interface. An effect or mapping annotation on a type nested in such a type is not met at all, and nothing says so.
 
 Unregistered third-party processors on the same processor path disable incrementality for the whole source set, so if compile times regress, audit the other entries on the path first. Gradle's `--info` output names the cause of a full recompilation, as in `Full recompilation is required because ...`.
 
@@ -228,7 +246,7 @@ dependencies {
 
 A mapping may name a type another annotation processor writes in the same compilation: a wire class generated from a schema, say. Such a type exists only from the round after the one that writes it, so the mapping processors wait. A `@GenerateMapping` or `@GenerateMerge` spec whose domain or wire type, or anything read from them (a record component, a bean property, a builder), or a mix-in method it inherits, names a type not written yet is generated once that type exists, and so is any spec that nests it. So is a mapping spec setting `@MapField` or `@MapKey` to such a type's constant. It maps as it would were the type written by hand, with nothing to configure in a clean build; this section ends with what an [incremental build](#incremental-compilation) needs.
 
-If the type never appears, as when its processor is missing from the processor path, the spec generates nothing, nor does a spec nesting it. javac names what is missing, and code that uses the spec's `Impl` reports that `Impl` missing too; supply the type and both errors go.
+If the type never appears, as when its processor is missing from the processor path, the spec generates nothing, nor does a spec nesting it. javac names what is missing, and code that uses the spec's `Impl` reports that `Impl` missing too; supply the type and both errors go. In an incremental build only a class file may name the type, where javac can stay silent, so the spec reports it: `generated nothing for '…'`.
 
 A spec may also name an `Impl` the mapping processors write, its own or another spec's:
 
@@ -248,9 +266,11 @@ A type another processor writes is not read that way. Once a class file of that 
 | The spec itself | Refuse the spec: `the Impl of '…' cannot be generated in this compilation`, as its supertypes and methods cannot be read. A source set of its own needs `hkj-processor` beside the processor writing it |
 | A spec's domain or wire type, a merge's source or target, an interface the spec itself extends, or the signature of a method its `Impl` inherits from the spec | Refuse the spec: `the Impl of '…' cannot be generated in this compilation`, naming the type |
 | A record, bean or mix-in the spec reads, which Gradle recompiled | Refuse the spec the same way |
-| A record, bean or mix-in the spec reads from its class file | Read it as javac leaves it. A component only copied across maps as in a clean build. One needing a nested spec is refused as having `no usable source`, since that spec is itself refused. A bean whose superclass or builder is the hidden type can map fewer properties, or one way only, with no message |
+| A wire bean read from its class file, as what `builder()` or `newBuilder()` returns, or as a class or interface the bean or its builder inherits from, at any depth | Refuse the spec the same way, as the accessors that type declares cannot be read. That holds for an interface that declares none, as javac does not show that either |
+| Anywhere else in a record, bean or mix-in the spec reads from its class file | Read it as javac leaves it. A component or property only copied across maps as in a clean build |
+| The domain or wire type of a spec refused for it, where another spec nests that pair | Refuse the nesting spec too, naming the first: `It nests through '…', which is refused in this compilation` |
 
-The processors tell such a type from one not written yet only once they have run, which they do from the first round holding a spec. Where another processor writes every spec, in a later round than the type, a spec reading the type waits for it as for one never written. Its `Impl` then goes missing with no message.
+The processors tell such a type from one not written yet only once they have run, which they do from the first round holding a spec. Where another processor writes every spec, in a later round than the type, a spec reading the type waits for it as for one never written. Its `Impl` can go missing with no message.
 
 A clean build compiles every type from source, and generates them all. To avoid a clean build after each change, do one of these:
 

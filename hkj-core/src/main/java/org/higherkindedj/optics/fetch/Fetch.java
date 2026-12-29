@@ -45,6 +45,7 @@ public sealed interface Fetch<K, V, A> extends FetchKind<K, V, A> permits Done, 
   }
 
   /** A single request for {@code key}; resolves to the value the resolver returns for it. */
+  @SuppressWarnings("NullAway") // a preflight's stub resolves every key to null
   static <K, V> Fetch<K, V, V> fetch(K key) {
     requireNonNull(key, "key");
     return new Blocked<>(

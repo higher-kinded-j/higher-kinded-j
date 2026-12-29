@@ -61,6 +61,7 @@ public class CompletableFutureApplicative extends CompletableFutureFunctor
    *     CompletableFuture.completedFuture(value)}. Never null.
    */
   @Override
+  @SuppressWarnings("NullAway") // of admits null, and a completed future holds it
   public <A> Kind<CompletableFutureKind.Witness, A> of(@Nullable A value) {
     return FUTURE.widen(CompletableFuture.completedFuture(value));
   }

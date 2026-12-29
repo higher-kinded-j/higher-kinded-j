@@ -16,9 +16,9 @@ file without scrolling through three chapters.
 | **Merge** | `VStreamPar.merge` | Concurrent multi-source merging with virtual threads |
 | **Enrich** | `Par.map2` | Run two VTasks in parallel, combine results |
 | **Enrich** | `VStreamPar.parEvalMap` | Bounded parallel map preserving order |
-| **Risk** | `VStreamPar.parEvalMap` | Bounded parallel map preserving order (windowing needs it) |
-| **Window** | `VStream.chunk` | Group elements into fixed-size batches |
-| **Aggregate** | `VStream.map` | Transform each chunk into a summary |
+| **Risk** | `VStreamPar.parEvalMap` | Bounded parallel map preserving order, so few ticks miss their window |
+| **Window** | `VStream.windowByTime` | Group elements by their own time, and hand on the late ones |
+| **Aggregate** | `VStream.mapTask`, then `flatMap` | Turn each window into a summary for each symbol, and report a late tick |
 | **Detect** | `VStream.flatMap` | Each element produces zero or more results |
 | **Dispatch** | `VStream.mapTask` | Apply effectful function per element |
 | **Dispatch** | `Scope.allSucceed` | Fork/join with all-must-succeed semantics |
@@ -41,10 +41,16 @@ FX-rate lookups.
 
 **I need to apply an effectful function to every element in a stream.**
 If downstream order matters, use `parEvalMap`. It processes elements concurrently but emits
-them in the original order: the pipeline uses it for both enrichment *and* risk assessment,
-because the risk results feed a count-based windower (`chunk`) that groups ticks by position.
+them in the original order. The pipeline uses it for both enrichment *and* risk assessment,
+because the risk results feed `windowByTime`, which waits only so long for a tick out of order.
 If order genuinely does not matter and you want maximum throughput, use
 `parEvalMapUnordered`. It emits results as they complete.
+
+**I need to group a stream into batches or windows.**
+Use `windowByTime` when the question is about a period, such as the price over each five
+seconds. It groups by each element's own time, so arriving out of order does not move a tick to
+another window. Use `chunk` when the question is about a number, such as a hundred rows to an
+insert.
 
 **I need to fan out to multiple channels and all must succeed.**
 Use `Scope.allSucceed` with `fork` for each channel and `join` to wait. If any channel
@@ -70,8 +76,8 @@ starting the second.
 | Feed combination | `merge` over `concat` | Live feeds must interleave by arrival time |
 | Lookup parallelism | `Par.map2` over `flatMap` | Two independent lookups: 50ms vs 100ms |
 | Stream parallelism | `parEvalMap` for enrichment | Order matters for downstream processing |
-| Risk parallelism | `parEvalMap` | Windowing groups ticks by position, so order matters |
-| Windowing | `chunk` (fixed-size) | Deterministic, simple; time-based is a config change |
+| Risk parallelism | `parEvalMap` | Order kept, so the lateness has to cover only the feeds |
+| Windowing | `windowByTime` over `chunk` | A VWAP is for a period, whatever number of ticks it had |
 | Detection | `flatMap` over `map` + `filter` | Natural 0-to-many mapping per view |
 | Alert dispatch | `Scope.allSucceed` | All-or-nothing: every channel must confirm |
 | Feed failover | `recoverWith` over retry | Outages are sustained, not transient |
@@ -159,7 +165,7 @@ starting the second.
 | Topic | Link |
 |-------|------|
 | **VStream** | [Core pull-based streaming type](../monads/vstream.md) |
-| **VStream Parallel** | [parEvalMap, merge, and concurrency](../monads/vstream_parallel.md) |
+| **VStream Parallel** | [parEvalMap, windowByTime, merge, and concurrency](../monads/vstream_parallel.md) |
 | **VStream failures and cleanup** | [recoverWith and recover](../monads/vstream.md#when-an-element-fails), [onFinalize](../monads/vstream_resources.md#onfinalize-lightweight-cleanup) |
 | **VTask** | [Virtual thread effect type](../monads/vtask_monad.md) |
 | **Structured Concurrency** | [Scope and Par](../monads/vtask_scope.md) |

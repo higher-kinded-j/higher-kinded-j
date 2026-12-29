@@ -237,10 +237,9 @@ Production interpreter pattern (wrap in `IO.delay`):
 public final class ProductionGatewayInterpreter
     extends PaymentGatewayOpInterpreter<IOKind.Witness> {
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleCharge(PaymentGatewayOp.Charge<A> op) {
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> op.k().apply(
-            ChargeResult.success(TransactionId.generate(), op.amount()))));
+  protected <A> IO<A> handleCharge(PaymentGatewayOp.Charge<A> op) {
+    return IO.delay(() -> op.k().apply(
+        ChargeResult.success(TransactionId.generate(), op.amount())));
   }
 }
 ```
@@ -258,9 +257,7 @@ ledger.setBalance(new CustomerId("acc-001"), Money.gbp("5000.00"));
 var notification = new CapturingNotificationInterpreter();  // captures receipts/alerts
 
 var interpreter = Interpreters.combine(gateway, fraud, ledger, notification);
-Id<PaymentResult> id = IdKindHelper.ID.narrow(
-    PaymentEffectsWiring.interpret(program, interpreter, IdMonad.instance()));
-PaymentResult result = id.value();
+PaymentResult result = TestBoundary.of(interpreter).run(program);
 
 // Assert on captured data
 assertThat(gateway.calls()).containsExactly("charge:GBP 49.99");

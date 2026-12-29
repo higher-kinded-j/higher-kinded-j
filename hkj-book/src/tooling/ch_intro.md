@@ -30,7 +30,7 @@ The HKJ tooling reports the first kind before your code ever runs, and names the
 
 - **[PCollections Optics](pcollections_optics.md)**: Seven `@GenerateTraversals` plugins that recognise `PVector`, `PStack`, `PSet`, `PSortedSet`, `PBag`, `PMap`, and `PSortedMap` fields and generate type-correct traversals against them.
 
-- **[Claude Code Skills](claude_code_skills.md)**: Eight bundled skills that bring contextual HKJ guidance directly into your editor. Covers Path selection, optics, record mapping, effect handlers, the effects-optics bridge, Spring Boot integration, functional core / imperative shell architecture, and AssertJ-based testing with hkj-test.
+- **[Claude Code Skills](claude_code_skills.md)**: Eight bundled skills that bring contextual HKJ guidance into Claude Code and other coding agents. Covers Path selection, optics, record mapping, effect handlers, the effects-optics bridge, Spring Boot integration, functional core / imperative shell architecture, and AssertJ-based testing with hkj-test.
 
 - **[Testing With hkj-test](test_assertions.md)**: A test-scope dependency that ships fluent AssertJ helpers for every HKJ type. Replaces hand-written unwrapping with assertions that read like the business intent: `isRight()`, `hasJustValue(...)`, `whenExecuted().hasValue(...)`, and so on across discriminated unions, effect types, and monad transformers.
 ~~~
@@ -46,7 +46,7 @@ The HKJ tooling reports the first kind before your code ever runs, and names the
 7. [Traversal Generator Plugins](generator_plugins.md) - Supported types and custom generators
 8. [PCollections Integration](pcollections_integration.md) - PCollections compatibility through `ListKind`
 9. [PCollections Optics](pcollections_optics.md) - `@GenerateTraversals` plugins for PCollections types
-10. [Claude Code Skills](claude_code_skills.md) - In-editor guidance via Claude Code
+10. [Claude Code Skills](claude_code_skills.md) - Guidance for Claude Code and other coding agents
 11. [Testing With hkj-test](test_assertions.md) - Fluent assertions for HKJ types
 
 ---
