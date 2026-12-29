@@ -338,8 +338,10 @@ public class TutorialVStream {
     /**
      * Exercise 11: Handle errors in a stream with recover
      *
-     * <p>recover() replaces a failed pull with a recovery value. The stream continues from the
-     * recovery point.
+     * <p>recover() puts a value in place of a failure. After most failures, such as the failed
+     * stream here, the stream ends after that value. mapTask() is different: it runs a task for
+     * each element, and when one of those tasks fails, the value takes that element's place and the
+     * stream goes on.
      *
      * <p>Task: Recover a failing stream with a default value.
      *
