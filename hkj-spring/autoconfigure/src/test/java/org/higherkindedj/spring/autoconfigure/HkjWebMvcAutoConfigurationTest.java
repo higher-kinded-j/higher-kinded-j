@@ -3,16 +3,24 @@
 package org.higherkindedj.spring.autoconfigure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.validation.ConstraintViolationException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.effect.VStreamPath;
 import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
+import org.higherkindedj.hkt.vstream.VStream;
+import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.web.returnvalue.DefaultErrorStatusCodeStrategy;
@@ -20,6 +28,7 @@ import org.higherkindedj.spring.web.returnvalue.EitherOrBothPathReturnValueHandl
 import org.higherkindedj.spring.web.returnvalue.EitherPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusCodeStrategy;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusResolver;
+import org.higherkindedj.spring.web.returnvalue.VStreamPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.ValidationPathReturnValueHandler;
 import org.higherkindedj.spring.web.validation.BeanValidationExceptionResolver;
 import org.junit.jupiter.api.DisplayName;
@@ -45,6 +54,7 @@ import org.springframework.boot.webmvc.autoconfigure.WebMvcRegistrations;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.PriorityOrdered;
 import org.springframework.core.annotation.Order;
@@ -53,6 +63,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.context.request.async.StandardServletAsyncWebRequest;
+import org.springframework.web.context.request.async.WebAsyncUtils;
 import org.springframework.web.method.annotation.ModelMethodProcessor;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.method.support.ModelAndViewContainer;
@@ -979,6 +991,93 @@ class HkjWebMvcAutoConfigurationTest {
               "hkj.web.try-failure-status=999",
               "hkj.web.error-status-mappings.CardDeclined=999")
           .run(context -> assertThat(context).hasNotFailed());
+    }
+  }
+
+  @Nested
+  @DisplayName("Open streams as the application closes")
+  class OpenStreamsTests {
+
+    @Test
+    @DisplayName("Ends an open stream when the application context closes")
+    void endsAnOpenStream() {
+      contextRunner.run(
+          context -> {
+            AtomicBoolean finalised = openStream(context);
+
+            context.close();
+
+            await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
+          });
+    }
+
+    @Test
+    @DisplayName("Leaves it open when a child context closes")
+    void leavesItOpenWhenAChildContextCloses() {
+      contextRunner.run(
+          context -> {
+            AtomicBoolean finalised = openStream(context);
+            GenericApplicationContext child = new GenericApplicationContext(context);
+            child.refresh();
+
+            child.close();
+
+            await().during(Duration.ofMillis(100)).untilFalse(finalised);
+          });
+    }
+
+    @Test
+    @DisplayName("Leaves it open when hkj.virtual-threads.end-streams-on-shutdown is false")
+    void leavesItOpenWhenTurnedOff() {
+      contextRunner
+          .withPropertyValues("hkj.virtual-threads.end-streams-on-shutdown=false")
+          .run(
+              context -> {
+                AtomicBoolean finalised = openStream(context);
+
+                context.close();
+
+                await().during(Duration.ofMillis(100)).untilFalse(finalised);
+              });
+    }
+
+    /** Opens a stream that waits for ever, and gives what its finaliser sets. */
+    private static AtomicBoolean openStream(ApplicationContext context) throws Exception {
+      CountDownLatch waiting = new CountDownLatch(1);
+      AtomicBoolean finalised = new AtomicBoolean();
+      VStreamPath<Integer> stream =
+          Path.vstream(
+              VStream.of(1)
+                  .onFinalize(VTask.exec(() -> finalised.set(true)))
+                  .mapTask(
+                      n ->
+                          VTask.of(
+                              () -> {
+                                waiting.countDown();
+                                new CountDownLatch(1).await();
+                                return n;
+                              })));
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.setAsyncSupported(true);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      ServletWebRequest webRequest = new ServletWebRequest(request, response);
+      WebAsyncUtils.getAsyncManager(webRequest)
+          .setAsyncWebRequest(new StandardServletAsyncWebRequest(request, response));
+      MethodParameter returnType =
+          new MethodParameter(OpenStreamsTests.class.getDeclaredMethod("numbers"), -1);
+
+      context.getBean(RequestMappingHandlerAdapter.class).getReturnValueHandlers().stream()
+          .filter(VStreamPathReturnValueHandler.class::isInstance)
+          .findFirst()
+          .orElseThrow()
+          .handleReturnValue(stream, returnType, new ModelAndViewContainer(), webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+      return finalised;
+    }
+
+    @SuppressWarnings("unused")
+    private static VStreamPath<Integer> numbers() {
+      throw new UnsupportedOperationException("read for its return type, never called");
     }
   }
 
