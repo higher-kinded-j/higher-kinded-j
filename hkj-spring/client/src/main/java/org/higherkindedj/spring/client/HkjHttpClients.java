@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
+import org.jspecify.annotations.Nullable;
 import org.springframework.web.client.ResourceAccessException;
 
 /**
@@ -109,9 +110,9 @@ public final class HkjHttpClients {
 
   /**
    * Whether a failure is a failure to reach the server or to read its answer: Spring's {@code
-   * ResourceAccessException}, or a failure caused by an {@code IOException} anywhere in its chain,
-   * such as a connection reset while a body is read. It is a predicate for a policy, {@code
-   * retryIf(HkjHttpClients::isTransportFailure)}.
+   * ResourceAccessException}, or a failure caused by an {@code IOException} or a Netty timeout
+   * anywhere in its chain, such as a connection reset while a body is read. It is a predicate for a
+   * policy, {@code retryIf(HkjHttpClients::isTransportFailure)}.
    *
    * <p>A body that is not valid JSON is no transport failure, as Jackson 3 reports it unchecked,
    * and nor is a failure that reports an interrupt, which the copy never repeats: one with an
@@ -130,6 +131,22 @@ public final class HkjHttpClients {
     return !Causes.reportsInterrupt(chain)
         && chain.stream()
             .anyMatch(
-                cause -> cause instanceof ResourceAccessException || cause instanceof IOException);
+                cause ->
+                    cause instanceof ResourceAccessException
+                        || cause instanceof IOException
+                        || isNettyTimeout(cause));
+  }
+
+  /**
+   * Whether a failure is Netty's read or write timeout, which is unchecked. It is matched by name,
+   * so that Netty stays optional.
+   */
+  private static boolean isNettyTimeout(Throwable cause) {
+    for (@Nullable Class<?> type = cause.getClass(); type != null; type = type.getSuperclass()) {
+      if (type.getName().equals("io.netty.handler.timeout.TimeoutException")) {
+        return true;
+      }
+    }
+    return false;
   }
 }
