@@ -899,6 +899,60 @@ class OpticsRoundsTest {
     }
 
     @Test
+    @DisplayName("a record bounded by a type that names a companion still gets its navigator")
+    void aRecordBoundedByATypeNamingACompanionGetsItsNavigator() {
+      // PersonFocus is not written yet when Order's navigator is, so it reads as unresolved there.
+      Compilation compilation =
+          javac()
+              .withProcessors(new FocusProcessor())
+              .compile(
+                  MARKER,
+                  source(
+                      "com.example.Person",
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.optics.annotations.GenerateFocus;
+
+                      @GenerateFocus
+                      public record Person(String name) {}
+                      """),
+                  source(
+                      "com.example.Tag",
+                      """
+                      package com.example;
+
+                      public interface Tag extends Marker<PersonFocus> {}
+                      """),
+                  source(
+                      "com.example.Box",
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.optics.annotations.GenerateFocus;
+
+                      @GenerateFocus
+                      public record Box<T extends Tag>(String label) {}
+                      """),
+                  source(
+                      "com.example.Order",
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.optics.annotations.GenerateFocus;
+
+                      @GenerateFocus
+                      public record Order(Box<Tag> box) {}
+                      """));
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertThat(compilation)
+          .generatedSourceFile("com.example.OrderFocus")
+          .contentsAsUtf8String()
+          .contains("BoxNavigator<Order, Tag> box()");
+    }
+
+    @Test
     @DisplayName("a record and an importer naming each other's companions are each generated")
     void aRecordAndAnImporterNamingEachOthersCompanionsAreEachGenerated() {
       // Person names, in full, the AddressLenses the importer writes, and Address names the

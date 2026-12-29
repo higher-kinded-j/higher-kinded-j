@@ -3,6 +3,7 @@
 package org.higherkindedj.example.book.monads.assembly;
 
 import java.time.LocalDate;
+import java.util.List;
 import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.validated.FieldError;
@@ -62,6 +63,14 @@ public final class ValidatedAssemblyBook {
             .apply(Customer::new);
     // ANCHOR_END: nesting
     System.out.println(customer);
+
+    // ANCHOR: checking_list
+    var emails = List.of("missing", "ada@example.org", "also-bad");
+    var recipients =
+        Validated.under(
+            "recipients", Validated.traverse(emails, ValidatedAssemblyBook::parseEmail));
+    // ANCHOR_END: checking_list
+    System.out.println(recipients);
 
     // ANCHOR: eob_accumulate
     EitherOrBoth<NonEmptyList<String>, Config> cfg =

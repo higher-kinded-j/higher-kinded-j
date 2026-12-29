@@ -3,25 +3,33 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.*;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.AsyncEvent;
+import jakarta.servlet.http.Cookie;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.UncheckedIOException;
+import java.io.UnsupportedEncodingException;
 import java.nio.channels.spi.AbstractInterruptibleChannel;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.context.RequestContext;
@@ -47,6 +55,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.async.StandardServletAsyncWebRequest;
@@ -93,9 +102,80 @@ class VStreamPathReturnValueHandlerTest {
     asyncManager.setAsyncWebRequest(new StandardServletAsyncWebRequest(mockRequest, mockResponse));
   }
 
+  private String awaitStream(VStreamPath<?> path) throws Exception {
+    handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+    await()
+        .atMost(Duration.ofSeconds(2))
+        .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+    return mockResponse.getContentAsString();
+  }
+
   @Nested
   @DisplayName("Streaming Tests")
   class StreamingTests {
+
+    @Test
+    @DisplayName("A burst larger than the queue is delivered in order before completion")
+    void largeBurstEndsWithCompletion() throws Exception {
+      VStreamPath<Integer> path = Path.vstream(VStream.iterate(0, i -> i + 1).take(1000));
+      String expected =
+          java.util.stream.IntStream.range(0, 1000)
+                  .mapToObj(i -> "data: " + i + "\n\n")
+                  .collect(java.util.stream.Collectors.joining())
+              + "event: complete\ndata: {\"done\":true}\n\n";
+      assertThat(awaitStream(path)).isEqualTo(expected);
+      verify(metricsService).recordVStreamElements(1000);
+    }
+
+    @Test
+    @DisplayName("A failure after a burst follows all preceding events")
+    void largeBurstEndsWithError() throws Exception {
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.iterate(0, i -> i + 1)
+                  .mapTask(
+                      i ->
+                          i == 70
+                              ? VTask.<Integer>fail(new IllegalStateException("burst failed"))
+                              : VTask.succeed(i)));
+      String expected =
+          java.util.stream.IntStream.range(0, 70)
+              .mapToObj(i -> "data: " + i + "\n\n")
+              .collect(java.util.stream.Collectors.joining());
+      assertThat(awaitStream(path))
+          .startsWith(expected + "event: error\n")
+          .contains("burst failed")
+          .doesNotContain("event: complete");
+      verify(metricsService).recordVStreamElements(70);
+    }
+
+    @Test
+    @DisplayName("Pulls and serialisation retain the request context")
+    void contextStaysOnTheStreamThread() throws Exception {
+      AtomicReference<String> pulled = new AtomicReference<>();
+      VStreamPath<TraceValue> path =
+          Path.vstream(
+              VStream.iterate(0, i -> i + 1)
+                  .take(2)
+                  .map(
+                      _ -> {
+                        pulled.set(RequestContext.TRACE_ID.get());
+                        return new TraceValue();
+                      }));
+      ScopedValue.where(RequestContext.TRACE_ID, "trace-2060")
+          .call(
+              () -> {
+                handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+                return mavContainer;
+              });
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+      assertThat(pulled.get()).isEqualTo("trace-2060");
+      assertThat(mockResponse.getContentAsString())
+          .containsOnlyOnce("event: complete")
+          .contains("data: {\"trace\":\"trace-2060\"}\n\n");
+    }
 
     @Test
     @DisplayName("Finite stream writes SSE events and a completion frame")
@@ -286,6 +366,29 @@ class VStreamPathReturnValueHandlerTest {
     }
   }
 
+  @Test
+  @DisplayName("Failure before the first element keeps the headers and cookies already set")
+  void preCommitFailureKeepsHeadersAlreadySet() throws Exception {
+    mockResponse.setHeader("Access-Control-Allow-Origin", "https://app.example");
+    mockResponse.addCookie(new Cookie("theme", "dark"));
+    mockResponse.getWriter().write("written too soon");
+    VStreamPath<Integer> path =
+        Path.vstream(VStream.<Integer>fail(new IllegalStateException("boom at start")));
+
+    handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+    await()
+        .atMost(Duration.ofSeconds(2))
+        .pollInterval(Duration.ofMillis(10))
+        .untilAsserted(
+            () -> assertThat(mockResponse.getContentAsString()).contains("boom at start"));
+    assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
+    assertThat(mockResponse.getHeader("Access-Control-Allow-Origin"))
+        .isEqualTo("https://app.example");
+    assertThat(mockResponse.getCookie("theme")).isNotNull();
+    assertThat(mockResponse.getContentAsString()).doesNotContain("written too soon");
+  }
+
   @Nested
   @DisplayName("Elements that are a ServerSentEvent")
   class ServerSentEventTests {
@@ -387,6 +490,19 @@ class VStreamPathReturnValueHandlerTest {
     }
 
     @Test
+    @DisplayName(
+        "A failure of an anonymous class is recorded under its full name, never an empty one")
+    void anonymousFailureIsRecordedByItsFullName() throws Exception {
+      RuntimeException anonymous = new RuntimeException("no name") {};
+
+      handler.handleReturnValue(
+          Path.vstream(VStream.fail(anonymous)), returnType, mavContainer, webRequest);
+
+      awaitSettled();
+      verify(metricsService).recordVStreamError(anonymous.getClass().getName());
+    }
+
+    @Test
     @DisplayName("An Error after the first element ends the stream with an error event")
     void errorAfterTheFirstElementWritesAnErrorEvent() throws Exception {
       VStreamPath<Integer> path =
@@ -422,6 +538,288 @@ class VStreamPathReturnValueHandlerTest {
           .atMost(Duration.ofSeconds(2))
           .pollInterval(Duration.ofMillis(10))
           .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+    }
+  }
+
+  public static class Unnameable extends RuntimeException {
+    public Unnameable() {
+      super("no enclosing class");
+    }
+  }
+
+  @Nested
+  @DisplayName("Metrics")
+  class MetricsTests {
+
+    @Test
+    @DisplayName("A failure to record the success leaves the stream complete, and settles it")
+    void successStillCompletes() throws Exception {
+      doThrow(new IllegalStateException("the registry refused the meter"))
+          .when(metricsService)
+          .recordVStreamSuccess();
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(Path.vstreamOf(1, 2), returnType, mavContainer, webRequest);
+
+        awaitSettled(webRequest);
+        assertThat(mockResponse.getContentAsString())
+            .contains("data: 1\n\n", "data: 2\n\n", "event: complete")
+            .doesNotContain("event: error");
+        assertLoggedOnce(log);
+      }
+    }
+
+    @Test
+    @DisplayName("A failure to record an error still answers with the error's status")
+    void errorStillAnswers() throws Exception {
+      doThrow(new IllegalStateException("the registry refused the meter"))
+          .when(metricsService)
+          .recordVStreamError("ConflictFailure");
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(
+            Path.vstream(VStream.fail(new ConflictFailure())),
+            returnType,
+            mavContainer,
+            webRequest);
+
+        awaitSettled(webRequest);
+        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertLoggedOnce(log);
+      }
+    }
+
+    @Test
+    @DisplayName("A failure to record a lost client still settles the request")
+    void lostClientStillSettles() throws Exception {
+      doThrow(new IllegalStateException("the registry refused the meter"))
+          .when(metricsService)
+          .recordVStreamAborted("ClientDisconnected");
+      BrokenPipeResponse brokenResponse = new BrokenPipeResponse(3);
+      ServletWebRequest brokenWebRequest = new ServletWebRequest(mockRequest, brokenResponse);
+      WebAsyncUtils.getAsyncManager(brokenWebRequest)
+          .setAsyncWebRequest(new StandardServletAsyncWebRequest(mockRequest, brokenResponse));
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(
+            Path.vstreamIterate(0, n -> n + 1), returnType, mavContainer, brokenWebRequest);
+
+        awaitSettled(brokenWebRequest);
+        assertLoggedOnce(log);
+      }
+    }
+
+    @Test
+    @DisplayName("A failure to record the timeout still settles the request, with its 504")
+    void timeoutStillSettles() throws Exception {
+      doThrow(new IllegalStateException("the registry refused the meter"))
+          .when(metricsService)
+          .recordVStreamError("timeout");
+      StandardServletAsyncWebRequest asyncWebRequest =
+          new StandardServletAsyncWebRequest(mockRequest, mockResponse);
+      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(asyncWebRequest);
+      CountDownLatch started = new CountDownLatch(1);
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.<Integer>generate(
+                  () -> {
+                    started.countDown();
+                    try {
+                      Thread.sleep(5000);
+                    } catch (InterruptedException e) {
+                      Thread.currentThread().interrupt();
+                    }
+                    return 1;
+                  }));
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+        asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
+
+        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+        awaitSettled(webRequest);
+        assertLoggedOnce(log);
+      }
+    }
+
+    @Test
+    @DisplayName("The success is recorded before the last event is written")
+    void successIsRecordedBeforeTheLastEvent() throws Exception {
+      AtomicReference<String> written = new AtomicReference<>();
+      doAnswer(
+              _ -> {
+                written.set(mockResponse.getContentAsString());
+                return null;
+              })
+          .when(metricsService)
+          .recordVStreamSuccess();
+
+      handler.handleReturnValue(Path.vstreamOf(1), returnType, mavContainer, webRequest);
+
+      awaitSettled(webRequest);
+      assertThat(written.get()).contains("data: 1\n\n").doesNotContain("event: complete");
+      assertThat(mockResponse.getContentAsString()).contains("event: complete");
+    }
+
+    @Test
+    @DisplayName("An error is recorded before its answer is written")
+    void errorIsRecordedBeforeItsAnswer() throws Exception {
+      AtomicReference<String> written = new AtomicReference<>();
+      doAnswer(
+              _ -> {
+                written.set(mockResponse.getContentAsString());
+                return null;
+              })
+          .when(metricsService)
+          .recordVStreamError("ConflictFailure");
+
+      handler.handleReturnValue(
+          Path.vstream(VStream.fail(new ConflictFailure())), returnType, mavContainer, webRequest);
+
+      awaitSettled(webRequest);
+      assertThat(written.get()).isEmpty();
+      assertThat(mockResponse.getContentAsString()).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("A failure whose answer cannot be written is counted once")
+    void failureWithoutAnAnswerIsCountedOnce() throws Exception {
+      MockHttpServletResponse unwritable =
+          new MockHttpServletResponse() {
+            @Override
+            public PrintWriter getWriter() {
+              throw new IllegalStateException("cannot be written");
+            }
+          };
+      ServletWebRequest request = new ServletWebRequest(mockRequest, unwritable);
+      WebAsyncUtils.getAsyncManager(request)
+          .setAsyncWebRequest(new StandardServletAsyncWebRequest(mockRequest, unwritable));
+
+      handler.handleReturnValue(
+          Path.vstream(VStream.fail(new ConflictFailure())), returnType, mavContainer, request);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> WebAsyncUtils.getAsyncManager(request).hasConcurrentResult());
+      verify(metricsService).recordVStreamError("ConflictFailure");
+    }
+
+    @Test
+    @DisplayName("A failure after the first element is counted once when its request cannot settle")
+    void failureThatCannotSettleIsCountedOnce() throws Exception {
+      AtomicReference<Thread> settling = failToSettle();
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.of(1, 2)
+                  .mapTask(n -> n == 2 ? VTask.fail(new ConflictFailure()) : VTask.succeed(n)));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      awaitEnded(settling);
+      verify(metricsService).recordVStreamError("ConflictFailure");
+      verify(metricsService).recordVStreamElements(1);
+      verifyNoMoreInteractions(metricsService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("A stream that completes is counted once when its request cannot settle")
+    void successThatCannotSettleIsCountedOnce(boolean bodiless) throws Exception {
+      AtomicReference<Thread> settling = failToSettle();
+      MethodParameter method =
+          bodiless
+              ? new MethodParameter(BodilessController.class.getDeclaredMethod("gone"), -1)
+              : returnType;
+
+      handler.handleReturnValue(Path.vstreamOf(1, 2), method, mavContainer, webRequest);
+
+      awaitEnded(settling);
+      verify(metricsService).recordVStreamSuccess();
+      verify(metricsService).recordVStreamElements(bodiless ? 0 : 2);
+      verifyNoMoreInteractions(metricsService);
+    }
+
+    /** Fails each attempt to settle the request, and gives the thread that made it. */
+    private AtomicReference<Thread> failToSettle() {
+      AtomicReference<Thread> settling = new AtomicReference<>();
+      WebAsyncUtils.getAsyncManager(webRequest)
+          .setAsyncWebRequest(
+              new StandardServletAsyncWebRequest(mockRequest, mockResponse) {
+                @Override
+                public void dispatch() {
+                  settling.set(Thread.currentThread());
+                  throw new IllegalStateException("The request is already over");
+                }
+              });
+      return settling;
+    }
+
+    private void awaitEnded(AtomicReference<Thread> thread) {
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> thread.get() != null && !thread.get().isAlive());
+    }
+
+    @Test
+    @DisplayName("An error whose class cannot be named still answers with the failure status")
+    void unnameableErrorStillAnswers() throws Exception {
+      RuntimeException unnameable = unnameable();
+      assertThatThrownBy(() -> unnameable.getClass().getSimpleName())
+          .isInstanceOf(NoClassDefFoundError.class);
+      VStreamPathReturnValueHandler withoutDetails =
+          new VStreamPathReturnValueHandler(
+              JsonMapper.builder().build(),
+              HttpStatus.INTERNAL_SERVER_ERROR.value(),
+              false,
+              30000,
+              metricsService);
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        withoutDetails.handleReturnValue(
+            Path.vstream(VStream.fail(unnameable)), returnType, mavContainer, webRequest);
+
+        awaitSettled(webRequest);
+        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
+        assertThat(mockResponse.getContentAsString()).contains("\"success\":false");
+        assertLoggedOnce(log);
+      }
+    }
+
+    /** An exception whose enclosing class is missing, as a minimised jar can leave it. */
+    private static RuntimeException unnameable() throws Exception {
+      byte[] bytes;
+      try (InputStream in =
+          Unnameable.class.getResourceAsStream(
+              VStreamPathReturnValueHandlerTest.class.getSimpleName() + "$Unnameable.class")) {
+        bytes = Objects.requireNonNull(in).readAllBytes();
+      }
+      // It has no parent, so it finds the JDK's classes and not the one that encloses this
+      class JdkOnly extends ClassLoader {
+        JdkOnly() {
+          super(null);
+        }
+
+        Class<?> define() {
+          return defineClass(null, bytes, 0, bytes.length);
+        }
+      }
+      return (RuntimeException) new JdkOnly().define().getConstructor().newInstance();
+    }
+
+    private void awaitSettled(ServletWebRequest request) {
+      WebAsyncManager asyncManager = WebAsyncUtils.getAsyncManager(request);
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .until(asyncManager::hasConcurrentResult);
+      assertThat(asyncManager.getConcurrentResult()).isNull();
+    }
+
+    private void assertLoggedOnce(CapturedLog log) {
+      assertThat(log.events())
+          .extracting(ILoggingEvent::getFormattedMessage)
+          .containsOnlyOnce("Failed to record a VStreamPath's outcome");
     }
   }
 
@@ -603,6 +1001,15 @@ class VStreamPathReturnValueHandlerTest {
       assertThat(latch.await(2, TimeUnit.SECONDS)).isTrue();
     }
 
+    private FlushedResponse observeFlush() {
+      FlushedResponse response = new FlushedResponse();
+      mockResponse = response;
+      webRequest = new ServletWebRequest(mockRequest, response);
+      asyncWebRequest = new StandardServletAsyncWebRequest(mockRequest, response);
+      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(asyncWebRequest);
+      return response;
+    }
+
     private void verifyAborted(long elements) {
       verify(metricsService, timeout(2000)).recordVStreamElements(elements);
       verify(metricsService).recordVStreamAborted("StreamAborted");
@@ -615,6 +1022,447 @@ class VStreamPathReturnValueHandlerTest {
       verifyNoMoreInteractions(metricsService);
       assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
       assertThat(mockResponse.getContentAsString()).contains("VStream request timed out");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("A full queue wakes its producer on request completion or a failed flush")
+    void fullQueueStops(boolean failFlush) throws Exception {
+      QueueHeldResponse response = new QueueHeldResponse(failFlush);
+      ServletWebRequest request = new ServletWebRequest(mockRequest, response);
+      asyncWebRequest = new StandardServletAsyncWebRequest(mockRequest, response);
+      WebAsyncUtils.getAsyncManager(request).setAsyncWebRequest(asyncWebRequest);
+      CountDownLatch filled = new CountDownLatch(1);
+      AtomicReference<Thread> producer = new AtomicReference<>();
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.iterate(0, i -> i + 1)
+                  .onFinalize(VTask.exec(finalised::countDown))
+                  .mapTask(
+                      i ->
+                          VTask.of(
+                              () -> {
+                                if (i == 1) response.writing.await();
+                                if (i == 33) {
+                                  producer.set(Thread.currentThread());
+                                  filled.countDown();
+                                }
+                                return i;
+                              })));
+      handler.handleReturnValue(path, returnType, mavContainer, request);
+      try {
+        assertOpens(filled);
+        await()
+            .atMost(Duration.ofSeconds(2))
+            .until(() -> producer.get().getState() == Thread.State.WAITING);
+        int written = response.bytes.get();
+        if (failFlush) {
+          response.release.countDown();
+        } else {
+          complete();
+        }
+        assertOpens(finalised);
+        if (!failFlush) {
+          assertThat(response.interrupted).isFalse();
+          response.release.countDown();
+        }
+        verify(metricsService, timeout(2000))
+            .recordVStreamAborted(failFlush ? "ClientDisconnected" : "StreamAborted");
+        assertThat(response.bytes.get()).isEqualTo(written);
+        assertThat(response.interrupted).isFalse();
+      } finally {
+        response.release.countDown();
+      }
+    }
+
+    private ServletWebRequest requestWithWriter(PrintWriter writer) {
+      MockHttpServletResponse response =
+          new MockHttpServletResponse() {
+            @Override
+            public PrintWriter getWriter() {
+              return writer;
+            }
+          };
+      ServletWebRequest request = new ServletWebRequest(mockRequest, response);
+      asyncWebRequest = new StandardServletAsyncWebRequest(mockRequest, response);
+      WebAsyncUtils.getAsyncManager(request).setAsyncWebRequest(asyncWebRequest);
+      return request;
+    }
+
+    @Test
+    @DisplayName("Queued frames are discarded when the request ends during a pull")
+    void queuedFramesAreDiscardedAfterCompletion() throws Exception {
+      QueueHeldResponse response = new QueueHeldResponse(false);
+      ServletWebRequest request = new ServletWebRequest(mockRequest, response);
+      asyncWebRequest = new StandardServletAsyncWebRequest(mockRequest, response);
+      WebAsyncUtils.getAsyncManager(request).setAsyncWebRequest(asyncWebRequest);
+      CountDownLatch pulling = new CountDownLatch(1);
+      CountDownLatch releasePull = new CountDownLatch(1);
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.iterate(0, i -> i + 1)
+                  .onFinalize(VTask.exec(finalised::countDown))
+                  .mapTask(
+                      i ->
+                          VTask.of(
+                              () -> {
+                                if (i == 1) response.writing.await();
+                                if (i == 3) {
+                                  pulling.countDown();
+                                  boolean released = false;
+                                  while (!released) {
+                                    try {
+                                      releasePull.await();
+                                      released = true;
+                                    } catch (InterruptedException ignored) {
+                                      // Simulate a pull that cannot be interrupted.
+                                    }
+                                  }
+                                }
+                                return i;
+                              })));
+      handler.handleReturnValue(path, returnType, mavContainer, request);
+      try {
+        assertOpens(pulling);
+        int written = response.writes.get();
+        complete();
+        response.release.countDown();
+        await().atMost(Duration.ofSeconds(2)).until(() -> !response.flushingThread.isAlive());
+        assertThat(response.writes.get()).isEqualTo(written);
+        releasePull.countDown();
+        assertOpens(finalised);
+        verify(metricsService, timeout(2000)).recordVStreamAborted("StreamAborted");
+      } finally {
+        response.release.countDown();
+        releasePull.countDown();
+      }
+    }
+
+    @Test
+    @DisplayName("An interrupted producer waiting on a full queue can finish")
+    void interruptedProducerFinishes() throws Exception {
+      QueueHeldResponse response = new QueueHeldResponse(false);
+      ServletWebRequest request = new ServletWebRequest(mockRequest, response);
+      asyncWebRequest = new StandardServletAsyncWebRequest(mockRequest, response);
+      WebAsyncUtils.getAsyncManager(request).setAsyncWebRequest(asyncWebRequest);
+      CountDownLatch filled = new CountDownLatch(1);
+      AtomicReference<Thread> producer = new AtomicReference<>();
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.iterate(0, i -> i + 1)
+                  .take(100)
+                  .mapTask(
+                      i ->
+                          VTask.of(
+                              () -> {
+                                if (i == 1) response.writing.await();
+                                if (i == 33) {
+                                  producer.set(Thread.currentThread());
+                                  filled.countDown();
+                                }
+                                return i;
+                              })));
+      handler.handleReturnValue(path, returnType, mavContainer, request);
+      try {
+        assertOpens(filled);
+        await()
+            .atMost(Duration.ofSeconds(2))
+            .until(() -> producer.get().getState() == Thread.State.WAITING);
+        producer.get().interrupt();
+        response.release.countDown();
+        await()
+            .atMost(Duration.ofSeconds(5))
+            .until(() -> WebAsyncUtils.getAsyncManager(request).hasConcurrentResult());
+        verify(metricsService).recordVStreamSuccess();
+        verify(metricsService).recordVStreamElements(100);
+        verifyNoMoreInteractions(metricsService);
+      } finally {
+        response.release.countDown();
+      }
+    }
+
+    @Test
+    @DisplayName("A failed error frame settles with the original stream error")
+    void failedErrorFrameRetainsOriginalFailure() throws Exception {
+      IllegalStateException sourceFailure = new IllegalStateException("source failed");
+      CountDownLatch flushed = new CountDownLatch(1);
+      PrintWriter writer =
+          new PrintWriter(java.io.Writer.nullWriter()) {
+            @Override
+            public void write(String frame) {
+              if (frame.startsWith("event: error")) {
+                throw new IllegalArgumentException("write failed");
+              }
+            }
+
+            @Override
+            public void flush() {
+              flushed.countDown();
+            }
+          };
+      ServletWebRequest request = requestWithWriter(writer);
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.iterate(0, i -> i + 1)
+                  .mapTask(
+                      i ->
+                          VTask.of(
+                              () -> {
+                                if (i == 1) {
+                                  // An element is counted only after its flush
+                                  flushed.await();
+                                  throw sourceFailure;
+                                }
+                                return i;
+                              })));
+      handler.handleReturnValue(path, returnType, mavContainer, request);
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> WebAsyncUtils.getAsyncManager(request).hasConcurrentResult());
+      assertThat(WebAsyncUtils.getAsyncManager(request).getConcurrentResult())
+          .isSameAs(sourceFailure);
+      verify(metricsService).recordVStreamError("IllegalStateException");
+      verify(metricsService).recordVStreamElements(1);
+      verifyNoMoreInteractions(metricsService);
+    }
+
+    @Test
+    @DisplayName("A writer failure after request completion is counted as an abort")
+    void writerFailureAfterCompletionIsAborted() throws Exception {
+      CountDownLatch writing = new CountDownLatch(1);
+      CountDownLatch release = new CountDownLatch(1);
+      AtomicReference<Thread> writerThread = new AtomicReference<>();
+      PrintWriter writer =
+          new PrintWriter(java.io.Writer.nullWriter()) {
+            @Override
+            public void write(String frame) {
+              writerThread.set(Thread.currentThread());
+              writing.countDown();
+              try {
+                release.await();
+              } catch (InterruptedException e) {
+                throw new AssertionError(e);
+              }
+              throw new IllegalStateException("response recycled");
+            }
+          };
+      // The interrupted pull ends after the write has thrown, so the stream's thread sees both
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.iterate(0, i -> i + 1)
+                  .onFinalize(VTask.exec(finalised::countDown))
+                  .mapTask(
+                      i ->
+                          VTask.of(
+                              () -> {
+                                if (i == 0) return i;
+                                try {
+                                  return waitForGood();
+                                } finally {
+                                  release.countDown();
+                                  writerThread.get().join();
+                                }
+                              })));
+      handler.handleReturnValue(path, returnType, mavContainer, requestWithWriter(writer));
+      try {
+        assertOpens(waiting);
+        assertOpens(writing);
+        complete();
+        assertOpens(finalised);
+        verify(metricsService, timeout(2000)).recordVStreamAborted("StreamAborted");
+        verify(metricsService, never()).recordVStreamError(anyString());
+      } finally {
+        release.countDown();
+      }
+    }
+
+    @Test
+    @DisplayName("An error event that cannot be written settles the request after the writer ends")
+    void settlesAfterTheWriterEnds() throws Exception {
+      handler =
+          new VStreamPathReturnValueHandler(
+              UnwritableStrings.mapper(), 500, true, 30000, metricsService);
+      QueueHeldResponse response = new QueueHeldResponse(false);
+      ServletWebRequest request = new ServletWebRequest(mockRequest, response);
+      asyncWebRequest = new StandardServletAsyncWebRequest(mockRequest, response);
+      WebAsyncUtils.getAsyncManager(request).setAsyncWebRequest(asyncWebRequest);
+      IllegalStateException failure = new IllegalStateException("source failed");
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.iterate(0, i -> i + 1)
+                  .onFinalize(VTask.exec(finalised::countDown))
+                  .mapTask(
+                      i ->
+                          VTask.of(
+                              () -> {
+                                if (i == 0) return i;
+                                response.writing.await();
+                                throw failure;
+                              })));
+      handler.handleReturnValue(path, returnType, mavContainer, request);
+      try {
+        assertOpens(finalised);
+        assertThat(WebAsyncUtils.getAsyncManager(request).hasConcurrentResult()).isFalse();
+        response.release.countDown();
+        await()
+            .atMost(Duration.ofSeconds(2))
+            .until(() -> WebAsyncUtils.getAsyncManager(request).hasConcurrentResult());
+        assertThat(WebAsyncUtils.getAsyncManager(request).getConcurrentResult()).isSameAs(failure);
+      } finally {
+        response.release.countDown();
+      }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("A request that ends as its success is recorded is counted once")
+    void successIsCountedOnceWhenTheRequestEnds(boolean timesOut) throws Exception {
+      AtomicReference<Thread> streamThread = new AtomicReference<>();
+      CompletableFuture<Thread> writerThread = new CompletableFuture<>();
+      doAnswer(
+              _ -> {
+                writerThread.complete(Thread.currentThread());
+                if (timesOut) {
+                  timeOut();
+                } else {
+                  complete();
+                }
+                // The stream's thread acts on the end of the request before this returns
+                streamThread.get().join(2000);
+                return null;
+              })
+          .when(metricsService)
+          .recordVStreamSuccess();
+      handler.handleReturnValue(
+          Path.vstream(VStream.of(1).peek(_ -> streamThread.set(Thread.currentThread()))),
+          returnType,
+          mavContainer,
+          webRequest);
+      writerThread.get(2, TimeUnit.SECONDS).join();
+      verify(metricsService).recordVStreamElements(1);
+      verify(metricsService, never()).recordVStreamAborted(anyString());
+    }
+
+    @Test
+    @DisplayName("A writer failure on an open request records its exception type")
+    void writerFailureRecordsItsType() throws Exception {
+      PrintWriter writer =
+          new PrintWriter(java.io.Writer.nullWriter()) {
+            @Override
+            public void write(String frame) {
+              throw new IllegalStateException("write failed");
+            }
+          };
+      ServletWebRequest request = requestWithWriter(writer);
+      handler.handleReturnValue(Path.vstreamOf(1), returnType, mavContainer, request);
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> WebAsyncUtils.getAsyncManager(request).hasConcurrentResult());
+      verify(metricsService).recordVStreamError("IllegalStateException");
+    }
+
+    @Test
+    @DisplayName("A failed completion flush does not change the recorded success")
+    void failedCompletionFlushKeepsSuccess() throws Exception {
+      AtomicBoolean terminal = new AtomicBoolean();
+      PrintWriter writer =
+          new PrintWriter(java.io.Writer.nullWriter()) {
+            @Override
+            public void write(String frame) {
+              if (frame.startsWith("event: complete")) terminal.set(true);
+            }
+
+            @Override
+            public boolean checkError() {
+              return terminal.get();
+            }
+          };
+      ServletWebRequest request = requestWithWriter(writer);
+      handler.handleReturnValue(Path.vstreamOf(1), returnType, mavContainer, request);
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> WebAsyncUtils.getAsyncManager(request).hasConcurrentResult());
+      assertThat(terminal).isTrue();
+      verify(metricsService).recordVStreamSuccess();
+      verify(metricsService).recordVStreamElements(1);
+      verifyNoMoreInteractions(metricsService);
+    }
+
+    @Test
+    @DisplayName("A continuously full queue still flushes and detects a disconnect")
+    void fullQueueFlushesWithinOneBatch() throws Exception {
+      AtomicInteger pulled = new AtomicInteger();
+      AtomicInteger written = new AtomicInteger();
+      AtomicReference<Thread> producer = new AtomicReference<>();
+      PrintWriter writer =
+          new PrintWriter(java.io.Writer.nullWriter()) {
+            @Override
+            public void write(String frame) {
+              int count = written.incrementAndGet();
+              if (count <= 32) {
+                // Wait for the producer to refill the slot before returning to the writer.
+                await()
+                    .pollDelay(Duration.ZERO)
+                    .pollInterval(Duration.ofMillis(1))
+                    .atMost(Duration.ofSeconds(2))
+                    .until(
+                        () ->
+                            pulled.get() >= count + 33
+                                && producer.get().getState() == Thread.State.WAITING);
+              }
+            }
+
+            @Override
+            public boolean checkError() {
+              return true;
+            }
+          };
+      MockHttpServletResponse response =
+          new MockHttpServletResponse() {
+            @Override
+            public PrintWriter getWriter() {
+              return writer;
+            }
+          };
+      ServletWebRequest request = new ServletWebRequest(mockRequest, response);
+      asyncWebRequest = new StandardServletAsyncWebRequest(mockRequest, response);
+      WebAsyncUtils.getAsyncManager(request).setAsyncWebRequest(asyncWebRequest);
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.iterate(0, i -> i + 1)
+                  .onFinalize(VTask.exec(finalised::countDown))
+                  .mapTask(
+                      i ->
+                          VTask.of(
+                              () -> {
+                                producer.set(Thread.currentThread());
+                                pulled.set(i + 1);
+                                return i;
+                              })));
+      handler.handleReturnValue(path, returnType, mavContainer, request);
+      assertOpens(finalised);
+      assertThat(written.get()).isEqualTo(32);
+      verify(metricsService, timeout(2000)).recordVStreamAborted("ClientDisconnected");
+    }
+
+    @Test
+    @DisplayName("A failed flush interrupts a pull waiting for the next element")
+    void failedFlushInterruptsWaitingPull() throws Exception {
+      QueueHeldResponse response = new QueueHeldResponse(true);
+      ServletWebRequest request = new ServletWebRequest(mockRequest, response);
+      asyncWebRequest = new StandardServletAsyncWebRequest(mockRequest, response);
+      WebAsyncUtils.getAsyncManager(request).setAsyncWebRequest(asyncWebRequest);
+      handler.handleReturnValue(waitingAt(1), returnType, mavContainer, request);
+      try {
+        assertOpens(waiting);
+        assertOpens(response.writing);
+        response.release.countDown();
+        assertOpens(finalised);
+        verify(metricsService, timeout(2000)).recordVStreamAborted("ClientDisconnected");
+        verify(metricsService, timeout(2000)).recordVStreamElements(0);
+      } finally {
+        response.release.countDown();
+      }
     }
 
     @Test
@@ -633,8 +1481,10 @@ class VStreamPathReturnValueHandlerTest {
     @DisplayName(
         "A timeout during a later pull ends the pull, writes nothing more and closes the stream")
     void timeoutDuringALaterPullClosesTheStream() throws Exception {
+      FlushedResponse response = observeFlush();
       handler.handleReturnValue(waitingAt(1), returnType, mavContainer, webRequest);
       assertOpens(waiting);
+      assertOpens(response.flushed);
 
       timeOut();
 
@@ -646,8 +1496,10 @@ class VStreamPathReturnValueHandlerTest {
     @Test
     @DisplayName("The request completing during a pull ends the pull and closes the stream")
     void completionDuringAPullClosesTheStream() throws Exception {
+      FlushedResponse response = observeFlush();
       handler.handleReturnValue(waitingAt(1), returnType, mavContainer, webRequest);
       assertOpens(waiting);
+      assertOpens(response.flushed);
 
       complete();
 
@@ -776,9 +1628,10 @@ class VStreamPathReturnValueHandlerTest {
       assertThat(interruptedInClose.get(2, TimeUnit.SECONDS)).isFalse();
     }
 
-    @Test
-    @DisplayName("The request completing after its timeout does not interrupt the pull's cleanup")
-    void completionAfterATimeoutInterruptsNothing() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("The request completing after its timeout or a shutdown interrupts no cleanup")
+    void completionInterruptsNoCleanup(boolean shutdown) throws Exception {
       CountDownLatch cleaning = new CountDownLatch(1);
       CompletableFuture<Boolean> cleaned = new CompletableFuture<>();
       VTask<Integer> cleaningUp =
@@ -798,7 +1651,11 @@ class VStreamPathReturnValueHandlerTest {
           webRequest);
       assertOpens(waiting);
 
-      timeOut();
+      if (shutdown) {
+        handler.endOpenStreams();
+      } else {
+        timeOut();
+      }
       assertOpens(cleaning);
       complete();
 
@@ -890,6 +1747,241 @@ class VStreamPathReturnValueHandlerTest {
   }
 
   @Nested
+  @DisplayName("Ending the open streams, as the application shuts down")
+  class EndOpenStreamsTests {
+
+    private final CountDownLatch waiting = new CountDownLatch(1);
+    private final AtomicBoolean finalised = new AtomicBoolean(false);
+
+    @Test
+    @DisplayName("A stream that waits after its first event ends with an error event, and closes")
+    void aStreamThatHasStartedEndsWithAnErrorEvent() throws Exception {
+      handler.handleReturnValue(waitingAt(1), returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+
+      handler.endOpenStreams();
+
+      await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
+      assertThat(mockResponse.getContentAsString())
+          .isEqualTo(
+              """
+              data: 0
+
+              event: error
+              data: {"error":"The application is shutting down"}
+
+              """);
+      verify(metricsService).recordVStreamAborted("ApplicationShutdown");
+      verify(metricsService).recordVStreamElements(1);
+    }
+
+    @Test
+    @DisplayName("A stream that waits for its first element gets a 503, written uninterrupted")
+    void aStreamThatHasNotStartedIsUnavailable() throws Exception {
+      AtomicBoolean writtenInterrupted = new AtomicBoolean(false);
+      mockResponse =
+          new MockHttpServletResponse() {
+            @Override
+            public PrintWriter getWriter() throws UnsupportedEncodingException {
+              writtenInterrupted.set(Thread.currentThread().isInterrupted());
+              return super.getWriter();
+            }
+          };
+      webRequest = new ServletWebRequest(mockRequest, mockResponse);
+      WebAsyncUtils.getAsyncManager(webRequest)
+          .setAsyncWebRequest(new StandardServletAsyncWebRequest(mockRequest, mockResponse));
+      handler.handleReturnValue(waitingAt(0), returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+
+      handler.endOpenStreams();
+
+      await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+      assertThat(mockResponse.getContentAsString()).contains("The application is shutting down");
+      assertThat(writtenInterrupted).isFalse();
+      verify(metricsService).recordVStreamAborted("ApplicationShutdown");
+      verify(metricsService).recordVStreamElements(0);
+    }
+
+    @Test
+    @DisplayName("A stream that never waits ends between two elements")
+    void aBusyStreamEnds() throws Exception {
+      VStreamPath<Integer> busy =
+          Path.vstream(
+              VStream.iterate(0, n -> n + 1)
+                  .onFinalize(VTask.exec(() -> finalised.set(true)))
+                  .peek(_ -> waiting.countDown()));
+      handler.handleReturnValue(busy, returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+
+      handler.endOpenStreams();
+
+      await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
+      assertThat(mockResponse.getContentAsString())
+          .endsWith("event: error\ndata: {\"error\":\"The application is shutting down\"}\n\n");
+    }
+
+    @Test
+    @DisplayName("A stream that starts afterwards is answered with 503, and is never pulled")
+    void aStreamThatStartsAfterwardsIsUnavailable() throws Exception {
+      handler.endOpenStreams();
+
+      handler.handleReturnValue(waitingAt(0), returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+      assertThat(waiting.getCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A stream that takes the interrupt as its end is not told that it completed")
+    void aStreamThatEndsOnTheInterruptIsNotComplete() throws Exception {
+      VStreamPath<Integer> endsWhenInterrupted =
+          Path.vstream(
+              VStream.unfold(
+                  0,
+                  n ->
+                      VTask.of(
+                          () -> {
+                            if (n == 0) {
+                              return Optional.of(new VStream.Seed<>(0, 1));
+                            }
+                            waiting.countDown();
+                            try {
+                              new CountDownLatch(1).await();
+                            } catch (InterruptedException e) {
+                              // The end of the stream
+                            }
+                            return Optional.empty();
+                          })));
+      handler.handleReturnValue(endsWhenInterrupted, returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+
+      handler.endOpenStreams();
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+      assertThat(mockResponse.getContentAsString())
+          .contains("event: error")
+          .doesNotContain("event: complete");
+    }
+
+    @Test
+    @DisplayName("A first pull that takes the interrupt as its end is answered with 503")
+    void aFirstPullThatEndsOnTheInterruptIsUnavailable() throws Exception {
+      VStreamPath<Integer> endsWhenInterrupted =
+          Path.vstream(
+              VStream.<Integer, Integer>unfold(
+                  0,
+                  _ ->
+                      VTask.of(
+                          () -> {
+                            waiting.countDown();
+                            try {
+                              new CountDownLatch(1).await();
+                            } catch (InterruptedException e) {
+                              // The end of the stream
+                            }
+                            return Optional.empty();
+                          })));
+      handler.handleReturnValue(endsWhenInterrupted, returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+
+      handler.endOpenStreams();
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+      assertThat(mockResponse.getContentAsString()).contains("The application is shutting down");
+    }
+
+    @Test
+    @DisplayName("A stream that ends between two elements closes before its request is settled")
+    void aBusyStreamClosesBeforeItsRequestIsSettled() throws Exception {
+      CompletableFuture<Boolean> settledFirst = new CompletableFuture<>();
+      VStreamPath<Integer> busy =
+          Path.vstream(
+              VStream.iterate(0, n -> n + 1)
+                  .onFinalize(
+                      VTask.exec(
+                          () -> {
+                            // Time for the request to be settled, were it not waiting for this
+                            LockSupport.parkNanos(Duration.ofMillis(50).toNanos());
+                            settledFirst.complete(
+                                WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+                          }))
+                  .peek(_ -> waiting.countDown()));
+      handler.handleReturnValue(busy, returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+
+      handler.endOpenStreams();
+
+      assertThat(settledFirst.get(2, TimeUnit.SECONDS)).isFalse();
+    }
+
+    @Test
+    @DisplayName("A stream is held only while it is open")
+    void aStreamThatHasEndedIsLetGo() throws Exception {
+      handler.handleReturnValue(waitingAt(1), returnType, mavContainer, webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+      assertThat(openStreams()).hasSize(1);
+
+      handler.endOpenStreams();
+
+      await().atMost(Duration.ofSeconds(2)).until(openStreams()::isEmpty);
+    }
+
+    @Test
+    @DisplayName("The error event waits for the writer, until the request ends")
+    void theErrorEventWaitsForTheWriter() throws Exception {
+      QueueHeldResponse response = new QueueHeldResponse(false);
+      webRequest = new ServletWebRequest(mockRequest, response);
+      StandardServletAsyncWebRequest container =
+          new StandardServletAsyncWebRequest(mockRequest, response);
+      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(container);
+      handler.handleReturnValue(waitingAt(1), returnType, mavContainer, webRequest);
+      try {
+        assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+        assertThat(response.writing.await(2, TimeUnit.SECONDS)).isTrue();
+
+        handler.endOpenStreams();
+
+        await().during(Duration.ofMillis(50)).until(() -> response.writes.get() == 1);
+        container.onComplete(new AsyncEvent(mockRequest.getAsyncContext()));
+        await().atMost(Duration.ofSeconds(2)).until(openStreams()::isEmpty);
+      } finally {
+        response.release.countDown();
+      }
+    }
+
+    private Set<?> openStreams() {
+      return (Set<?>) ReflectionTestUtils.getField(handler, "openStreams");
+    }
+
+    /** Emits from 0, and waits for ever in the pull that gives {@code element}. */
+    private VStreamPath<Integer> waitingAt(int element) {
+      CountDownLatch never = new CountDownLatch(1);
+      return Path.vstream(
+          VStream.iterate(0, n -> n + 1)
+              .onFinalize(VTask.exec(() -> finalised.set(true)))
+              .mapTask(
+                  n ->
+                      VTask.of(
+                          () -> {
+                            if (n == element) {
+                              waiting.countDown();
+                              never.await();
+                            }
+                            return n;
+                          })));
+    }
+  }
+
+  @Nested
   @DisplayName("Logging a failure by the status it is written with")
   class FailureLoggingTests {
 
@@ -906,9 +1998,11 @@ class VStreamPathReturnValueHandlerTest {
       try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
         handler.handleReturnValue(path, returnType, mavContainer, webRequest);
 
+        // Settled, not only logged: a second line follows, which the next test could pick up
         await()
             .atMost(Duration.ofSeconds(5))
-            .untilAsserted(() -> assertThat(log.events()).isNotEmpty());
+            .pollInterval(Duration.ofMillis(10))
+            .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
         ILoggingEvent event = log.events().get(0);
         assertThat(event.getLevel()).isEqualTo(Level.ERROR);
         assertThat(event.getThrowableProxy().getClassName())
@@ -1054,6 +2148,84 @@ class VStreamPathReturnValueHandlerTest {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     VStreamPath<Integer> gone() {
       return Path.vstream(VStream.empty());
+    }
+  }
+
+  /** Reads the request's key when Jackson serialises the event. */
+  public static final class TraceValue {
+    public String getTrace() {
+      return RequestContext.TRACE_ID.get();
+    }
+  }
+
+  /** Observes the first flush, so request-end tests do not depend on writer scheduling. */
+  static final class FlushedResponse extends MockHttpServletResponse {
+    final CountDownLatch flushed = new CountDownLatch(1);
+    private PrintWriter observed;
+
+    @Override
+    public synchronized PrintWriter getWriter() {
+      if (observed == null) {
+        try {
+          observed =
+              new PrintWriter(super.getWriter()) {
+                @Override
+                public void flush() {
+                  super.flush();
+                  flushed.countDown();
+                }
+              };
+        } catch (IOException e) {
+          throw new IllegalStateException(e);
+        }
+      }
+      return observed;
+    }
+  }
+
+  /** Holds the first flush while the producer fills the queue. */
+  static final class QueueHeldResponse extends MockHttpServletResponse {
+    final CountDownLatch writing = new CountDownLatch(1);
+    final CountDownLatch release = new CountDownLatch(1);
+    final AtomicInteger bytes = new AtomicInteger();
+    final AtomicInteger writes = new AtomicInteger();
+    volatile boolean interrupted;
+    volatile Thread flushingThread;
+    private final PrintWriter held;
+
+    QueueHeldResponse(boolean failFlush) {
+      held =
+          new PrintWriter(
+              new OutputStream() {
+                @Override
+                public void write(int b) {
+                  bytes.incrementAndGet();
+                }
+
+                @Override
+                public void flush() throws IOException {
+                  flushingThread = Thread.currentThread();
+                  writing.countDown();
+                  try {
+                    release.await();
+                  } catch (InterruptedException e) {
+                    interrupted = true;
+                    throw new IOException(e);
+                  }
+                  if (failFlush) throw new IOException("Broken pipe");
+                }
+              }) {
+            @Override
+            public void write(String frame) {
+              writes.incrementAndGet();
+              super.write(frame);
+            }
+          };
+    }
+
+    @Override
+    public PrintWriter getWriter() {
+      return held;
     }
   }
 

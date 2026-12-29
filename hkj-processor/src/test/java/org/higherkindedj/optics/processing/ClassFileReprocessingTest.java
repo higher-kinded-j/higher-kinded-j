@@ -1458,9 +1458,9 @@ class ClassFileReprocessingTest {
   class EffectLibraries {
 
     /** A type-use annotation of a dependency the consumer's classpath lacks. */
-    private static final JavaFileObject NUL =
+    private static final JavaFileObject NIL =
         JavaFileObjects.forSourceString(
-            "dep.Nul",
+            "dep.Nil",
             """
             package dep;
 
@@ -1468,7 +1468,7 @@ class ClassFileReprocessingTest {
             import java.lang.annotation.Target;
 
             @Target(ElementType.TYPE_USE)
-            public @interface Nul {}
+            public @interface Nil {}
             """);
 
     private static JavaFileObject source(String qualifiedName, String text) {
@@ -1594,9 +1594,9 @@ class ClassFileReprocessingTest {
       return Stream.of(
           arguments(
               "an inherited @PathVia method's parameter annotation",
-              "dep.Nul",
+              "dep.Nil",
               List.of(
-                  NUL,
+                  NIL,
                   source(
                       "lib.UserApi",
                       """
@@ -1607,16 +1607,16 @@ class ClassFileReprocessingTest {
 
                       public interface UserApi {
                         @PathVia
-                        Optional<String> findById(@dep.Nul Long id);
+                        Optional<String> findById(@dep.Nil Long id);
                       }
                       """)),
               List.of(api("lib.UserApi")),
               "app.ApiPaths"),
           arguments(
               "a type argument of a supertype's clause",
-              "dep.Nul",
+              "dep.Nil",
               List.of(
-                  NUL,
+                  NIL,
                   source(
                       "lib.Named",
                       """
@@ -1626,7 +1626,7 @@ class ClassFileReprocessingTest {
                       import java.util.function.Supplier;
                       import org.higherkindedj.hkt.effect.annotation.PathVia;
 
-                      public interface Named extends Supplier<@dep.Nul String> {
+                      public interface Named extends Supplier<@dep.Nil String> {
                         @PathVia
                         Optional<String> findByName(String name);
                       }
@@ -1635,9 +1635,9 @@ class ClassFileReprocessingTest {
               "app.ApiPaths"),
           arguments(
               "an operation's component annotation, in an algebra a composition names",
-              "dep.Nul",
+              "dep.Nil",
               List.of(
-                  NUL, algebra("LogOp", "@dep.Nul String text"), algebra("DbOp", "String text")),
+                  NIL, algebra("LogOp", "@dep.Nil String text"), algebra("DbOp", "String text")),
               List.of(APP_EFFECTS),
               "app.AppEffectsSupport"),
           arguments(
@@ -1685,11 +1685,11 @@ class ClassFileReprocessingTest {
               "app.AppEffectsSupport"),
           arguments(
               "a type argument of a @PathSource witness's supertype",
-              "dep.Nul",
+              "dep.Nil",
               List.of(
-                  NUL,
+                  NIL,
                   source("lib.Tagged", "package lib;\n\npublic interface Tagged<T> {}\n"),
-                  boxKind("WitnessArity<TypeArity.Unary>, Tagged<@dep.Nul String>")),
+                  boxKind("WitnessArity<TypeArity.Unary>, Tagged<@dep.Nil String>")),
               List.of(BOX),
               "app.BoxPath"),
           arguments(
@@ -3301,6 +3301,26 @@ class ClassFileReprocessingTest {
               List.of(holder("@GenerateFocus\n@GenerateLenses", "Outer.Node")),
               "com/example/LeafFocus.java",
               "FocusPath<Outer.Leaf, String> id()"),
+          arguments(
+              "a navigator into a record whose type parameter it bounds",
+              List.of(first("LaterLine", "public interface LaterLine {}\n")),
+              List.of(
+                  declared(
+                      "Box",
+                      "@GenerateFocus\npublic record Box<T extends LaterLine>(String id) {}\n"),
+                  declared("Pair", "@GenerateFocus\npublic record Pair(Box<LaterLine> box) {}\n")),
+              "com/example/PairFocus.java",
+              "BoxNavigator<Pair, LaterLine> box()"),
+          arguments(
+              "a navigator into a record whose type parameter is bounded by a subtype of it",
+              List.of(first("LaterLine", "public interface LaterLine {}\n")),
+              List.of(
+                  declared("Tag", "public interface Tag extends LaterLine {}\n"),
+                  declared(
+                      "Box", "@GenerateFocus\npublic record Box<T extends Tag>(String id) {}\n"),
+                  declared("Pair", "@GenerateFocus\npublic record Pair(Box<Tag> box) {}\n")),
+              "com/example/PairFocus.java",
+              "BoxNavigator<Pair, Tag> box()"),
           arguments(
               "@GenerateFocus on a record nested in a record that is it",
               List.of(

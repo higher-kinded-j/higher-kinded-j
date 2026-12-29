@@ -619,13 +619,20 @@ Read a value inside an expression with an expression object:
 - **`hkj.thymeleaf.enabled=false` registers no dialect.** `hkj:just` then neither guards nor
   binds. An application that builds its own
   template engine calls `engine.addDialect(new HkjDialect())`.
-- **htmx fragments pair with view-returning controllers.** Return `Either<E, String>` or
-  `Either<E, ModelAndView>` with the fragment as the view (`"tour :: panel"`), and give the `Left`
-  a `ViewCarrier` naming the same view. htmx 4 sends `HX-Request-Type: partial` when it wants part
-  of a page, so `@GetMapping(value = "/steps/{n}", headers = "HX-Request-Type=partial")` serves the
-  panel and a second mapping without the header serves the whole page. Set
-  `Vary: HX-Request-Type` on both, so a cache keeps them apart. htmx 2 sends no
-  `HX-Request-Type`: map on `HX-Request=true` and `!HX-History-Restore-Request` instead.
+- **One handler serves a page and its htmx fragment.** Take a `PageOrFragment` parameter
+  (`org.higherkindedj.spring.thymeleaf.htmx`) and return `Either<E, ModelAndView>` with the view
+  `asked.view("tour", "panel")`: `"tour"` for a visit, `"tour :: panel"` for an htmx request that
+  targets the panel. Give the `Left` a `ViewCarrier` naming the same view. Where the two need
+  different work, `switch (asked)` on `PAGE` and `FRAGMENT`. The module reads htmx 4's
+  `HX-Request-Type` and htmx 2's headers, and sets `Vary`. Never read `HX-Request` alone: htmx 4
+  sends it when it wants the whole page too. On htmx 2, give an element with `hx-select` or
+  `hx-target="body"` `hx-headers='{"HX-Request-Type": "full"}'`, or it gets the fragment.
+- **A handler that sets an `ETag` needs a different one for each**, as in
+  `webRequest.checkNotModified(version + "-" + asked)`, or a 304 can show the fragment to a visit.
+- **Test the fragment as well as the page.** A misspelt fragment name renders an empty 200, with no
+  error.
+- **`PageOrFragment` is for Spring MVC.** It is `null` in a WebFlux handler. A standalone `MockMvc`
+  adds `PageOrFragmentArgumentResolver` itself.
 
 The `hkj-spring/thymeleaf-example` showcase runs this as a tour in a browser
 (`./gradlew :hkj-spring:thymeleaf-example:bootRun`, port 8082).
@@ -684,9 +691,27 @@ Empty 2xx body: a `Right` always holds a value, so `EitherPath`/`VTaskPath` refu
 
 ### Decoding errors: concrete vs sealed
 
-With the default decoder, a `Unit` error type reads no body: every error response gives `Left(Unit.INSTANCE)`, whatever its body. Declare `Unit`, never `Void`, for errors that carry nothing: a `Void` error type is a compile error, as is `@OnStatus(error = Void.class)` where the error type is `Object`. An `@OnStatus` type must still be assignable to the declared error type, so `Unit.class` fits there only on an `Object` error type; on a typed error, map the status to a subtype. A **concrete** error type binds with no extra annotations. A **sealed** `DomainError` needs `@JsonTypeInfo(use = Id.NAME, property = "type")` + `@JsonSubTypes` so Jackson can pick the subtype. **Never use `Id.CLASS` / `Id.MINIMAL_CLASS` or `ObjectMapper` default typing** on a mapper that decodes responses from a server you do not fully trust: those put a class name on the wire that Jackson loads and instantiates (the classic deserialisation-gadget vector). `Id.NAME` only resolves your registered subtype names.
+With the default decoder, a `Unit` error type reads no body: every error response gives `Left(Unit.INSTANCE)`, whatever its body. Declare `Unit`, never `Void`, for errors that carry nothing: a `Void` error type is a compile error, as is `@OnStatus(error = Void.class)` where the error type is `Object`. An `@OnStatus` type must still be assignable to the declared error type, so `Unit.class` fits there only on an `Object` error type; on a typed error, map the status to a subtype. A **concrete** error type binds with no extra annotations. A **sealed** `DomainError` needs `@JsonTypeInfo(use = Id.NAME, property = "type")` + `@JsonSubTypes` so Jackson can pick the subtype, or variants whose `@ErrorStatus` picks it (below). **Never use `Id.CLASS` / `Id.MINIMAL_CLASS` or `ObjectMapper` default typing** on a mapper that decodes responses from a server you do not fully trust: those put a class name on the wire that Jackson loads and instantiates (the classic deserialisation-gadget vector). `Id.NAME` only resolves your registered subtype names.
 
 An error record gets its HTTP status with `@JacksonInject(ClientErrorResponse.STATUS) int status`; the component may be an `int`, `Integer`, `long` or `HttpStatusCode`, and any other type fails the decode. Add `useInput = OptBoolean.FALSE` where the body has a property of that name: the response's status wins either way, but a body value that is not a number, as in `{"status":"error"}`, fails the decode without it. Only the client's decoder supplies the status, so a mapper that binds the record anywhere else, as in a `@JsonTest`, fails. Add `optional = OptBoolean.TRUE` with an `Integer` component, and that mapper reads the status from the JSON; or give it `injectableValues(new InjectableValues.Std().addValue(ClientErrorResponse.STATUS, 404))`.
+
+### Shared error types: `@ErrorStatus` picks the variant
+
+Where the client shares the server's sealed error type, do not restate its statuses in `@OnStatus`. A status that exactly one variant declares with `@ErrorStatus` decodes into that variant:
+
+<!-- verify -->
+```java
+public sealed interface SignUpError {
+    @ErrorStatus(409) record EmailTaken(String email) implements SignUpError {}      // a 409 decodes into this
+    @ErrorStatus(422) record WeakPassword(String reason) implements SignUpError {}   // a 422 into this
+}
+```
+
+- **It applies only where Jackson cannot read the declared type itself.** Type information, a registered deserialiser or a concrete declared class means the body decides.
+- **A status two variants declare decodes into the declared type**, one `@ErrorStatus` on a sealed sub-interface that permits two records included. Use `@OnStatus` or type information.
+- **A `non-sealed` abstract variant is never picked, but it counts** as declaring its status.
+- **An `HttpStatusCarrier` variant is left out**, since its status is in the value. Use `@OnStatus`.
+- **Only the default factory does this.** A `ResponseErrorDecoderFactory` bean of your own replaces it.
 
 ### Undecodable bodies: `@OnUndecodable`
 
@@ -715,12 +740,12 @@ public sealed interface AppError {
 - **Put it on the error type the client's method declares.** One on a supertype, on a subtype or on an `@OnStatus` class is not asked. It covers `@OnStatus` and global mappings too.
 - **It must be static and not private, take one `ClientErrorResponse`, return `AppError` or `Maybe<AppError>`, throw nothing checked and be visible to the client**, one per type. The processor reports another shape at the method, naming each rule it breaks. It must not return null.
 - **It may take the `ResponseErrorDecodeException` as a second parameter**, whose cause says why the body did not decode.
-- **It also hides a missing `@JsonTypeInfo`**, so test that each error the server sends decodes, and log that exception to see why one did not.
+- **It also hides a missing `@JsonTypeInfo` or `@ErrorStatus`**, so test that each error the server sends decodes, and log that exception to see why one did not.
 - **By hand:** `factory.create(AppError.class).onUndecodable(AppError::unread)`.
 
 ### Overriding status -> error type
 
-Precedence: **per-method `@OnStatus` > global `hkj.client.status-error-mappings` > the declared type.**
+Precedence: **per-method `@OnStatus` > global `hkj.client.status-error-mappings` > the one variant whose `@ErrorStatus` declares the status > the declared type.**
 
 ```java
 @GetExchange("/{id}")
@@ -793,14 +818,14 @@ Consume an SSE endpoint with `HkjClientExchange.vstream(source, ElementType.clas
 ### Gotchas
 
 - The starter without `hkj-spring-boot-client-processor`: the interface compiles, nothing is generated, and startup fails with `required a bean of type '...' that could not be found`. Add the processor.
-- A sealed error type with no `@JsonTypeInfo` cannot be decoded.
+- A sealed error type with no `@JsonTypeInfo` cannot be decoded, except for a status that one variant alone declares with `@ErrorStatus`, or that `@OnStatus` or a mapping names.
 - Client interfaces outside the component scan: the generated config is not picked up, so no proxy is created. Add `@ImportHttpServices(basePackages = "...")`.
 - A generic `@HkjHttpClient` interface is **codegen-only** (no bean, since a generic client cannot be a singleton): instantiate the facade for a concrete type yourself, or declare a non-generic `@HkjHttpClient` interface that extends it with concrete type arguments; that interface gets a bean.
 - A client that extends a generic base with concrete type arguments (`UserCrudApi extends CrudApi<ApiError, UserDto, String>`) is not generic itself: the processor generates it with those arguments in place of the base's type variables, bean included.
 - The error type a client passes a generic base must be a concrete class.
 - A client's own type-level `@HttpExchange` replaces its base's, with nothing merged: `@HttpExchange("/users")` on the client over `@HttpExchange("/api")` on the base sends to `/users/...`, not `/api/users/...`. A client with none takes the one Spring would read from its bases.
 - The generated `…HttpExchange` lives in the client's package, so the processor refuses a base's run-time annotation (type-level, method or parameter) that package cannot write: one not public, one a base's class file names with a type the compile classpath lacks (a member left to its default counts, unless the default names enum constants), or one written against another version of a type that javac would not take as written (`on this compilation's classpath`), such as a class a `Class` member's bound no longer takes or a `@Target` that no longer admits the copy, or one whose `@Target` names an `ElementType` constant the compiling JDK lacks (`in its @Target`). Redeclare the method on the client for a method or parameter annotation, declare `@HttpExchange` on it for a type-level one, or fix the dependency. A base method whose class file names a type the compile classpath lacks is refused too: as its error type (`error type … is not on this compilation's classpath`), or at any depth in its success type, a parameter's type or a bound (`cannot restate the success type`, say). Only the dependency fixes it, as a redeclared method could not name the type either. `cannot tell whether ChildApi inherits a type-level @HttpExchange` means a base carries a missing run-time annotation and no `@HttpExchange` the processor can see; a bare `@HttpExchange` on the client settles it where nothing is needed at type level. An annotation retained for the compiler alone is left off where it cannot be written. `generated nothing for X, as no round … resolved what it names` lists what never resolved, beside javac's own errors: correct each name, or add the dependency or the processor that writes it. A deprecated one, such as Spring 7's `org.springframework.lang.Nullable`, is copied with `@SuppressWarnings` on the generated declaration. A client cannot name its own generated class (`…Client`, `…HttpExchange`, `…ClientConfiguration`), nor can two clients name each other's: where it can tell, the report says which client the class would come from, so name a hand-written type in its place.
-- In Gradle's incremental build, `cannot generate the client for '…' in this compilation` means javac hides a type another processor writes, once an unchanged class file names it, and the client is that type, extends it, carries or names it in an annotation, inherits an unchanged base's annotation that needs it (one on a type in a signature is left off instead), or binds a parameter of it with a bare `@PathVariable`: build from clean, declare that type in source, or name the binding. A client naming it in a signature of its own is generated as usual, bar two things: where the signature names it raw, the generated files lack the `rawtypes` suppression a clean build writes, so `-Xlint:rawtypes -Werror` fails there; and where it is an error type with an `@OnUndecodable` method, the client does not ask that method until a clean build. One that meets it only in a signature inherited from an unchanged base is generated the same way: the client waits for the round that writes the type, and is refused as naming a type `not on this compilation's classpath` where no round does, or where another error stops the wait.
+- In Gradle's incremental build, `cannot generate the client for '…' in this compilation` means javac hides a type another processor writes, once an unchanged class file names it, and the client is that type, extends it, carries or names it in an annotation on the interface, a method or a parameter, inherits an unchanged base's annotation there that needs it (an annotation on a type in a signature is left off instead), or binds a parameter of it with a bare `@PathVariable`: build from clean, declare that type in source, or name the binding. A client naming it in a signature of its own is generated as usual, bar two things: where the signature names it raw, the generated files lack the `rawtypes` suppression a clean build writes, so `-Xlint:rawtypes -Werror` fails there; and where it is an error type with an `@OnUndecodable` method, the client does not ask that method until a clean build. One that meets it only in a signature inherited from an unchanged base is generated the same way: the client waits for the round that writes the type, and is refused as naming a type `not on this compilation's classpath` where no round does, or where another error stops the wait.
 - A deprecated method the client declares or inherits, or a deprecated type in its signature (parameter, success, error or `@OnStatus` error type, type argument, bound), needs no suppression from you in generated code: each generated declaration that would draw the warning suppresses `deprecation`, or `removal`, itself (the facade's method; the `…HttpExchange` method, which also carries a copied `@Deprecated`; the decoder field; the constructor), the facade and the `…HttpExchange` suppress a deprecated bound of a generic client's type parameter, and the facade and its configuration suppress a deprecated client. A type-use annotation deprecated by `@Deprecated` or by a javadoc `@deprecated` tag alone is left off the restated types, as is one written against another version of its jar that javac would not take as written. Suppress the deprecation in your own source, where javac reports it, and the client builds under `-Werror`.
 - A varargs parameter is restated as varargs on the facade and the `…HttpExchange`, and a method two bases declare, one varargs and one with an array, takes varargs. Generated code suppresses what restating a signature draws: `rawtypes` for a raw type in a signature, a client type parameter's bound or an error type (but not for a type javac hides in Gradle's incremental build, as above); `unchecked` for a varargs parameter of a type javac does not reify (`List<String>...`, or a method's own `<X> X...`); and `overrides`, on the facade class, where its method and one it overrides differ in varargs (for an interface's method javac reads that suppression from the class alone, so a client that redeclares a base's method with or without `...` suppresses `overrides` on the interface, not on the method).
 - The processor refuses a method the client inherits from two declarations it would write differently, such as two interfaces declaring `getUser(String)` on different paths, since the client implements it once. A parameter's name counts only where it names the binding, as an unnamed `@PathVariable String id` binds `id`, and the order of attributes does not count. Redeclare the method on the client as it should be.
@@ -1146,6 +1171,7 @@ hkj:
   virtual-threads:
     default-timeout-ms: 30000
     stream-timeout-ms: 60000
+    end-streams-on-shutdown: true
 
   # ---- @HkjHttpClient (outbound): global status -> error type; see "Calling Other Services" ----
   client:

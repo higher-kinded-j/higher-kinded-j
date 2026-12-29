@@ -211,6 +211,11 @@ class ProductionBookTest {
                 .toEitherPath()
                 .run())
         .hasRight(DEEP);
+    assertThat(
+            chain(Path.vstreamOf(0), p -> p.via(n -> Path.vstreamOf(n + 1))).toList().unsafeRun())
+        .containsExactly(DEEP);
+    assertThat(chain(Path.vstreamOf(0), p -> p.map(n -> n + 1)).toList().unsafeRun())
+        .containsExactly(DEEP);
   }
 
   @Test
@@ -218,7 +223,8 @@ class ProductionBookTest {
   void theseLongChainsOverflow() {
     IOPath<Integer> guarded = chain(Path.ioPure(0), p -> p.guarantee(() -> {}));
     VTaskPath<Integer> guardedTask = chain(Path.vtaskPure(0), p -> p.guarantee(() -> {}));
-    VStreamPath<Integer> pulled = chain(Path.vstreamOf(0), p -> p.via(n -> Path.vstreamOf(n + 1)));
+    VStreamPath<Integer> pulled =
+        chain(Path.vstreamOf(0), p -> p.via(n -> Path.vstreamOf(n + 1)).map(n -> n));
 
     assertThatThrownBy(guarded::unsafeRun).isInstanceOf(StackOverflowError.class);
     assertThatThrownBy(guardedTask::unsafeRun).isInstanceOf(StackOverflowError.class);

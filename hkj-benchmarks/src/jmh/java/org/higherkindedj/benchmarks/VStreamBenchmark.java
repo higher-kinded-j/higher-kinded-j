@@ -4,6 +4,7 @@ package org.higherkindedj.benchmarks;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import org.higherkindedj.hkt.Unit;
@@ -159,6 +160,26 @@ public class VStreamBenchmark {
     return prebuiltStream.concat(prebuiltStream).toList().run();
   }
 
+  /** ZipWith execution - two streams read in pairs. */
+  @Benchmark
+  public List<Integer> zipWithExecution() {
+    return prebuiltStream.zipWith(prebuiltStream, Integer::sum).toList().run();
+  }
+
+  /** Unfold execution - a source that runs a task for each element. */
+  @Benchmark
+  public List<Integer> unfoldExecution() {
+    return VStream.unfold(
+            0,
+            i ->
+                VTask.succeed(
+                    i < streamSize
+                        ? Optional.of(new VStream.Seed<>(i, i + 1))
+                        : Optional.<VStream.Seed<Integer, Integer>>empty()))
+        .toList()
+        .run();
+  }
+
   // ========== Terminal Operations ==========
 
   /** toList terminal operation. */
@@ -215,6 +236,17 @@ public class VStreamBenchmark {
   @Benchmark
   public List<Integer> pipelineMapFilterMap() {
     return prebuiltStream.map(x -> x + 1).filter(x -> x % 2 == 0).map(x -> x * 3).toList().run();
+  }
+
+  /** Three flatMap calls in a row, which run as one stage. */
+  @Benchmark
+  public List<Integer> pipelineThreeFlatMaps() {
+    return prebuiltStream
+        .flatMap(x -> VStream.of(x, x * 2))
+        .flatMap(x -> VStream.of(x + 1))
+        .flatMap(x -> VStream.of(x * 3))
+        .toList()
+        .run();
   }
 
   /** A pipeline with a user-written, pull-only stage between library operators. */

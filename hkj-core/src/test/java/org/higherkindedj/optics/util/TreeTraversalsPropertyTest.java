@@ -4,23 +4,33 @@ package org.higherkindedj.optics.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.higherkindedj.hkt.id.IdKindHelper.ID;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Label;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.IntRange;
+import org.higherkindedj.hkt.id.Id;
+import org.higherkindedj.hkt.id.IdMonad;
 import org.higherkindedj.optics.Fold;
+import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.indexed.IndexedFold;
+import org.higherkindedj.optics.util.TreeTraversalsTest.Category;
 
-/** Compares the walk behind {@code reachable} with a recursive one over small graphs. */
+/**
+ * Compares the walk behind {@code reachable} with a recursive one over small graphs, and {@code
+ * transformM} and {@code rewrite} with what they rewrite over small trees.
+ */
 class TreeTraversalsPropertyTest {
 
   /** Lists each node's children, which may repeat, loop back or be shared. */
@@ -101,5 +111,76 @@ class TreeTraversalsPropertyTest {
       assertThat(indexed.exists(node -> node == visit.node(), 0)).isTrue();
       assertThat(lookedUp).isEqualTo(visit.lookedUp());
     }
+  }
+
+  private static final Lens<Category, List<Category>> CHILDREN =
+      Lens.of(Category::children, (category, kids) -> new Category(category.name(), kids));
+
+  /** Trees at most four levels deep, each node named by a number below twelve. */
+  @Provide
+  Arbitrary<Category> trees() {
+    return trees(3);
+  }
+
+  private static Arbitrary<Category> trees(int below) {
+    Arbitrary<List<Category>> kids =
+        below == 0 ? Arbitraries.just(List.of()) : trees(below - 1).list().ofMaxSize(3);
+    return Combinators.combine(Arbitraries.integers().between(0, 11).map(String::valueOf), kids)
+        .as(Category::new);
+  }
+
+  @Property
+  @Label("transformM under Id rewrites as transform does")
+  void transformMRewritesAsTransformDoes(@ForAll("trees") Category tree) {
+    Function<Category, Category> reshape =
+        category -> {
+          int value = Integer.parseInt(category.name()) + category.children().size();
+          List<Category> kids = new ArrayList<>(category.children());
+          if (value % 5 == 0 && !kids.isEmpty()) {
+            kids.removeFirst();
+          }
+          if (value % 3 == 0) {
+            kids.add(Category.leaf("new" + value));
+          }
+          return new Category(
+              value + String.join(",", kids.stream().map(Category::name).toList()), kids);
+        };
+    Category result =
+        ID.unwrap(
+            TreeTraversals.transformM(
+                CHILDREN, category -> Id.of(reshape.apply(category)), tree, IdMonad.instance()));
+
+    assertThat(result).isEqualTo(TreeTraversals.transform(CHILDREN, reshape, tree));
+  }
+
+  /** Lowers a node's number each time it fires, so it cannot fire for ever. */
+  private static Optional<Category> countDown(Category category) {
+    int value = Integer.parseInt(category.name());
+    if (value <= 0) {
+      return Optional.empty();
+    }
+    if (value % 5 == 1 && !category.children().isEmpty()) {
+      return Optional.of(category.children().getFirst());
+    }
+    List<Category> kids = new ArrayList<>(category.children());
+    if (value % 3 == 0) {
+      kids.add(Category.leaf(String.valueOf(value - 1)));
+    }
+    return Optional.of(new Category(String.valueOf(value - 1 - value % 2), kids));
+  }
+
+  private static Category reference(Category category) {
+    Category below =
+        new Category(
+            category.name(),
+            category.children().stream().map(TreeTraversalsPropertyTest::reference).toList());
+    return countDown(below).map(TreeTraversalsPropertyTest::reference).orElse(below);
+  }
+
+  @Property
+  @Label("rewrite gives what the recursive definition gives")
+  void rewritesAsARecursiveRewriteDoes(@ForAll("trees") Category tree) {
+    assertThat(TreeTraversals.rewrite(CHILDREN, TreeTraversalsPropertyTest::countDown, tree))
+        .isEqualTo(reference(tree));
   }
 }

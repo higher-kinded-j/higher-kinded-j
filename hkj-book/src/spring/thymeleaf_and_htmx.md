@@ -9,7 +9,7 @@ _Render one branch of a `Maybe` or an `Either` in a template, and let htmx swap 
 - Render an `Either`'s value or its error, with `hkj:right` and `hkj:left`
 - Read a `Maybe`, `Try` or `Validated` inside an expression, with `#maybe`, `#try` and `#validated`
 - Return an `Either` from a page controller, and let htmx swap its `Left` in at 404
-- Serve the whole page to a visit and the panel alone to htmx
+- Serve the whole page to a visit and the panel alone to htmx, from one handler
 ~~~
 
 ~~~admonish note title="Before You Start"
@@ -234,12 +234,23 @@ a `Left`:
 {{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleafexample/tour/TourController.java:tour_controller}}
 ```
 
-Two handlers serve one URL. A visit, a reload, or a link followed without JavaScript gets the whole
-page. htmx 4 sends `HX-Request-Type: partial` when it wants part of a page, and that request gets
-the panel alone. Both set `Vary: HX-Request-Type`, so a cache keeps the page and the panel apart.
-Each link carries the same URL in `href` and `hx-get`, so it works either way. htmx swaps the panel
-in and pushes the URL, so the back button and a reload still work. This page uses htmx 4; on htmx 2,
-map the panel and let a 404 through as [the fine print](#the-fine-print) shows.
+One handler serves the page and the panel. Any Spring MVC handler, whatever it returns, can take a
+`PageOrFragment`, which the module reads from the request's htmx headers. It is `PAGE` for a visit,
+a reload or the back button, and `FRAGMENT` when htmx asks for part of the page. Where the two need
+different work, such as a query only the page shows, `switch` on it. The response's `Vary` names
+those headers, so a cache keeps the page and the panel apart.
+
+~~~admonish warning title="Two mistakes that show no error"
+- **The fragment's name is misspelt.** Thymeleaf renders nothing, so htmx gets an empty 200 and the
+  panel vanishes. Test the panel as well as the page, by sending `HX-Request-Type: partial`.
+- **The page and the panel share an `ETag`.** A browser that holds one asks for the other with that
+  `ETag`, and a 304 then shows the wrong one. If you set one, put the choice in it:
+  `webRequest.checkNotModified(version + "-" + asked)`.
+~~~
+
+Each link carries the same URL in `href` and `hx-get`, so it works without JavaScript too. htmx swaps
+the panel in and pushes the URL, so the back button and a reload still work. This page uses htmx 4,
+and [the fine print](#the-fine-print) says what htmx 2 needs.
 
 The starter renders the `Either` as it renders any page controller's. A `Right` renders its view.
 A `Left` takes the status its error gives it, and `StepNotFound` gets 404 from the `NotFound` in
@@ -317,16 +328,18 @@ element with both `hkj:right` and `hkj:just` can read a `Maybe` inside an `Eithe
 - **Spring's SpEL reads some of a `Maybe` without the module.** `${page.previous.just}` reads
   `isJust()` as a property. `${page.previous.toOptional()?.title ?: 'none'}` works too, since
   Spring 7's `?.` and `?:` unwrap an `Optional`.
-- **htmx 2 holds a 4xx response back.** Allow it in htmx's
-  [`responseHandling`](https://htmx.org/docs/#response-handling), or the `Left`'s panel never
-  reaches the page.
-- **htmx 2 sends no `HX-Request-Type`.** Map the panel's handler with
-  `headers = {"HX-Request=true", "!HX-History-Restore-Request"}` instead, which leaves a history
-  restore to the whole page. Have both handlers set
-  `Vary: HX-Request, HX-History-Restore-Request` in place of `HX-Request-Type`, or a cache can serve
-  the panel to a visit.
-
+- **`PageOrFragment` is `null` where nothing fills it in**, as in a WebFlux handler. A standalone
+  `MockMvc`, or an application that extends `WebMvcConfigurationSupport`, adds
+  `PageOrFragmentArgumentResolver` itself.
 - **Built and tested on Thymeleaf 3.1.5 and htmx 4.0.2 today**, with Spring Boot 4.1.
+
+htmx 2 needs some help:
+
+| On htmx 2 | What to do |
+|---|---|
+| A 4xx response is held back, so a `Left`'s panel never reaches the page | Allow it in [`responseHandling`](https://htmx.org/docs/#response-handling) |
+| An element with `hx-select` or `hx-target="body"` gets the fragment | Add `hx-headers='{"HX-Request-Type": "full"}'` |
+| A boosted link into one panel, with no `hx-select`, gets the whole page | Add `hx-headers='{"HX-Request-Type": "partial"}'` |
 
 ~~~admonish tip title="See Also"
 - [Bean Validation and Views](bean_validation_and_views.md): how the starter renders a page controller's `Either`, and how a `Left` names its view

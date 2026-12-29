@@ -11,12 +11,16 @@ import static org.higherkindedj.hkt.either.EitherKindHelper.EITHER;
 import static org.higherkindedj.hkt.instances.Witnesses.*;
 import static org.higherkindedj.hkt.io.IOKindHelper.IO_OP;
 import static org.higherkindedj.hkt.list.ListKindHelper.LIST;
+import static org.higherkindedj.hkt.validated.ValidatedKindHelper.VALIDATED;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.either.EitherKind;
@@ -26,6 +30,9 @@ import org.higherkindedj.hkt.io.IOKind;
 import org.higherkindedj.hkt.list.ListKind;
 import org.higherkindedj.hkt.optional.OptionalKind;
 import org.higherkindedj.hkt.optional.OptionalKindHelper;
+import org.higherkindedj.hkt.test.fixtures.CopyCountingSemigroup;
+import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.hkt.validated.ValidatedKind;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -392,6 +399,63 @@ class SetterTest {
               Instances.monadError(either()));
 
       assertThatEither(result).hasLeft("rejected -2");
+    }
+
+    @Test
+    @DisplayName("modifyF with forList() applies f to no element after the first failure")
+    void modifyFListStopsAtFirstFailure() {
+      Setter<List<Integer>, Integer> listSetter = Setter.forList();
+      List<Integer> applied = new ArrayList<>();
+
+      Kind<EitherKind.Witness<String>, List<Integer>> result =
+          listSetter.modifyF(
+              n -> {
+                applied.add(n);
+                return EITHER.widen(n != 40 ? Either.right(n) : Either.left("rejected " + n));
+              },
+              IntStream.range(0, 100).boxed().toList(),
+              Instances.monadError(either()));
+
+      assertThatEither(result).hasLeft("rejected 40");
+      assertThat(applied).isEqualTo(IntStream.rangeClosed(0, 40).boxed().toList());
+    }
+
+    @Test
+    @DisplayName("modifyF with forMapValues() applies f to no value after the first failure")
+    void modifyFMapValuesStopsAtFirstFailure() {
+      Setter<Map<Integer, Integer>, Integer> mapSetter = Setter.forMapValues();
+      Map<Integer, Integer> source = new LinkedHashMap<>();
+      IntStream.range(0, 100).forEach(i -> source.put(i, i));
+      List<Integer> applied = new ArrayList<>();
+
+      Kind<EitherKind.Witness<String>, Map<Integer, Integer>> result =
+          mapSetter.modifyF(
+              n -> {
+                applied.add(n);
+                return EITHER.widen(n != 40 ? Either.right(n) : Either.left("rejected " + n));
+              },
+              source,
+              Instances.monadError(either()));
+
+      assertThatEither(result).hasLeft("rejected 40");
+      assertThat(applied).isEqualTo(IntStream.rangeClosed(0, 40).boxed().toList());
+    }
+
+    @Test
+    @DisplayName("modifyF with forList() copies 5,000 Validated failures n log n times, not n²/2")
+    void modifyFListCopiesFewFailures() {
+      Setter<List<Integer>, Integer> listSetter = Setter.forList();
+      CopyCountingSemigroup<String> semigroup = new CopyCountingSemigroup<>();
+
+      Kind<ValidatedKind.Witness<List<String>>, List<Integer>> result =
+          listSetter.modifyF(
+              n -> VALIDATED.widen(Validated.invalid(List.of("e" + n))),
+              IntStream.range(0, 5_000).boxed().toList(),
+              Instances.validated(semigroup));
+
+      assertThat(VALIDATED.narrow(result).getError())
+          .isEqualTo(IntStream.range(0, 5_000).mapToObj(n -> "e" + n).toList());
+      assertThat(semigroup.copies()).isLessThan(200_000);
     }
 
     @Test

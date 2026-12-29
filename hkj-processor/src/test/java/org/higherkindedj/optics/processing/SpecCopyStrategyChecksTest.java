@@ -4972,6 +4972,132 @@ class SpecCopyStrategyChecksTest {
       assertThat(compilation).hadErrorCount(1);
     }
 
+    /** A spec in {@code com.myapp} for a source type declared there, beside the generated class. */
+    private static JavaFileObject specBeside(String source) {
+      return JavaFileObjects.forSourceString(
+          "com.myapp." + source + "OpticsSpec",
+          """
+          package com.myapp;
+
+          import org.higherkindedj.optics.Lens;
+          import org.higherkindedj.optics.annotations.ImportOptics;
+          import org.higherkindedj.optics.annotations.OpticsSpec;
+          import org.higherkindedj.optics.annotations.ViaBuilder;
+
+          @ImportOptics
+          public interface %1$sOpticsSpec extends OpticsSpec<%1$s> {
+              @ViaBuilder
+              Lens<%1$s, String> title();
+          }
+          """
+              .formatted(source));
+    }
+
+    @Test
+    @DisplayName("a private builder is refused in the generated class's own package too")
+    void privateBuilderBesideTheGeneratedClassIsRefused() {
+      var compilation =
+          compile(
+              JavaFileObjects.forSourceString(
+                  "com.myapp.Ticket",
+                  """
+                  package com.myapp;
+
+                  public final class Ticket {
+                      private final String title;
+                      public Ticket(String title) { this.title = title; }
+                      public String title() { return title; }
+                      public Builder toBuilder() { return new Builder(title); }
+
+                      private static final class Builder {
+                          private String title;
+                          Builder(String title) { this.title = title; }
+                          public Builder title(String title) { this.title = title; return this; }
+                          public Ticket build() { return new Ticket(title); }
+                      }
+                  }
+                  """),
+              specBeside("Ticket"));
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@ViaBuilder: 'Builder', which 'toBuilder()' hands back, cannot be named from"
+                  + " 'com.myapp'. The generated lens rebuilds through that type, and a class it"
+                  + " cannot see is a compile error in a file its author never wrote. Remove"
+                  + " 'private' from 'Builder', or rebuild 'Ticket' with @Wither, @ViaConstructor"
+                  + " or @ViaCopyAndSet.");
+      assertThat(compilation).hadErrorCount(1);
+    }
+
+    @Test
+    @DisplayName("a builder nested in a private type is refused, whatever its own access is")
+    void builderNestedInAPrivateTypeIsRefused() {
+      var compilation =
+          compile(
+              JavaFileObjects.forSourceString(
+                  "com.myapp.Crate",
+                  """
+                  package com.myapp;
+
+                  public final class Crate {
+                      private final String title;
+                      public Crate(String title) { this.title = title; }
+                      public String title() { return title; }
+                      public Kit.Builder toBuilder() { return new Kit.Builder(); }
+
+                      private static final class Kit {
+                          static final class Builder {
+                              private String title = "";
+                              public Builder title(String title) { this.title = title; return this; }
+                              public Crate build() { return new Crate(title); }
+                          }
+                      }
+                  }
+                  """),
+              specBeside("Crate"));
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@ViaBuilder: 'Builder', which 'toBuilder()' hands back, cannot be named from"
+                  + " 'com.myapp'.");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Remove 'private' from 'Kit', which encloses 'Builder', or rebuild 'Crate' with");
+      assertThat(compilation).hadErrorCount(1);
+    }
+
+    @Test
+    @DisplayName("a package-private builder beside the generated class is rebuilt through")
+    void packagePrivateBuilderBesideTheGeneratedClassIsRebuiltThrough() {
+      var compilation =
+          compile(
+              JavaFileObjects.forSourceString(
+                  "com.myapp.Docket",
+                  """
+                  package com.myapp;
+
+                  public final class Docket {
+                      private final String title;
+                      public Docket(String title) { this.title = title; }
+                      public String title() { return title; }
+                      public Builder toBuilder() { return new Builder(); }
+
+                      static final class Builder {
+                          private String title = "";
+                          public Builder title(String title) { this.title = title; return this; }
+                          public Docket build() { return new Docket(title); }
+                      }
+                  }
+                  """),
+              specBeside("Docket"));
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.DocketOptics", "source.toBuilder().title(newValue).build()");
+    }
+
     @Test
     @DisplayName("a setter with no one-argument overload is refused, whatever the focus is")
     void setterWithNoOneArgumentOverloadIsRefused() {

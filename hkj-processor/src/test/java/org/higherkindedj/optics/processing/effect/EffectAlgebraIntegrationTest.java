@@ -174,16 +174,21 @@ class EffectAlgebraIntegrationTest {
   }
 
   @Test
-  @DisplayName("Functor uses cast-through for simple algebra")
-  void functorUsesCastThroughForSimpleAlgebra() throws IOException {
+  @DisplayName("Functor rebuilds each operation for simple algebra")
+  void functorRebuildsOperationsForSimpleAlgebra() throws IOException {
     Compilation compilation = compile(simpleAlgebra());
     String source = getGeneratedSource(compilation, "test.pkg.LogOpFunctor");
 
     assertThat(source).doesNotContain("op.mapK(f)");
-    // Should use cast-through pattern: narrow, cast, widen
+    assertThat(source).doesNotContain("(LogOp<B>)");
+    assertThat(source).doesNotContain("@SuppressWarnings(\"unchecked\")");
     assertThat(source).contains("LogOpKindHelper.LOG_OP.narrow(fa)");
-    assertThat(source).contains("(LogOp<B>)");
-    assertThat(source).contains("LogOpKindHelper.LOG_OP.widen(");
+    assertThat(source).contains("case LogOp.Info<A> v -> new LogOp.Info<B>(v.message())");
+    assertThat(source)
+        .contains("case LogOp.Warn<A> v -> new LogOp.Warn<B>(v.message(), v.level())");
+    assertThat(source)
+        .contains("case LogOp.Debug<A> v -> new LogOp.Debug<B>(v.context(), v.detail())");
+    assertThat(source).contains("LogOpKindHelper.LOG_OP.widen(mapped)");
   }
 
   @Test

@@ -5,7 +5,6 @@ package org.higherkindedj.spring.web.returnvalue;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.higherkindedj.hkt.effect.CompletableFuturePath;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.http.HttpStatusCarrier;
@@ -42,6 +41,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  *   <li>Successful completion → HTTP 200 OK with result as JSON body
  *   <li>Failed completion → HTTP 500 Internal Server Error (configurable)
+ *   <li>Timeout → HTTP 504 Gateway Timeout, unless the response is already being written, which is
+ *       then written in full
  * </ul>
  *
  * <p>A failure that declares its own status, by implementing {@link HttpStatusCarrier} or through
@@ -135,61 +136,60 @@ public class CompletableFuturePathReturnValueHandler
     // without one takes the MVC default or the container's own
     DeferredResult<Void> deferredResult = new DeferredResult<>(timeoutMillis);
 
-    // Exactly one of the timeout callback and the completion callback may write the response:
-    // after a timeout the container completes (and may recycle) the request, so a late
-    // completion must not touch the response object.
-    AtomicBoolean responseWritten = new AtomicBoolean(false);
+    // Exactly one of the timeout callback and the completion callback writes the response
+    ResponseClaim claim = new ResponseClaim();
 
     CompletableFuture<?> future = path.run();
 
     deferredResult.onTimeout(
         () -> {
-          // If completion already won the write race it owns the response and will settle the
-          // request — do NOT cancel or setResult here, or we could complete/recycle the response
-          // out from under the completion callback's in-flight write.
-          if (!responseWritten.compareAndSet(false, true)) {
+          // Waits out a completion that is already answering: the completion settles the request
+          if (!claim.byTimeout()) {
             return;
           }
           try {
             writeTimeoutResponse(response);
           } catch (Exception e) {
             log.error("Failed to write timeout response", e);
+          } finally {
+            // cancel() settles the future so the (now no-op) completion callback fires. It
+            // interrupts the underlying work only when the path wraps a future that can be
+            // interrupted, as Path.future(task.runAsync()) does, withTimeout included. A map or
+            // via makes a new future, which breaks the chain, and a plain CompletableFuture's work
+            // may still run to completion in the background (see CompletableFuture.cancel
+            // semantics).
+            future.cancel(true);
+            // Settle the DeferredResult so Spring does not dispatch an
+            // AsyncRequestTimeoutException onto the committed response.
+            deferredResult.setResult(null);
           }
-          // cancel() settles the future so the (now no-op) completion callback fires. It
-          // interrupts the underlying work only when the path wraps a future that can be
-          // interrupted, as Path.future(task.runAsync()) does, withTimeout included. A map or via
-          // makes a new future, which breaks the chain, and a plain CompletableFuture's work may
-          // still run to completion in the background (see CompletableFuture.cancel semantics).
-          future.cancel(true);
-          // Settle the DeferredResult so Spring does not dispatch an AsyncRequestTimeoutException
-          // onto the committed response.
-          deferredResult.setResult(null);
         });
 
     int successStatus =
         SuccessStatusResolver.resolveSuccessStatus(returnType, HttpStatus.OK.value());
 
     future.whenComplete(
-        (result, throwable) -> {
-          if (!responseWritten.compareAndSet(false, true)) {
-            return;
-          }
-          try {
-            if (throwable != null) {
-              Throwable cause = JsonResponses.unwrapAsyncException(throwable);
-              int status =
-                  FailureLog.failed(log, "CompletableFuturePath failed", cause, failureStatus);
-              writeFailureResponse(cause, response, status);
-            } else {
-              writeSuccessResponse(result, response, successStatus);
-            }
-            deferredResult.setResult(null);
-          } catch (Throwable e) {
-            // An Error too: the future would swallow it, and nothing else settles the request
-            log.error("Failed to write async response", e);
-            deferredResult.setErrorResult(e);
-          }
-        });
+        (result, throwable) ->
+            claim.byCompletion(
+                () -> {
+                  try {
+                    if (throwable != null) {
+                      Throwable cause = JsonResponses.unwrapAsyncException(throwable);
+                      int status =
+                          FailureLog.failed(
+                              log, "CompletableFuturePath failed", cause, failureStatus);
+                      writeFailureResponse(cause, response, status);
+                    } else {
+                      writeSuccessResponse(result, response, successStatus);
+                    }
+                    deferredResult.setResult(null);
+                  } catch (Throwable e) {
+                    // An Error too: the future would swallow it, and nothing else settles the
+                    // request
+                    log.error("Failed to write async response", e);
+                    deferredResult.setErrorResult(e);
+                  }
+                }));
 
     // Spring dispatches a settled request again, with this container. Marked handled, it takes the
     // null result as a response already written, and looks for no view to render. The mark comes

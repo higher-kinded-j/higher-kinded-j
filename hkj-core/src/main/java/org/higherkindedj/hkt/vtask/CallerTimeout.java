@@ -8,9 +8,9 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
@@ -44,48 +44,51 @@ import org.jspecify.annotations.Nullable;
 final class CallerTimeout {
 
   /**
-   * One timer for every timeout. It hands each expiry to a thread of its own, since sending an
-   * interrupt can block: it closes a channel the task is blocked in, which may wait for that I/O.
+   * One timer for every timeout. It hands each expiry to another thread, since sending an interrupt
+   * can block: it closes a channel the task is blocked in, which may wait for that I/O.
    */
-  static final ScheduledThreadPoolExecutor TIMER = timer();
+  static final AlarmTimer TIMER = new AlarmTimer(daemons("hkj-vtask-timeout"));
 
-  /** Starts the thread that sends one expiry's interrupt. */
-  private static final ThreadFactory EXPIRY =
-      Thread.ofVirtual()
-          .name("hkj-vtask-timeout-expiry")
-          .inheritInheritableThreadLocals(false)
-          .factory();
+  /**
+   * Sends each expiry's interrupt, on a thread no other expiry is using, so a slow one holds up no
+   * other. They are platform threads: a virtual thread waits for a carrier, and a timeout is most
+   * needed when every carrier is busy, which the tasks being timed out may themselves be keeping
+   * so. An interrupt takes microseconds unless it blocks, so a few threads serve any number of
+   * timeouts, and one left idle for half a minute ends.
+   */
+  static final ThreadPoolExecutor EXPIRY =
+      new ThreadPoolExecutor(
+          0,
+          Integer.MAX_VALUE,
+          30,
+          TimeUnit.SECONDS,
+          new SynchronousQueue<>(),
+          daemons("hkj-vtask-timeout-expiry"));
 
   /** The timeouts the current thread is inside, innermost first, or null. */
   private static final ThreadLocal<@Nullable Deadline> ENCLOSING = new ThreadLocal<>();
 
-  /** The longest wait counted, about 73 years, so that any two deadlines compare. */
-  private static final long LONGEST_WAIT = Long.MAX_VALUE >> 2;
-
   private CallerTimeout() {}
 
-  private static ScheduledThreadPoolExecutor timer() {
-    // Whichever caller times out first starts the thread: it takes none of that caller's
-    // inheritable values, class loader or priority
+  /**
+   * Makes daemon platform threads of the given name. Whichever thread first needs one starts it, a
+   * caller's for the timer: it takes none of that thread's inheritable values, class loader or
+   * priority.
+   */
+  private static ThreadFactory daemons(String name) {
     ThreadFactory platform =
         Thread.ofPlatform()
             .daemon()
-            .name("hkj-vtask-timeout")
+            .name(name)
             .priority(Thread.NORM_PRIORITY)
             .inheritInheritableThreadLocals(false)
             .factory();
     ClassLoader library = CallerTimeout.class.getClassLoader();
-    ScheduledThreadPoolExecutor timer =
-        new ScheduledThreadPoolExecutor(
-            1,
-            runnable -> {
-              Thread thread = Objects.requireNonNull(platform.newThread(runnable));
-              thread.setContextClassLoader(library);
-              return thread;
-            });
-    // A task that ends in time takes its alarm out of the queue, rather than leave it to fire
-    timer.setRemoveOnCancelPolicy(true);
-    return timer;
+    return runnable -> {
+      Thread thread = Objects.requireNonNull(platform.newThread(runnable));
+      thread.setContextClassLoader(library);
+      return thread;
+    };
   }
 
   /**
@@ -184,7 +187,7 @@ final class CallerTimeout {
     volatile int state = RUNNING;
 
     /** The armed timer, or null when this run arms none. Touched only on the caller's thread. */
-    @Nullable ScheduledFuture<?> alarm;
+    AlarmTimer.@Nullable Alarm alarm;
 
     /**
      * Whether an interrupt from elsewhere was pending when the time ran out; set under the lock.
@@ -203,25 +206,32 @@ final class CallerTimeout {
     }
 
     static Deadline start(Duration duration) {
-      long wait = Math.min(TimeUnit.NANOSECONDS.convert(duration), LONGEST_WAIT);
+      long wait = Math.min(TimeUnit.NANOSECONDS.convert(duration), AlarmTimer.LONGEST_WAIT);
       Deadline deadline = new Deadline(duration, wait);
       if (!deadline.interruptedOnEntry) {
         if (wait <= 0) {
           // The time has run out already: the task runs interrupted
           deadline.expire();
         } else if (!runsOutBy(deadline.enclosing, deadline.due)) {
-          deadline.alarm = TIMER.schedule(deadline, wait, TimeUnit.NANOSECONDS);
+          deadline.alarm = TIMER.arm(deadline.due, deadline);
         }
       }
       return deadline;
     }
 
     /**
-     * The timer fires: a thread of its own sends the interrupt, so a slow one holds up no other.
+     * The timer fires: another thread sends the interrupt, so a slow one holds up no other. Where
+     * no platform thread can be had, as when the process is at its limit of them, a virtual thread
+     * sends it, late if the carriers are busy, rather than lose it.
      */
     @Override
     public void run() {
-      Objects.requireNonNull(EXPIRY.newThread(this::expire)).start();
+      try {
+        EXPIRY.execute(this::expire);
+      } catch (Throwable noThread) {
+        // An Error too: the failure to start a native thread is an OutOfMemoryError
+        Thread.ofVirtual().name("hkj-vtask-timeout-expiry").start(this::expire);
+      }
     }
 
     /** The time has run out: interrupts the task, unless it has ended. */
@@ -299,7 +309,7 @@ final class CallerTimeout {
         enclosingRanOut = ranOut(enclosing) > ranOutOnEntry;
       }
       if (alarm != null) {
-        alarm.cancel(false);
+        alarm.cancel();
       }
       if (!inTime) {
         if (interruptPendingAtExpiry) {

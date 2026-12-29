@@ -295,6 +295,48 @@ class MappingProcessorClasspathTest {
               }
               """));
 
+  /**
+   * A dependency as a release before the pair had to name every type parameter left it: a spec
+   * whose {@code T} nothing binds, over the circle pair of {@link #UPSTREAM}, beside the Impl and
+   * the index entry that release wrote. Written by hand for the reason {@link #LEGACY_JAR} is.
+   */
+  private static final List<JavaFileObject> UNBOUND_JAR =
+      List.of(
+          JavaFileObjects.forSourceString(
+              "com.unbound.RoundMapping",
+              """
+              package com.unbound;
+
+              import com.upstream.Upstream;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+
+              public interface RoundMapping<T>
+                  extends MappingSpec<Upstream.Circle, Upstream.CircleDto> {}
+              """),
+          JavaFileObjects.forSourceString(
+              "com.unbound.RoundMappingImpl",
+              """
+              package com.unbound;
+
+              public final class RoundMappingImpl<T> implements RoundMapping<T> {
+                private static final RoundMappingImpl<?> INSTANCE = new RoundMappingImpl<>();
+
+                private RoundMappingImpl() {}
+              }
+              """),
+          JavaFileObjects.forSourceString(
+              "org.higherkindedj.mapping.index.com$unbound$RoundMapping",
+              """
+              package org.higherkindedj.mapping.index;
+
+              import org.higherkindedj.optics.annotations.MappingIndexEntry;
+
+              @MappingIndexEntry(spec = "com.unbound.RoundMapping")
+              public final class com$unbound$RoundMapping {
+                private com$unbound$RoundMapping() {}
+              }
+              """));
+
   /** A downstream spec nesting the pair the legacy jar's both-tiers spec claims. */
   private static final JavaFileObject LEGACY_NESTER =
       JavaFileObjects.forSourceString(
@@ -1551,6 +1593,76 @@ class MappingProcessorClasspathTest {
           .hadErrorContaining(
               "'com.upstream.CircleMapping (classpath)' maps it, but its generated"
                   + " 'com.upstream.CircleMappingImpl' is missing from the classpath");
+    }
+
+    @Test
+    @DisplayName("a dependency's spec with a type parameter nothing binds is named, never called")
+    void aSpecNothingCanBindFromADependencyIsExplained() throws Exception {
+      Path upstream = upstream();
+      Path unbound = module("unbound", List.of(upstream), UNBOUND_JAR);
+      // Beside the dependency's own circle spec, it makes the dispatch neither ambiguous nor wrong.
+      Compilation beside = compiler(upstream, unbound).compile(SHAPE_MAPPING);
+      assertThat(beside).succeeded();
+      Assertions.assertThat(generatedSource(beside, "com.downstream.ShapeMappingImpl"))
+          .contains("CircleMappingImpl.INSTANCE")
+          .doesNotContain("RoundMappingImpl");
+
+      // Where that one's Impl is gone, it is still the one that maps the pair.
+      Files.delete(upstream.resolve("com/upstream/CircleMappingImpl.class"));
+      assertThat(compiler(upstream, unbound).compile(SHAPE_MAPPING))
+          .hadErrorContaining(
+              "'com.upstream.CircleMapping (classpath)' maps it, but its generated");
+
+      Files.delete(
+          upstream.resolve("org/higherkindedj/mapping/index/com$upstream$CircleMapping.class"));
+      Compilation alone = compiler(upstream, unbound).compile(SHAPE_MAPPING);
+      assertThat(alone).failed();
+      assertThat(alone).hadErrorCount(1);
+      assertThat(alone)
+          .hadErrorContaining(
+              "'com.unbound.RoundMapping (classpath)' has this pair's shape, but nothing in the pair"
+                  + " binds its type parameter 'T', so it cannot be used here. Declare a"
+                  + " @GenerateMapping spec for 'com.upstream.Upstream.Circle'");
+    }
+
+    @Test
+    @DisplayName("a type parameter to remove here is the answer, not a dependency's unusable spec")
+    void aTypeParameterToRemoveIsNamedBeforeADependencysUnusableSpec() throws Exception {
+      Path upstream = upstream();
+      Files.delete(upstream.resolve("com/upstream/CircleMappingImpl.class"));
+      Compilation compilation =
+          compiler(upstream)
+              .compile(
+                  SHAPE_MAPPING,
+                  JavaFileObjects.forSourceString(
+                      "com.downstream.OddCircleMapping",
+                      """
+                      package com.downstream;
+
+                      import com.upstream.Upstream;
+                      import org.higherkindedj.optics.annotations.GenerateMapping;
+                      import org.higherkindedj.optics.annotations.MappingSpec;
+
+                      @GenerateMapping
+                      public interface OddCircleMapping<T>
+                          extends MappingSpec<Upstream.Circle, Upstream.CircleDto> {
+                        record Badge(Upstream.Circle circle) {}
+
+                        record BadgeDto(Upstream.CircleDto circle) {}
+
+                        @GenerateMapping
+                        interface BadgeMapping extends MappingSpec<Badge, BadgeDto> {}
+                      }
+                      """));
+      assertThat(compilation).failed();
+      // The dispatch and the nest both name it, beside its own refusal.
+      assertThat(compilation).hadErrorCount(3);
+      Assertions.assertThat(compilation.errors().toString())
+          .doesNotContain("com.upstream.CircleMapping (classpath)");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "so it cannot be used here. Remove 'T' from 'OddCircleMapping', rather than"
+                  + " declaring a second spec for the pair.");
     }
 
     @Test

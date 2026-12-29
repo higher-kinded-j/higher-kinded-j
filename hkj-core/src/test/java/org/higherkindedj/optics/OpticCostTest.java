@@ -254,6 +254,33 @@ class OpticCostTest {
     }
 
     @Test
+    @DisplayName("exists() on a fold built from a traversal visits one focus of 1,000,000")
+    void existsOnATraversalFoldStopsAtTheFirstMatch() {
+      List<Integer> visited = new ArrayList<>();
+      Traversal<List<Integer>, Integer> recording =
+          new Traversal<>() {
+            @Override
+            public <F extends WitnessArity<TypeArity.Unary>> Kind<F, List<Integer>> modifyF(
+                Function<Integer, Kind<F, Integer>> f,
+                List<Integer> source,
+                Applicative<F> applicative) {
+              return Traversals.<Integer>forList()
+                  .modifyF(
+                      a -> {
+                        visited.add(a);
+                        return f.apply(a);
+                      },
+                      source,
+                      applicative);
+            }
+          };
+      List<Integer> foci = java.util.stream.IntStream.range(0, 1_000_000).boxed().toList();
+
+      assertThat(recording.asFold().exists(a -> a == 0, foci)).isTrue();
+      assertThat(visited).containsExactly(0);
+    }
+
+    @Test
     @DisplayName("preview() stops at a null first focus, which reads as absent")
     void previewStopsAtANullFirstFocus() {
       assertThat(fold.preview(Arrays.asList(null, 2))).isEmpty();
