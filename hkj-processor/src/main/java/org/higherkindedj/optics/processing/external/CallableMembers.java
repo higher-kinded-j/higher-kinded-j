@@ -2,9 +2,12 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing.external;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import javax.annotation.processing.Messager;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
@@ -13,13 +16,16 @@ import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.NamingConvention;
+import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
@@ -62,9 +68,60 @@ final class CallableMembers {
    * them.
    */
   List<ExecutableElement> of(TypeElement type, String targetPackage) {
-    return ElementFilter.methodsIn(elementUtils.getAllMembers(type)).stream()
-        .filter(member -> callable(member, targetPackage))
-        .toList();
+    return allOf(type).stream().filter(member -> callable(member, targetPackage)).toList();
+  }
+
+  /**
+   * The methods of a type, declared or inherited, whether or not the generated class can call them.
+   *
+   * <p>{@code getAllMembers} leaves out overloads that differ only in a type javac cannot resolve,
+   * such as {@code withA(String)} beside {@code withA(AddressLenses)}: an error type passes for any
+   * type, so each reads as overriding the other. Those are put back, unless a method nearer the
+   * type does override them, taking the same types by name.
+   */
+  List<ExecutableElement> allOf(TypeElement type) {
+    DeclaredType receiver = (DeclaredType) type.asType();
+    List<ExecutableElement> declared =
+        HiddenTypes.hierarchyOf(typeUtils, receiver).stream()
+            .flatMap(each -> Stream.ofNullable(typeUtils.asElement(each)))
+            .flatMap(each -> ElementFilter.methodsIn(each.getEnclosedElements()).stream())
+            .toList();
+    Set<ExecutableElement> methods =
+        new LinkedHashSet<>(ElementFilter.methodsIn(elementUtils.getAllMembers(type)));
+    for (ExecutableElement method : declared) {
+      if (declared.stream().anyMatch(other -> overloadsUnresolved(method, other))
+          && methods.stream().noneMatch(kept -> takesTheSame(receiver, kept, method))) {
+        methods.add(method);
+      }
+    }
+    return List.copyOf(methods);
+  }
+
+  /** Whether two methods share a name, and either takes a type javac cannot resolve. */
+  private static boolean overloadsUnresolved(ExecutableElement method, ExecutableElement other) {
+    return method.getSimpleName().equals(other.getSimpleName())
+        && Stream.of(method, other)
+            .flatMap(each -> each.getParameters().stream())
+            .flatMap(parameter -> WrittenType.partsOf(parameter.asType()))
+            .anyMatch(part -> part.getKind() == TypeKind.ERROR);
+  }
+
+  /** Whether two methods called on {@code receiver} have one name, and take the same types. */
+  private boolean takesTheSame(
+      DeclaredType receiver, ExecutableElement method, ExecutableElement other) {
+    List<String> taken = erasedParameters(receiver, method);
+    List<String> others = erasedParameters(receiver, other);
+    return method.getSimpleName().equals(other.getSimpleName())
+        && taken.size() == others.size()
+        && IntStream.range(0, taken.size())
+            .allMatch(at -> TypeKindAnalyser.sameUnresolvedName(taken.get(at), others.get(at)));
+  }
+
+  private List<String> erasedParameters(DeclaredType receiver, ExecutableElement method) {
+    return ((ExecutableType) typeUtils.asMemberOf(receiver, method))
+        .getParameterTypes().stream()
+            .map(parameter -> ProcessorUtils.qualifiedTypeName(typeUtils.erasure(parameter)))
+            .toList();
   }
 
   /** The constructors of a type the generated class can call. */

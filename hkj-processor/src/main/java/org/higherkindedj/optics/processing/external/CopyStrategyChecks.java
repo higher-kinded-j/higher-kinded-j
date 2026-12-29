@@ -23,7 +23,6 @@ import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.WildcardType;
-import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import org.higherkindedj.optics.processing.external.BuilderChainChecks.BuilderChain;
@@ -967,8 +966,7 @@ final class CopyStrategyChecks {
       TypeMirror focusType,
       String witherName,
       String targetPackage) {
-    List<ExecutableElement> all =
-        ElementFilter.methodsIn(elementUtils.getAllMembers(sourceTypeElement));
+    List<ExecutableElement> all = members.allOf(sourceTypeElement);
     List<ExecutableElement> callable =
         all.stream().filter(member -> members.callable(member, targetPackage)).toList();
     List<ExecutableElement> named =
