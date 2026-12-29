@@ -29,6 +29,7 @@ dependencies {
   testImplementation(libs.spring.web)
   testImplementation(libs.jackson.databind)
   testImplementation(libs.spring.boot.jackson)
+  testImplementation(libs.netty.handler)
   testImplementation(project(":hkj-test"))
   testImplementation(platform(libs.junit.bom))
   testImplementation(libs.junit.jupiter)
