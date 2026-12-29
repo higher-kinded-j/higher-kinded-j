@@ -14,6 +14,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -517,11 +518,9 @@ public class VStreamPathReturnValueHandler
 
     boolean send(String text, boolean terminal) {
       synchronized (pulls.signal) {
-        while (queue.size() == CAPACITY && !pulls.stopped() && !aborted) {
-          awaitSignal();
-        }
-        checkFailure();
+        awaitUntil(() -> queue.size() < CAPACITY || pulls.stopped() || aborted);
         if (pulls.stopped() || aborted) {
+          checkFailure();
           return false;
         }
         queue.addLast(new Frame(text, terminal, null));
@@ -536,20 +535,16 @@ public class VStreamPathReturnValueHandler
 
     boolean finish(String terminal, @Nullable Runnable beforeWrite) {
       synchronized (pulls.signal) {
-        while (queue.size() == CAPACITY && !pulls.stopped() && !aborted) {
-          awaitSignal();
-        }
-        checkFailure();
+        awaitUntil(() -> queue.size() < CAPACITY || pulls.stopped() || aborted);
         if (pulls.stopped() || aborted) {
+          checkFailure();
           return false;
         }
         queue.addLast(new Frame(terminal, true, beforeWrite));
         pulls.signal.notifyAll();
       }
       synchronized (pulls.signal) {
-        while (!finished && !pulls.stopped() && !aborted) {
-          awaitSignal();
-        }
+        awaitUntil(() -> finished || pulls.stopped() || aborted);
         checkFailure();
         return successRecorded || (finished && !pulls.stopped() && !aborted);
       }
@@ -574,15 +569,15 @@ public class VStreamPathReturnValueHandler
       }
     }
 
-    private void awaitSignal() {
+    private void awaitUntil(BooleanSupplier ready) {
       // A pull may leave the stream's thread interrupted. Stop wakes the queue, so wait
-      // uninterruptibly and restore the status once the signal arrives.
+      // uninterruptibly and restore the status afterwards. An interrupt can land with the signal,
+      // so look at the condition again before each wait.
       boolean interrupted = false;
       try {
-        while (true) {
+        while (!ready.getAsBoolean()) {
           try {
             pulls.signal.wait();
-            return;
           } catch (InterruptedException e) {
             interrupted = true;
           }
@@ -600,9 +595,7 @@ public class VStreamPathReturnValueHandler
         while (true) {
           Frame frame;
           synchronized (pulls.signal) {
-            while (queue.isEmpty() && !pulls.stopped() && !aborted) {
-              awaitSignal();
-            }
+            awaitUntil(() -> !queue.isEmpty() || pulls.stopped() || aborted);
             if (pulls.stopped() || aborted) {
               return;
             }
@@ -627,8 +620,9 @@ public class VStreamPathReturnValueHandler
             if (pulls.stopped() || aborted) {
               return;
             }
-            frame.beforeWrite().run();
+            // Set first, so a request that ends meanwhile is not counted again
             successRecorded = true;
+            frame.beforeWrite().run();
           }
           if (pulls.stopped() || aborted) {
             return;

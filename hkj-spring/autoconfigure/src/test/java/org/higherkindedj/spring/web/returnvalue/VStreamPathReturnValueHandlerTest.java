@@ -926,11 +926,11 @@ class VStreamPathReturnValueHandlerTest {
       handler.handleReturnValue(path, returnType, mavContainer, request);
       try {
         assertOpens(pulling);
-        int written = response.bytes.get();
+        int written = response.writes.get();
         complete();
         response.release.countDown();
         await().atMost(Duration.ofSeconds(2)).until(() -> !response.flushingThread.isAlive());
-        assertThat(response.bytes.get()).isEqualTo(written);
+        assertThat(response.writes.get()).isEqualTo(written);
         releasePull.countDown();
         assertOpens(finalised);
         verify(metricsService, timeout(2000)).recordVStreamAborted("StreamAborted");
@@ -1017,10 +1017,12 @@ class VStreamPathReturnValueHandlerTest {
     void writerFailureAfterCompletionIsAborted() throws Exception {
       CountDownLatch writing = new CountDownLatch(1);
       CountDownLatch release = new CountDownLatch(1);
+      AtomicReference<Thread> writerThread = new AtomicReference<>();
       PrintWriter writer =
           new PrintWriter(java.io.Writer.nullWriter()) {
             @Override
             public void write(String frame) {
+              writerThread.set(Thread.currentThread());
               writing.countDown();
               try {
                 release.await();
@@ -1030,18 +1032,101 @@ class VStreamPathReturnValueHandlerTest {
               throw new IllegalStateException("response recycled");
             }
           };
-      handler.handleReturnValue(waitingAt(1), returnType, mavContainer, requestWithWriter(writer));
+      // The interrupted pull ends after the write has thrown, so the stream's thread sees both
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.iterate(0, i -> i + 1)
+                  .onFinalize(VTask.exec(finalised::countDown))
+                  .mapTask(
+                      i ->
+                          VTask.of(
+                              () -> {
+                                if (i == 0) return i;
+                                try {
+                                  return waitForGood();
+                                } finally {
+                                  release.countDown();
+                                  writerThread.get().join();
+                                }
+                              })));
+      handler.handleReturnValue(path, returnType, mavContainer, requestWithWriter(writer));
       try {
         assertOpens(waiting);
         assertOpens(writing);
         complete();
         assertOpens(finalised);
-        release.countDown();
         verify(metricsService, timeout(2000)).recordVStreamAborted("StreamAborted");
         verify(metricsService, never()).recordVStreamError(anyString());
       } finally {
         release.countDown();
       }
+    }
+
+    @Test
+    @DisplayName("An error event that cannot be written settles the request after the writer ends")
+    void settlesAfterTheWriterEnds() throws Exception {
+      handler =
+          new VStreamPathReturnValueHandler(
+              UnwritableStrings.mapper(), 500, true, 30000, metricsService);
+      QueueHeldResponse response = new QueueHeldResponse(false);
+      ServletWebRequest request = new ServletWebRequest(mockRequest, response);
+      asyncWebRequest = new StandardServletAsyncWebRequest(mockRequest, response);
+      WebAsyncUtils.getAsyncManager(request).setAsyncWebRequest(asyncWebRequest);
+      IllegalStateException failure = new IllegalStateException("source failed");
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.iterate(0, i -> i + 1)
+                  .onFinalize(VTask.exec(finalised::countDown))
+                  .mapTask(
+                      i ->
+                          VTask.of(
+                              () -> {
+                                if (i == 0) return i;
+                                response.writing.await();
+                                throw failure;
+                              })));
+      handler.handleReturnValue(path, returnType, mavContainer, request);
+      try {
+        assertOpens(finalised);
+        assertThat(WebAsyncUtils.getAsyncManager(request).hasConcurrentResult()).isFalse();
+        response.release.countDown();
+        await()
+            .atMost(Duration.ofSeconds(2))
+            .until(() -> WebAsyncUtils.getAsyncManager(request).hasConcurrentResult());
+        assertThat(WebAsyncUtils.getAsyncManager(request).getConcurrentResult()).isSameAs(failure);
+      } finally {
+        response.release.countDown();
+      }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("A request that ends as its success is recorded is counted once")
+    void successIsCountedOnceWhenTheRequestEnds(boolean timesOut) throws Exception {
+      AtomicReference<Thread> streamThread = new AtomicReference<>();
+      CompletableFuture<Thread> writerThread = new CompletableFuture<>();
+      doAnswer(
+              _ -> {
+                writerThread.complete(Thread.currentThread());
+                if (timesOut) {
+                  timeOut();
+                } else {
+                  complete();
+                }
+                // The stream's thread acts on the end of the request before this returns
+                streamThread.get().join(2000);
+                return null;
+              })
+          .when(metricsService)
+          .recordVStreamSuccess();
+      handler.handleReturnValue(
+          Path.vstream(VStream.of(1).peek(_ -> streamThread.set(Thread.currentThread()))),
+          returnType,
+          mavContainer,
+          webRequest);
+      writerThread.get(2, TimeUnit.SECONDS).join();
+      verify(metricsService).recordVStreamElements(1);
+      verify(metricsService, never()).recordVStreamAborted(anyString());
     }
 
     @Test
@@ -1647,6 +1732,7 @@ class VStreamPathReturnValueHandlerTest {
     final CountDownLatch writing = new CountDownLatch(1);
     final CountDownLatch release = new CountDownLatch(1);
     final AtomicInteger bytes = new AtomicInteger();
+    final AtomicInteger writes = new AtomicInteger();
     volatile boolean interrupted;
     volatile Thread flushingThread;
     private final PrintWriter held;
@@ -1672,7 +1758,13 @@ class VStreamPathReturnValueHandlerTest {
                   }
                   if (failFlush) throw new IOException("Broken pipe");
                 }
-              });
+              }) {
+            @Override
+            public void write(String frame) {
+              writes.incrementAndGet();
+              super.write(frame);
+            }
+          };
     }
 
     @Override
