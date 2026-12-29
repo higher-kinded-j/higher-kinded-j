@@ -1402,7 +1402,7 @@ Response (metric keys are `either`, `validated`, `eitherT`, `vtask`, and `vstrea
 
 (The `eitherT` key and its `hkj.either_t.*` Micrometer meters are a legacy async-metrics surface retained for dashboard compatibility; the actively recorded handler metrics are `either`, `validated`, `vtask`, and `vstream`.)
 
-The handlers count each `Either`, `EitherPath`, `Validated`, `ValidationPath`, `VTaskPath` and `VStreamPath` a controller returns, so do not record the same value in `HkjMetricsService` as well. One inside a `ResponseEntity` is not counted. A `Left` counts as an error whatever its status, a 404 included. To leave one out of a rate, filter `hkj.either.errors` by its `error_type`, which is its class name, as the [Actuator guide](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/ACTUATOR.md#either-metrics) shows.
+The handlers count each `Either`, `EitherPath`, `Validated`, `ValidationPath`, `VTaskPath` and `VStreamPath` a controller returns, so do not record the same value in `HkjMetricsService` as well. One inside a `ResponseEntity` is not counted. A `Left` counts as an error whatever its status, a 404 included. To leave one out of a rate, filter `hkj.either.errors` by its `error_type`, the simple name of its class, as the [Actuator guide](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/ACTUATOR.md#either-metrics) shows.
 
 ### Prometheus Integration
 

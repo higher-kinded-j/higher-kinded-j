@@ -442,17 +442,15 @@ class VStreamPathReturnValueHandlerTest {
     }
   }
 
-  static class Enclosing {
-    public static class Nested extends RuntimeException {
-      public Nested() {
-        super("no enclosing class");
-      }
+  public static class Unnameable extends RuntimeException {
+    public Unnameable() {
+      super("no enclosing class");
     }
   }
 
   @Nested
-  @DisplayName("A metrics call that throws")
-  class MetricsFailureTests {
+  @DisplayName("Metrics")
+  class MetricsTests {
 
     @Test
     @DisplayName("A failure to record the success leaves the stream complete, and settles it")
@@ -612,30 +610,23 @@ class VStreamPathReturnValueHandlerTest {
 
     /** An exception whose enclosing class is missing, as a minimised jar can leave it. */
     private static RuntimeException unnameable() throws Exception {
-      String nested = Enclosing.Nested.class.getName();
-      ClassLoader withoutEnclosing =
-          new ClassLoader(Enclosing.class.getClassLoader()) {
-            @Override
-            protected Class<?> loadClass(String name, boolean resolve)
-                throws ClassNotFoundException {
-              if (name.equals(Enclosing.class.getName())) {
-                throw new ClassNotFoundException(name);
-              }
-              return name.equals(nested) ? findClass(name) : super.loadClass(name, resolve);
-            }
+      byte[] bytes;
+      try (InputStream in =
+          Unnameable.class.getResourceAsStream(
+              VStreamPathReturnValueHandlerTest.class.getSimpleName() + "$Unnameable.class")) {
+        bytes = Objects.requireNonNull(in).readAllBytes();
+      }
+      // It has no parent, so it finds the JDK's classes and not the one that encloses this
+      class JdkOnly extends ClassLoader {
+        JdkOnly() {
+          super(null);
+        }
 
-            @Override
-            protected Class<?> findClass(String name) throws ClassNotFoundException {
-              try (InputStream in = getResourceAsStream(name.replace('.', '/') + ".class")) {
-                byte[] bytes = Objects.requireNonNull(in).readAllBytes();
-                return defineClass(name, bytes, 0, bytes.length);
-              } catch (IOException e) {
-                throw new ClassNotFoundException(name, e);
-              }
-            }
-          };
-      return (RuntimeException)
-          withoutEnclosing.loadClass(nested).getDeclaredConstructor().newInstance();
+        Class<?> define() {
+          return defineClass(null, bytes, 0, bytes.length);
+        }
+      }
+      return (RuntimeException) new JdkOnly().define().getConstructor().newInstance();
     }
 
     private void awaitSettled(ServletWebRequest request) {
@@ -1135,9 +1126,11 @@ class VStreamPathReturnValueHandlerTest {
       try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
         handler.handleReturnValue(path, returnType, mavContainer, webRequest);
 
+        // Settled, not only logged: a second line follows, which the next test could pick up
         await()
             .atMost(Duration.ofSeconds(5))
-            .untilAsserted(() -> assertThat(log.events()).isNotEmpty());
+            .pollInterval(Duration.ofMillis(10))
+            .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
         ILoggingEvent event = log.events().get(0);
         assertThat(event.getLevel()).isEqualTo(Level.ERROR);
         assertThat(event.getThrowableProxy().getClassName())
