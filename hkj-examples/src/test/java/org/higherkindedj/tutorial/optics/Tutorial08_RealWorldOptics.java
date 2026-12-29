@@ -11,6 +11,7 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
+import org.higherkindedj.hkt.Monoids;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.Update;
 import org.higherkindedj.hkt.WitnessArity;
@@ -35,6 +36,8 @@ import org.junit.jupiter.api.Test;
  *
  * <p>Java idiom anchor: think of this tutorial as the moment Streams + records + sealed interfaces
  * stop fighting each other. The optics layer is the missing glue.
+ *
+ * <p>The answer to exercise 5 uses {@link Monoids}.
  */
 public class Tutorial08_RealWorldOptics {
 

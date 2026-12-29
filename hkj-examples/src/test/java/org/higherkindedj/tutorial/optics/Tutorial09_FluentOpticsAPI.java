@@ -22,6 +22,7 @@ import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Traversal;
 import org.higherkindedj.optics.annotations.GenerateLenses;
 import org.higherkindedj.optics.annotations.GenerateTraversals;
+import org.higherkindedj.optics.fluent.OpticOps;
 import org.higherkindedj.optics.util.Traversals;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -57,6 +58,8 @@ import org.junit.jupiter.api.Test;
  * syntax for common patterns
  *
  * <p>This tutorial covers the fluent API. For the Free Monad DSL approach, see Tutorial 11.
+ *
+ * <p>The answers use {@link OpticOps}.
  */
 public class Tutorial09_FluentOpticsAPI {
 
