@@ -5,6 +5,7 @@ package org.higherkindedj.spring.web.returnvalue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -17,6 +18,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VTaskPath;
@@ -199,6 +201,36 @@ class VTaskPathReturnValueHandlerTest {
         .pollInterval(Duration.ofMillis(10))
         .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
     verify(metrics).recordVTaskError(anonymous.getClass().getName());
+  }
+
+  @Test
+  @DisplayName("An outcome is recorded before its response is written")
+  void outcomeIsRecordedBeforeItsResponse() throws Exception {
+    HkjMetricsService metrics = mock(HkjMetricsService.class);
+    AtomicReference<String> written = new AtomicReference<>();
+    doAnswer(
+            _ -> {
+              written.set(mockResponse.getContentAsString());
+              return null;
+            })
+        .when(metrics)
+        .recordVTaskSuccess();
+    VTaskPathReturnValueHandler measured =
+        new VTaskPathReturnValueHandler(
+            JsonMapper.builder().build(),
+            HttpStatus.INTERNAL_SERVER_ERROR.value(),
+            false,
+            30000,
+            metrics);
+
+    measured.handleReturnValue(Path.vtaskPure("done"), returnType, mavContainer, webRequest);
+
+    await()
+        .atMost(Duration.ofSeconds(2))
+        .pollInterval(Duration.ofMillis(10))
+        .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+    assertThat(written.get()).isEmpty();
+    assertThat(mockResponse.getContentAsString()).contains("done");
   }
 
   @Nested

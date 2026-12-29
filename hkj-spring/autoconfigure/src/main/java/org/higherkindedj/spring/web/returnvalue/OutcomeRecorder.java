@@ -26,8 +26,9 @@ record OutcomeRecorder(Logger log, String subject, @Nullable HkjMetricsService m
    * Records an outcome, where there is a metrics service. A failure to record is logged and goes no
    * further: the response is owed whatever the metrics do.
    *
-   * <p>Record an outcome before writing its response, where it is known by then, so that a client
-   * that has its answer finds it counted.
+   * <p>Record an outcome before the write that ends its response, so that a client that has its
+   * answer finds it counted. The handlers record a timeout after its 504. Name an error inside the
+   * outcome, since {@link #errorType} can fail too, for a class whose enclosing class is missing.
    *
    * @param outcome the calls that record the outcome
    */

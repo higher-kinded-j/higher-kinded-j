@@ -447,7 +447,7 @@ An `Either` or `EitherPath` is counted by what the controller returned, whether 
 
 `error_type` is the simple class name of the `Left`:
 
-- An enum constant takes the name of its enum.
+- An enum constant takes the name of its enum, so a query that leaves out that name leaves out every constant of the enum.
 - A collection takes its own class, not the class of the errors in it: `ArrayList`, or `List12` or `ListN` for a `List.of`.
 - An anonymous class has no simple name, so it takes its full one.
 
@@ -539,7 +539,7 @@ Track SSE streaming operations on virtual threads with element counts.
 - Track VStream error rates
 - Measure average elements per stream
 
-`error_type` is the simple class name of the exception that ended the stream. A checked exception arrives wrapped, so its type is `VTaskExecutionException`. Three types are not exceptions:
+`error_type` is the simple class name of the exception that ended the stream. A checked exception arrives wrapped, so its type is `VTaskExecutionException`. An anonymous class has no simple name, so it takes its full one. Three types are not exceptions:
 
 - `timeout`: the stream timed out before its response started, and the client got a 504.
 - `StreamAborted`: the request timed out later, or completed, before the stream ended.
@@ -746,7 +746,8 @@ Set up alerts for critical metrics:
 groups:
   - name: hkj_alerts
     rules:
-      # Alert when Either error rate exceeds 50%
+      # Alert when Either error rate exceeds 50%. Every Left counts, a 404 included: to leave out
+      # one you expect, use the last query under Either Metrics
       - alert: HighEitherErrorRate
         expr: |
           sum(rate(hkj_either_invocations_total{result="error"}[5m]))
