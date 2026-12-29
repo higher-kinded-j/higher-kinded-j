@@ -498,6 +498,7 @@ class DerivedEffectFunctorTest {
 
               @EffectAlgebra
               public sealed interface MixedOp<A> permits MixedOp.Use {
+                  @Deprecated
                   @SuppressWarnings({"rawtypes", "deprecation"})
                   record Use<A>(List raw, Legacy legacy, Function<String, A> k)
                       implements MixedOp<A> {}
