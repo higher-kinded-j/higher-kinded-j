@@ -364,12 +364,13 @@ public final class NullableAnnotations {
 
   /**
    * Whether a type variable can only stand for non-null types: declared inside a {@code NullMarked}
-   * scope, where an unannotated bound is non-null, with no bound that reads as nullable.
+   * scope, where an unannotated bound is non-null, with at least one bound that does not read as
+   * nullable. An intersection takes a null only where every bound does, as JSpecify reads it.
    */
   private static boolean hasNonNullBound(TypeVariable variable) {
     TypeParameterElement parameter = (TypeParameterElement) variable.asElement();
-    return parameter.getBounds().stream()
-            .noneMatch(
+    return !parameter.getBounds().stream()
+            .allMatch(
                 bound ->
                     bound.getAnnotationMirrors().stream()
                         .anyMatch(NullableAnnotations::readsNullable))

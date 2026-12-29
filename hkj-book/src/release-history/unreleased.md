@@ -114,6 +114,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **An assembly companion or error envelope over a deprecated type compiles under `-Werror`** ([#1902](https://github.com/higher-kinded-j/higher-kinded-j/issues/1902)). A deprecated record, constructor, accessor or component type drew a warning inside the generated class, where your own `@SuppressWarnings` cannot reach. See [Build-time impact](../optics/production_readiness.md#build-time-impact).
 - **A mapping refused at an unmarked `Optional` says why no spec maps its element** ([#1125](https://github.com/higher-kinded-j/higher-kinded-j/issues/1125)). Where a spec would map the element but for its bound, or cannot parse, the message now says so, as it does once the component is marked `@OptionalBridge`.
 - **A sparse update no longer reads as if it could nest a spec for a container's elements** ([#2092](https://github.com/higher-kinded-j/higher-kinded-j/issues/2092)). It never does, so the message now says a spec's `Impl` can back the element leaf, and what stops this one doing that.
+- **`build` refuses a `null` where only some of a type parameter's bounds take one** ([#2236](https://github.com/higher-kinded-j/higher-kinded-j/issues/2236)). For `T extends @Nullable Number & Comparable<T>`, `build` handed a nested spec a `null` its own types rule out. A value must satisfy every bound, so the parameter takes a `null` only where every bound is annotated `@Nullable`. The error gives the bound to declare.
 
 ---
 
