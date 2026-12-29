@@ -14,6 +14,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.Unit;
@@ -102,13 +103,15 @@ import tools.jackson.databind.json.JsonMapper;
  * org.higherkindedj.hkt.propagation.ContextPropagation#register} as the request's thread has it
  * bound, such as the {@code RequestContext} and {@code SecurityContext} keys a servlet filter
  * binds, and holds each {@link ThreadLocal} registered with {@link
- * org.higherkindedj.hkt.propagation.ContextPropagation#registerThreadLocal}. A separate virtual
- * thread writes the serialised events and terminal frame. A queue holds up to 32 frames. The writer
- * flushes when the queue drains or after 32 frames, so it can also detect a disconnect while the
- * queue stays full. Up to 32 frames can be queued, with one being prepared and one being written.
- * Network buffering can allow arbitrarily many further pulls after the client leaves and before the
- * disconnect is detected. Once stopped, queued frames are discarded and a pull in progress is
- * interrupted. A write already in progress is never interrupted.
+ * org.higherkindedj.hkt.propagation.ContextPropagation#registerThreadLocal}. Other keys and
+ * thread-locals remain on the request's thread. Work the stream starts on a thread of its own sees
+ * none of the captured context unless it propagates it itself. A separate virtual thread writes the
+ * serialised events and terminal frame. A queue holds up to 32 frames. The writer flushes when the
+ * queue drains or after 32 frames, so it can also detect a disconnect while the queue stays full.
+ * Up to 32 frames can be queued, with one being prepared and one being written. Network buffering
+ * can allow arbitrarily many further pulls after the client leaves and before the disconnect is
+ * detected. Once stopped, queued frames are discarded and a pull in progress is interrupted. A
+ * write already in progress is never interrupted.
  *
  * @see VStreamPath
  * @see org.higherkindedj.hkt.vstream.VStream
@@ -298,11 +301,13 @@ public class VStreamPathReturnValueHandler
                       afterWriter(output, () -> reportStopped(true, elementCount.get(), null));
                       return;
                     }
-                    if (!output.finish("event: complete\ndata: {\"done\":true}\n\n")) {
+                    if (!output.finish(
+                        "event: complete\ndata: {\"done\":true}\n\n",
+                        () -> recordSuccess(elementCount.get()))) {
                       afterWriter(output, () -> reportStopped(true, elementCount.get(), null));
                       return;
                     }
-                    recordSuccess(elementCount.get());
+
                     deferredResult.setResult(null);
                   } catch (ClientDisconnectedException e) {
                     log.debug("SSE client disconnected after {} elements", elementCount.get());
@@ -318,10 +323,16 @@ public class VStreamPathReturnValueHandler
                       return;
                     }
                     if (output != null && output.failure() != null) {
-                      log.error("SSE writer failed", output.failure());
+                      Throwable writerFailure = output.failure();
+                      log.error("SSE writer failed", writerFailure);
+                      output.abort();
                       afterWriter(
-                          output, () -> recordError("SseWriterFailure", elementCount.get()));
-                      deferredResult.setResult(null);
+                          output,
+                          () -> {
+                            recordError(
+                                writerFailure.getClass().getSimpleName(), elementCount.get());
+                            deferredResult.setResult(null);
+                          });
                       return;
                     }
                     // Read before the claim: a timeout that comes after it leaves the answer to the
@@ -361,7 +372,15 @@ public class VStreamPathReturnValueHandler
                       deferredResult.setResult(null);
                     } catch (Throwable writeError) {
                       log.error("Failed to write error response", writeError);
-                      deferredResult.setErrorResult(e);
+                      if (output != null) {
+                        output.abort();
+                      }
+                      afterWriter(
+                          output,
+                          () -> {
+                            recordError(e.getClass().getSimpleName(), elementCount.get());
+                            deferredResult.setErrorResult(e);
+                          });
                     }
                   } finally {
                     if (output != null) {
@@ -455,7 +474,7 @@ public class VStreamPathReturnValueHandler
   private static final class SseWriter {
     private static final int CAPACITY = 32;
 
-    private record Frame(String text, boolean terminal) {}
+    private record Frame(String text, boolean terminal, @Nullable Runnable beforeWrite) {}
 
     private final PrintWriter writer;
     private final Pulls pulls;
@@ -465,6 +484,7 @@ public class VStreamPathReturnValueHandler
     private boolean finished;
     private @Nullable Runnable whenFinished;
     private volatile boolean disconnected;
+    private volatile boolean successRecorded;
     private volatile @Nullable Throwable failure;
 
     SseWriter(PrintWriter writer, Pulls pulls, AtomicLong elements) {
@@ -504,22 +524,34 @@ public class VStreamPathReturnValueHandler
         if (pulls.stopped() || aborted) {
           return false;
         }
-        queue.addLast(new Frame(text, terminal));
+        queue.addLast(new Frame(text, terminal, null));
         pulls.signal.notifyAll();
         return true;
       }
     }
 
     boolean finish(String terminal) {
-      if (!send(terminal, true)) {
-        return false;
+      return finish(terminal, null);
+    }
+
+    boolean finish(String terminal, @Nullable Runnable beforeWrite) {
+      synchronized (pulls.signal) {
+        while (queue.size() == CAPACITY && !pulls.stopped() && !aborted) {
+          awaitSignal();
+        }
+        checkFailure();
+        if (pulls.stopped() || aborted) {
+          return false;
+        }
+        queue.addLast(new Frame(terminal, true, beforeWrite));
+        pulls.signal.notifyAll();
       }
       synchronized (pulls.signal) {
         while (!finished && !pulls.stopped() && !aborted) {
           awaitSignal();
         }
         checkFailure();
-        return finished && !pulls.stopped() && !aborted;
+        return successRecorded || (finished && !pulls.stopped() && !aborted);
       }
     }
 
@@ -543,11 +575,22 @@ public class VStreamPathReturnValueHandler
     }
 
     private void awaitSignal() {
+      // A pull may leave the stream's thread interrupted. Stop wakes the queue, so wait
+      // uninterruptibly and restore the status once the signal arrives.
+      boolean interrupted = false;
       try {
-        pulls.signal.wait();
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        throw new IllegalStateException("SSE queue wait interrupted", e);
+        while (true) {
+          try {
+            pulls.signal.wait();
+            return;
+          } catch (InterruptedException e) {
+            interrupted = true;
+          }
+        }
+      } finally {
+        if (interrupted) {
+          Thread.currentThread().interrupt();
+        }
       }
     }
 
@@ -569,6 +612,27 @@ public class VStreamPathReturnValueHandler
           if (pulls.stopped() || aborted) {
             return;
           }
+          if (frame.beforeWrite() != null) {
+            // Count all preceding events before recording success, and record success
+            // before a client can see the completion event.
+            if (pending > 0) {
+              if (writer.checkError()) {
+                disconnected = true;
+                pulls.stop();
+                return;
+              }
+              elements.addAndGet(pending);
+              pending = 0;
+            }
+            if (pulls.stopped() || aborted) {
+              return;
+            }
+            frame.beforeWrite().run();
+            successRecorded = true;
+          }
+          if (pulls.stopped() || aborted) {
+            return;
+          }
           writer.write(frame.text());
           if (!frame.terminal()) {
             pending++;
@@ -584,8 +648,11 @@ public class VStreamPathReturnValueHandler
             }
             // PrintWriter swallows I/O exceptions. checkError flushes and detects a disconnect.
             if (writer.checkError()) {
-              disconnected = true;
-              pulls.stop();
+              // Once success has been recorded, the last frame cannot change the outcome.
+              if (!successRecorded) {
+                disconnected = true;
+                pulls.stop();
+              }
               return;
             }
             elements.addAndGet(pending);
@@ -596,8 +663,10 @@ public class VStreamPathReturnValueHandler
           }
         }
       } catch (Throwable e) {
-        failure = e;
-        pulls.stop();
+        if (!pulls.stopped() && !successRecorded) {
+          failure = e;
+          pulls.stop();
+        }
       } finally {
         Runnable action;
         synchronized (pulls.signal) {
@@ -655,23 +724,42 @@ public class VStreamPathReturnValueHandler
   }
 
   private void recordSuccess(long elements) {
-    if (metricsService != null) {
-      metricsService.recordVStreamSuccess();
-      metricsService.recordVStreamElements(elements);
-    }
+    recording(
+        metrics -> {
+          metrics.recordVStreamSuccess();
+          metrics.recordVStreamElements(elements);
+        });
   }
 
   private void recordAborted(String errorType, long elements) {
-    if (metricsService != null) {
-      metricsService.recordVStreamAborted(errorType);
-      metricsService.recordVStreamElements(elements);
-    }
+    recording(
+        metrics -> {
+          metrics.recordVStreamAborted(errorType);
+          metrics.recordVStreamElements(elements);
+        });
   }
 
   private void recordError(String errorType, long elements) {
-    if (metricsService != null) {
-      metricsService.recordVStreamError(errorType);
-      metricsService.recordVStreamElements(elements);
+    recording(
+        metrics -> {
+          metrics.recordVStreamError(errorType);
+          metrics.recordVStreamElements(elements);
+        });
+  }
+
+  /**
+   * Records an outcome, where there is a metrics service. A failure to record is logged and goes no
+   * further: the response is owed whatever the metrics do.
+   */
+  private void recording(Consumer<HkjMetricsService> outcome) {
+    if (metricsService == null) {
+      return;
+    }
+    try {
+      outcome.accept(metricsService);
+    } catch (Throwable e) {
+      // An Error too: the request is still to be answered and settled
+      log.error("Failed to record a VStreamPath's outcome", e);
     }
   }
 
