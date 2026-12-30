@@ -21,9 +21,9 @@ import org.junit.jupiter.api.Test;
  * {@code .via()} calls per record:
  *
  * <pre>
- *   FocusPath.of(Order.class).into(o -&gt; o.customer())
- *       .via(FocusPath.of(Customer.class).into(c -&gt; c.address()))
- *       .via(FocusPath.of(Address.class).into(a -&gt; a.city()));
+ *   FocusPath.of(OrderLenses.customer())
+ *       .via(CustomerLenses.address())
+ *       .via(AddressLenses.city());
  * </pre>
  *
  * <p>{@code @GenerateFocus} adds navigator classes, on by default, that collapse the cross-type
@@ -34,10 +34,6 @@ import org.junit.jupiter.api.Test;
  * </pre>
  *
  * <p>This tutorial teaches us how navigator path widening works at a conceptual level, using
- * manually composed paths to illustrate the behaviour that the generated code provides
- * automatically.
- *
- * <p>This tutorial teaches you how navigator path widening works at a conceptual level, using
  * manually composed paths to illustrate the behaviour that the generated code provides
  * automatically.
  *

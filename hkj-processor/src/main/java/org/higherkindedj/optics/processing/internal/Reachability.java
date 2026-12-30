@@ -19,8 +19,10 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
@@ -36,6 +38,10 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * the types its class crosses, each with the words a diagnostic uses for where the declaration
  * meets it, and {@link #check} refuses each hidden one at the declaration, with a fix naming the
  * class to change.
+ *
+ * <p>Nor can it name a type parameter of a class the declaration is nested in, which a header does
+ * without writing it: in an {@code Outer<T>}, the inner class {@code In} alone is {@code
+ * Outer<T>.In}. {@link #check} refuses that where the crossing says which header it was read from.
  *
  * @since 0.4.11
  */
@@ -53,8 +59,10 @@ public final class Reachability {
    *     component 'sku' of 'Item'"}
    * @param type the type the generated class names
    * @param isType whether {@code subject} names the type itself rather than a member of that type
+   * @param header the declaration whose header writes the type, where one does
    */
-  public record Crossing(String subject, TypeMirror type, boolean isType) {
+  public record Crossing(
+      String subject, TypeMirror type, boolean isType, Optional<TypeElement> header) {
 
     /**
      * A type the generated class is declared over.
@@ -64,7 +72,7 @@ public final class Reachability {
      * @return the crossing
      */
     public static Crossing over(String subject, TypeMirror type) {
-      return new Crossing(subject, type, true);
+      return new Crossing(subject, type, true, Optional.empty());
     }
 
     /**
@@ -76,7 +84,20 @@ public final class Reachability {
      * @return the crossing
      */
     public static Crossing member(String subject, TypeMirror type) {
-      return new Crossing(subject, type, false);
+      return new Crossing(subject, type, false, Optional.empty());
+    }
+
+    /**
+     * This crossing, read from a header: the bound of a type parameter, or a clause naming a
+     * supertype. A header may name a type parameter of a class the declaration is nested in, which
+     * a generated class cannot, and nothing else in a static declaration may.
+     *
+     * @param declaration the declaration whose header it is
+     * @return the crossing, which {@link Reachability#check} also holds to that declaration's type
+     *     parameters
+     */
+    public Crossing inHeaderOf(TypeElement declaration) {
+      return new Crossing(subject, type, isType, Optional.of(declaration));
     }
   }
 
@@ -177,8 +198,9 @@ public final class Reachability {
                             bounds(subtype),
                             Stream.of(
                                 Crossing.member(
-                                    "the supertype clause of '" + subtype.getSimpleName() + "'",
-                                    ProcessorUtils.sumTypeAsNamedBy(sum, subtype))))
+                                        "the supertype clause of '" + subtype.getSimpleName() + "'",
+                                        ProcessorUtils.sumTypeAsNamedBy(sum, subtype))
+                                    .inHeaderOf(subtype)))
                         .flatMap(Function.identity())));
   }
 
@@ -241,12 +263,13 @@ public final class Reachability {
                     .map(
                         bound ->
                             Crossing.member(
-                                "type parameter '"
-                                    + parameter.getSimpleName()
-                                    + "' of '"
-                                    + type.getSimpleName()
-                                    + "'",
-                                bound)));
+                                    "type parameter '"
+                                        + parameter.getSimpleName()
+                                        + "' of '"
+                                        + type.getSimpleName()
+                                        + "'",
+                                    bound)
+                                .inHeaderOf(type)));
   }
 
   /**
@@ -266,14 +289,15 @@ public final class Reachability {
    * Refuses every type the crossings name that {@code target}'s package cannot reach, at the first
    * crossing naming it, so one compilation lists them all. A type is reported once for each set of
    * links that hide it: a {@code private} interface hides every type nested in it too, and that is
-   * one cause, with one fix.
+   * one cause, with one fix. An enclosing class's type parameter is reported once for each header
+   * naming it.
    *
    * @param env the processing environment
    * @param tag the annotation tag the diagnostic opens with, for example {@code "@GenerateLenses"}
    * @param at the declaration the refusal is reported on
    * @param target where the generated class is declared
    * @param crossings the types the generated class names
-   * @return true when every crossed type is reachable
+   * @return true when the generated class can name every crossed type
    */
   public static boolean check(
       ProcessingEnvironment env,
@@ -285,6 +309,13 @@ public final class Reachability {
     Set<List<Element>> reported = new HashSet<>();
     crossings.forEach(
         crossing -> {
+          Optional<TypeParameterElement> enclosing = enclosingParameterIn(crossing);
+          if (enclosing.isPresent()) {
+            if (reported.add(List.of(crossing.header().get(), enclosing.get()))) {
+              refuseEnclosingParameter(env, tag, at, crossing, enclosing.get());
+            }
+            return;
+          }
           TypeElement hidden =
               ProcessorUtils.firstUnreachableIn(elements, crossing.type(), target.packageName());
           if (hidden == null) {
@@ -311,6 +342,61 @@ public final class Reachability {
               fix(hidden, hiding, target));
         });
     return reported.isEmpty();
+  }
+
+  /**
+   * The first type parameter a header names that neither its declaration nor a class it is an inner
+   * class of declares, so that a class generated for it has none to name. A method's own type
+   * parameter is one the generated method declares too.
+   */
+  private static Optional<TypeParameterElement> enclosingParameterIn(Crossing crossing) {
+    return crossing
+        .header()
+        .flatMap(
+            header -> {
+              List<TypeParameterElement> inScope = ProcessorUtils.typeParametersInScope(header);
+              return WrittenType.partsOf(crossing.type())
+                  .filter(TypeVariable.class::isInstance)
+                  .map(part -> (TypeParameterElement) ((TypeVariable) part).asElement())
+                  .filter(parameter -> parameter.getGenericElement() instanceof TypeElement)
+                  .filter(parameter -> !inScope.contains(parameter))
+                  .findFirst();
+            });
+  }
+
+  private static void refuseEnclosingParameter(
+      ProcessingEnvironment env,
+      String tag,
+      Element at,
+      Crossing crossing,
+      TypeParameterElement parameter) {
+    String declaration = crossing.header().get().getSimpleName().toString();
+    String enclosing = parameter.getGenericElement().getSimpleName().toString();
+    Diagnostics.error(
+        env.getMessager(),
+        at,
+        tag,
+        crossing.subject()
+            + " names the type parameter '"
+            + parameter.getSimpleName()
+            + "' of '"
+            + enclosing
+            + "', a class '"
+            + declaration
+            + "' is nested in.",
+        "An inner class written alone takes the type arguments of the class around it. The"
+            + " generated class is outside '"
+            + enclosing
+            + "', where nothing declares that '"
+            + parameter.getSimpleName()
+            + "'.",
+        "Write the inner class with a type argument for '"
+            + enclosing
+            + "' (e.g. '"
+            + enclosing
+            + "<User>'), either a concrete type or a type parameter of '"
+            + declaration
+            + "'.");
   }
 
   /**

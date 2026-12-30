@@ -40,7 +40,7 @@ import org.junit.jupiter.api.Test;
  *   Person updated = ageLens.modify(a -&gt; a + 1, person);
  *
  *   // Fluent spelling:
- *   Person updated = OpticOps.with(person, ageLens).modify(a -&gt; a + 1);
+ *   Person updated = OpticOps.modifying(person).through(ageLens, a -&gt; a + 1);
  * </pre>
  *
  * <p>Same semantics, pick whichever reads better in context. The fluent API is what most call sites

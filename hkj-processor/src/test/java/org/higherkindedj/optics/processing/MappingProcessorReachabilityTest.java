@@ -68,6 +68,32 @@ class MappingProcessorReachabilityTest {
         .compile(sources);
   }
 
+  @Test
+  @DisplayName("a bound naming the enclosing class's type parameter is refused at the spec")
+  void boundNamingAnEnclosingTypeParameter() {
+    // Tag alone is Shop<T>.Tag with Shop's own T, which the spec's T is not.
+    Compilation compilation =
+        compile(
+            "-Xlint:all,-processing",
+            source(
+                "com.example.Shop",
+                IMPORTS
+                    + """
+                    class Shop<T> {
+                      class Tag {}
+                      record Pair<A, B>(A a, B b) {}
+                      record PairDto<A, B>(A a, B b) {}
+                      @GenerateMapping interface PairMapping<T, X extends Tag>
+                          extends MappingSpec<Pair<T, X>, PairDto<T, X>> {}
+                    }
+                    """));
+    assertThat(compilation).hadErrorCount(1);
+    assertThat(compilation)
+        .hadErrorContaining(
+            "@GenerateMapping: type parameter 'X' of 'PairMapping' names the type parameter 'T' of"
+                + " 'Shop', a class 'PairMapping' is nested in.");
+  }
+
   @Nested
   @DisplayName("a type the spec's package cannot reach is refused at the spec")
   class Refused {

@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
  * <p>{@link ListPrisms} captures the same shape as composable optics:
  *
  * <pre>
- *   ListPrisms.&lt;Integer&gt;cons().getOptional(xs)  // Maybe&lt;Pair&lt;Integer, List&lt;Integer&gt;&gt;&gt;
+ *   ListPrisms.&lt;Integer&gt;cons().getOptional(xs)  // Optional&lt;Pair&lt;Integer, List&lt;Integer&gt;&gt;&gt;
  * </pre>
  *
  * <p>Java idiom anchor: this is the optics equivalent of Scala's {@code case head :: tail}

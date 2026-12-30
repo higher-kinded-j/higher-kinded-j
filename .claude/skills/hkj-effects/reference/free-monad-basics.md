@@ -238,6 +238,8 @@ public class TestInterpreter {
 | `.map(a -> b)` | Transform result without new instruction | `readLine().map(String::toUpperCase)` |
 | `.foldMap(nat, monad)` | Interpret: walk tree, apply transformation | `program.foldMap(interpreter, IOMonad.INSTANCE)` |
 | `.handleError(cls, handler)` | Attach recovery for errors during interpretation | `.handleError(Throwable.class, e -> Free.pure(fallback))` |
+| `Free.bindEither(program, next)` | Run the next step only after a `Right`; a `Left` is the result | `Free.bindEither(findItem(sku), item -> reserve(item))` |
+| `Free.mapRight(program, f)` | Transform the `Right` of a program that gives an `Either` | `Free.mapRight(placed, receipt -> receipt.number())` |
 
 ---
 

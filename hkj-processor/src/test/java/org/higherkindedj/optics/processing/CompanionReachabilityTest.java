@@ -599,6 +599,167 @@ class CompanionReachabilityTest {
   }
 
   @Nested
+  @DisplayName("a type parameter of the class around a declaration, named through an inner class")
+  class EnclosingTypeParameter {
+
+    /** A generic class with an inner class {@code Tag}, which alone means {@code Name<T>.Tag}. */
+    private static JavaFileObject generic(String name, String body) {
+      return source(
+          "com.example." + name,
+          IMPORTS + "class " + name + "<T> {\n  class Tag {}\n" + body.indent(2) + "}\n");
+    }
+
+    /** What refuses {@code declaration} for naming the {@code T} of {@code enclosing}. */
+    private static String names(String subject, String enclosing, String declaration) {
+      return subject
+          + " names the type parameter 'T' of '"
+          + enclosing
+          + "', a class '"
+          + declaration
+          + "' is nested in.";
+    }
+
+    @Test
+    @DisplayName("is refused in a record's bound by every companion, with the fix")
+    void recordBound() {
+      Compilation compilation =
+          compile(
+              List.of(),
+              generic(
+                  "Shop",
+                  """
+                  @GenerateLenses @GenerateFocus @GenerateGetters
+                  @GenerateSetters @GenerateFolds @GenerateTraversals
+                  record Stock<X extends Tag>(List<X> tags) {}
+                  """));
+      assertThat(compilation).hadErrorCount(6);
+      for (String companion :
+          List.of("Lenses", "Focus", "Getters", "Setters", "Folds", "Traversals")) {
+        assertThat(compilation)
+            .hadErrorContaining(
+                "@Generate"
+                    + companion
+                    + ": "
+                    + names("type parameter 'X' of 'Stock'", "Shop", "Stock"));
+      }
+      assertThat(compilation)
+          .hadErrorContaining(
+              "The generated class is outside 'Shop', where nothing declares that 'T'. Write the"
+                  + " inner class with a type argument for 'Shop' (e.g. 'Shop<User>'), either a"
+                  + " concrete type or a type parameter of 'Stock'.");
+    }
+
+    @Test
+    @DisplayName("is refused in a permitted subtype's clause or bound, its own T notwithstanding")
+    void permittedSubtype() {
+      Compilation compilation =
+          compile(
+              List.of(),
+              generic(
+                  "Clauses",
+                  """
+                  @GeneratePrisms sealed interface Shape<A, B> permits Alone, Own, Bound, Fine {}
+                  record Alone() implements Shape<String, List<Tag>> {}
+                  record Own<T>(T value) implements Shape<T, Tag> {}
+                  record Bound<X extends Tag, Y extends Tag>() implements Shape<X, Y> {}
+                  record Fine() implements Shape<String, String> {}
+                  """),
+              generic(
+                  "Imported",
+                  """
+                  sealed interface Sum<A> permits Only {}
+                  record Only() implements Sum<Tag> {}
+                  @ImportOptics(Sum.class) interface SumOptics {}
+                  """));
+      assertThat(compilation).hadErrorCount(4);
+      assertThat(compilation)
+          .hadErrorContaining(names("the supertype clause of 'Alone'", "Clauses", "Alone"));
+      assertThat(compilation)
+          .hadErrorContaining(names("the supertype clause of 'Own'", "Clauses", "Own"));
+      assertThat(compilation)
+          .hadErrorContaining(names("type parameter 'X' of 'Bound'", "Clauses", "Bound"));
+      assertThat(compilation)
+          .hadErrorContaining(names("the supertype clause of 'Only'", "Imported", "Only"));
+    }
+
+    @Test
+    @DisplayName("is refused where a spec or a bridge takes it from a mix-in, or bounds by it")
+    void specsAndBridges() {
+      Compilation compilation =
+          compile(
+              List.of(),
+              source(
+                  "com.example.Pair",
+                  IMPORTS
+                      + """
+                      record Pair<A, B>(A a, B b) {}
+
+                      interface SecondOf<S> extends OpticsSpec<S> {
+                        @ViaConstructor Lens<S, String> b();
+                      }
+
+                      interface Finds<Q> {
+                        @PathVia Optional<Q> find(String key);
+                      }
+                      """),
+              generic(
+                  "Mixed",
+                  """
+                  @ImportOptics interface TagSpec extends SecondOf<Pair<Tag, String>> {}
+                  @ImportOptics
+                  interface BoundSpec<X extends Tag> extends SecondOf<Pair<X, String>> {}
+                  @GeneratePathBridge interface Tags extends Finds<Tag> {}
+                  @GeneratePathBridge interface Bounded<X extends Tag> {
+                    @PathVia Optional<String> name(X tag);
+                  }
+                  """));
+      assertThat(compilation).hadErrorCount(4);
+      assertThat(compilation)
+          .hadErrorContaining(names("optic 'b', inherited from 'SecondOf',", "Mixed", "TagSpec"));
+      assertThat(compilation)
+          .hadErrorContaining(names("type parameter 'X' of 'BoundSpec'", "Mixed", "BoundSpec"));
+      assertThat(compilation)
+          .hadErrorContaining(names("on 'Tags', the signature", "Mixed", "Tags"));
+      assertThat(compilation)
+          .hadErrorContaining(names("on 'Bounded', the bound on 'X'", "Mixed", "Bounded"));
+    }
+
+    @Test
+    @DisplayName("compiles once written out, and where the companion declares it")
+    void compiles() {
+      Compilation compilation =
+          compile(
+              List.of("-Xlint:all,-processing", "-Werror"),
+              generic(
+                  "Written",
+                  """
+                  @GenerateLenses @GenerateFocus record One<X extends Written<String>.Tag>(X tag) {}
+                  @GenerateLenses record Two<S, X extends Written<S>.Tag>(S name, X tag) {}
+                  @GeneratePrisms sealed interface Shape<A> permits Concrete, Threaded {}
+                  record Concrete() implements Shape<Written<String>.Tag> {}
+                  record Threaded<S>(S name) implements Shape<Written<S>.Tag> {}
+                  @GeneratePathBridge interface Svc<X extends Written<String>.Tag> {
+                    @PathVia <Y extends X> Optional<String> name(Y tag);
+                  }
+                  """),
+              generic(
+                  "Inner",
+                  """
+                  @GeneratePrisms sealed interface Kind<A, B> permits Inner.Part {}
+                  final class Part<X extends Tag> implements Kind<X, T> {}
+                  """),
+              generic(
+                  "Unread",
+                  """
+                  interface Marker<A> {}
+                  @GenerateLenses record Marked(String name) implements Marker<Tag> {}
+                  @GenerateTraversals record Untraversed<X extends Tag>(String name) {}
+                  """));
+      assertThat(compilation).succeededWithoutWarnings();
+    }
+  }
+
+  @Nested
   @DisplayName("a type the companion never names, or one it can reach, compiles")
   class Reached {
 

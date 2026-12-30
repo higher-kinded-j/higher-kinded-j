@@ -197,6 +197,8 @@ A generated constructor such as `OrderOpOps.priceOf(sku, k)` lifts one instructi
 | `toFree()` | Gives the `Free` |
 | `free.foldMap(interpreter, monad)` | Run a `Free`, giving a `Kind` in the target monad |
 | `Free.translate(free, natural, functor)` | Move a program to another instruction set, as the [EitherF](eitherf.md) page shows |
+| `Free.bindEither(free, next)` | Run the next step only after a `Right`; a `Left` is the result |
+| `Free.mapRight(free, f)` | Change the `Right` of a program that gives an `Either` |
 
 ## Working with Kind {#working-with-kind}
 

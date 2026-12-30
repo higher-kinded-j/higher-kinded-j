@@ -42,7 +42,7 @@ import org.junit.jupiter.api.Test;
  * <p>Composed optics turn the same expression into a single declared path:
  *
  * <pre>
- *   var allShippedTracking = orders().each()                // Traversal
+ *   var allShippedTracking = Traversals.&lt;Order&gt;forList()    // Traversal
  *       .andThen(OrderLenses.status())                       // Lens
  *       .andThen(OrderStatusPrisms.shipped().asTraversal())  // Prism -&gt; Traversal
  *       .andThen(ShippedLenses.tracking().asTraversal());    // Lens -&gt; Traversal

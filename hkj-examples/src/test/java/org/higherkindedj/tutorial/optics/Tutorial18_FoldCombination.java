@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
  *
  * <pre>
  *   Fold&lt;Order, String&gt; trackingPlusReason = trackingFold.plus(reasonFold);
- *   List&lt;String&gt; both = trackingPlusReason.toList(order);
+ *   List&lt;String&gt; both = trackingPlusReason.getAll(order);
  * </pre>
  *
  * <p>Folds form a {@link Monoid}: {@code Fold.empty()} is the identity, {@code Fold.plus} is the
