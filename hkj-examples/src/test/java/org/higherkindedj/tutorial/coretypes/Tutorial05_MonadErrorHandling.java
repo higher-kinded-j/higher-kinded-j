@@ -57,9 +57,9 @@ public class Tutorial05_MonadErrorHandling {
    * Exercise 1: Raising errors with {@code raiseError}.
    *
    * <pre>
-   *   // Nudge:    monad.raiseError lifts an error value into the failure channel.
-   *   // Strategy: monad.raiseError("Invalid input")
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Lift an error value into the failure channel.
+   *   // Strategy: Call monad.raiseError(...) with the error message.
+   *   // Spoiler:  monad.raiseError("Invalid input")
    * </pre>
    */
   @Test
@@ -67,8 +67,7 @@ public class Tutorial05_MonadErrorHandling {
   void exercise1_raisingErrors() {
     MonadError<EitherKind.Witness<String>, String> monad = Instances.monadError(either());
 
-    // TODO: Replace null with code that raises an error "Invalid input"
-    // Hint: Use monad.raiseError(...)
+    // TODO: Raise an error with message "Invalid input"
     Kind<EitherKind.Witness<String>, Integer> error = answerRequired();
 
     Either<String, Integer> result = EITHER.narrow(error);
@@ -79,9 +78,9 @@ public class Tutorial05_MonadErrorHandling {
    * Exercise 2: Handle errors with {@code fold}.
    *
    * <pre>
-   *   // Nudge:    fold takes two functions: one for Left, one for Right.
-   *   // Strategy: failed.fold(err -&gt; 0, value -&gt; value)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Pattern-match both the failure and success branches, returning a fallback on failure.
+   *   // Strategy: Call failed.fold(...) with an error handler returning 0 and a success handler.
+   *   // Spoiler:  failed.fold(error -&gt; 0, value -&gt; value)
    * </pre>
    */
   @Test
@@ -98,9 +97,7 @@ public class Tutorial05_MonadErrorHandling {
 
     Either<String, Integer> failed = parse.apply("not-a-number");
 
-    // TODO: Replace null with code that handles the error using fold
-    // If there's an error (Left), return 0; if success (Right), return the value
-    // Hint: failed.fold(error -> 0, value -> value)
+    // TODO: Handle the error using fold: return 0 for Left, or the value for Right
     Integer recovered = answerRequired();
 
     assertThat(recovered).isEqualTo(0);
@@ -110,9 +107,9 @@ public class Tutorial05_MonadErrorHandling {
    * Exercise 3: Recover with a plain value using fold.
    *
    * <pre>
-   *   // Nudge:    Same fold shape as exercise 2; the default goes in the err branch.
-   *   // Strategy: error.fold(err -&gt; -1, value -&gt; value)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Pattern-match both branches and supply a default value for the error branch.
+   *   // Strategy: Call error.fold(...) returning -1 on error and the value on success.
+   *   // Spoiler:  error.fold(err -&gt; -1, value -&gt; value)
    * </pre>
    */
   @Test
@@ -120,8 +117,7 @@ public class Tutorial05_MonadErrorHandling {
   void exercise3_recoverWithValue() {
     Either<String, Integer> error = Either.left("Database connection failed");
 
-    // TODO: Replace null with code that recovers with a default value using fold
-    // Hint: error.fold(err -> -1, value -> value)
+    // TODO: Recover with -1 for any error
     Integer recovered = answerRequired();
 
     assertThat(recovered).isEqualTo(-1);
@@ -162,10 +158,10 @@ public class Tutorial05_MonadErrorHandling {
    * Exercise 5: Error handling at the end of a chain.
    *
    * <pre>
-   *   // Nudge:    The chain can short-circuit at parse or validation; fold handles whatever
-   *   //           shape the result lands in.
-   *   // Strategy: input.flatMap(parse).flatMap(validatePositive).fold(err -&gt; 1, value -&gt; value)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Chain the steps and pattern-match the final result so any error recovers.
+   *   // Strategy: Chain input.flatMap(...) with parse and validatePositive, then call .fold(...)
+   *   //           recovering with 1.
+   *   // Spoiler:  input.flatMap(parse).flatMap(validatePositive).fold(err -&gt; 1, value -&gt; value)
    * </pre>
    */
   @Test
@@ -185,11 +181,7 @@ public class Tutorial05_MonadErrorHandling {
 
     Either<String, String> input = Either.right("0");
 
-    // TODO: Replace null with a chain that:
-    // 1. Parses the input
-    // 2. Validates it's positive (will fail for "0")
-    // 3. Uses fold to recover from any error with value 1
-    // Hint: input.flatMap(parse).flatMap(validatePositive).fold(err -> 1, value -> value)
+    // TODO: Parse input, validate it is positive, and recover from any error with 1
     Integer result = answerRequired();
 
     assertThat(result).isEqualTo(1);
@@ -199,9 +191,9 @@ public class Tutorial05_MonadErrorHandling {
    * Exercise 6: Fallback Either via fold.
    *
    * <pre>
-   *   // Nudge:    err -&gt; fallback Either; success -&gt; rewrap as Either.right.
-   *   // Strategy: primary.fold(err -&gt; fallback, value -&gt; Either.right(value))
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Pattern-match the primary result to substitute fallback on failure or re-wrap on success.
+   *   // Strategy: Call primary.fold(...) returning fallback on error and Either.right(...) on success.
+   *   // Spoiler:  primary.fold(err -&gt; fallback, value -&gt; Either.right(value))
    * </pre>
    */
   @Test
@@ -210,9 +202,7 @@ public class Tutorial05_MonadErrorHandling {
     Either<String, String> primary = Either.left("Primary failed");
     Either<String, String> fallback = Either.right("Fallback value");
 
-    // TODO: Replace null with code that uses fold to return fallback on error
-    // If primary is Left, use fallback; if primary is Right, use primary's value wrapped in Right
-    // Hint: primary.fold(err -> fallback, value -> Either.right(value))
+    // TODO: Return fallback if primary is Left, or re-wrap primary's value in Right
     Either<String, String> result = answerRequired();
 
     assertThatEither(result).isRight().hasRight("Fallback value");
@@ -222,9 +212,10 @@ public class Tutorial05_MonadErrorHandling {
    * Exercise 7: Try captures throws as values.
    *
    * <pre>
-   *   // Nudge:    Try.of takes a Supplier that may throw; the result is Success or Failure.
-   *   // Strategy: Try.of(() -&gt; riskyDivision.apply(0))
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Wrap the throwing call so any exception becomes a failure value, then recover from it.
+   *   // Strategy: Wrap the call with Try.of(...) and recover with result.recover(...).
+   *   // Spoiler:  Try.of(() -&gt; riskyDivision.apply(0))
+   *   //           result.recover(ex -&gt; -1)
    * </pre>
    */
   @Test
@@ -238,14 +229,12 @@ public class Tutorial05_MonadErrorHandling {
           return 100 / n;
         };
 
-    // TODO: Replace null with code that wraps the risky operation in Try
-    // Hint: Try.of(() -> riskyDivision.apply(0))
+    // TODO: Wrap the risky division by 0 in a Try
     Try<Integer> result = answerRequired();
 
     assertThatTry(result).isFailure();
 
-    // TODO: Replace null with code that recovers from the exception
-    // Hint: result.recover(ex -> -1)
+    // TODO: Recover from the exception with -1
     Try<Integer> recovered = answerRequired();
 
     assertThatTry(recovered).isSuccess().hasValue(-1);

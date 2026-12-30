@@ -37,10 +37,7 @@ class TutorialHintLadderTest {
   private static final Ceiling NONE = new Ceiling(0, 0, 0);
 
   /** Lower a track's figures when you mend its ladders, and never raise one. */
-  private static final Map<String, Ceiling> CEILINGS =
-      Map.of(
-          "coretypes", new Ceiling(26, 5, 6),
-          "optics", new Ceiling(22, 0, 7));
+  private static final Map<String, Ceiling> CEILINGS = Map.of("optics", new Ceiling(22, 0, 7));
 
   private static final Pattern RUNGS = Pattern.compile("(?s)Nudge:(.*?)Strategy:(.*?)Spoiler:(.*)");
 
