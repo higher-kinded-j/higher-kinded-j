@@ -67,7 +67,7 @@ import org.junit.jupiter.api.Test;
  * </ol>
  *
  * <p>For the typeclass deep-dive see <a
- * href="../../../../../../../../../hkj-book/src/functional/applicative.md">Applicative</a> in the
+ * href="../../../../../../../../hkj-book/src/functional/applicative.md">Applicative</a> in the
  * Foundations chapter.
  */
 @DisplayName("Tutorial 03: Applicative Combining")

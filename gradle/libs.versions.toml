@@ -133,6 +133,7 @@ spring-boot-starter-validation = { module = "org.springframework.boot:spring-boo
 spring-boot-actuator = { module = "org.springframework.boot:spring-boot-actuator" }
 spring-boot-actuator-autoconfigure = { module = "org.springframework.boot:spring-boot-actuator-autoconfigure" }
 spring-boot-health = { module = "org.springframework.boot:spring-boot-health" }
+spring-boot-micrometer-metrics = { module = "org.springframework.boot:spring-boot-micrometer-metrics" }
 spring-boot-webmvc = { module = "org.springframework.boot:spring-boot-webmvc" }
 spring-boot-jackson = { module = "org.springframework.boot:spring-boot-jackson" }
 spring-boot-restclient = { module = "org.springframework.boot:spring-boot-restclient", version.ref = "spring-boot" }
@@ -150,6 +151,7 @@ webjars-locator-lite = { module = "org.webjars:webjars-locator-lite" }
 # Spring Framework
 spring-web = { module = "org.springframework:spring-web" }
 spring-webmvc = { module = "org.springframework:spring-webmvc" }
+netty-handler = { module = "io.netty:netty-handler" }
 
 # Spring Security
 spring-security-core = { module = "org.springframework.security:spring-security-core" }

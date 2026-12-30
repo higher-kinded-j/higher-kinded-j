@@ -133,7 +133,7 @@ Two functions that call each other overflow the stack as fast as one deep functi
 
 ## A long list under `IO` {#core-components}
 
-`traverse` runs a function that returns an effect on each element of a list, and gathers the results into one effect holding a list, as [Foldable and Traverse](../functional/foldable_and_traverse.md) explains. Under a lazy applicative such as `IO`, a traverse that combines the elements one after another nests one call per element, so running the result for a long list can overflow. `TrampolineUtils.traverseListStackSafe` combines them as a balanced tree instead, and `sequenceStackSafe` does the same for a list of effects:
+`traverse` runs a function that returns an effect on each element of a list, and gathers the results into one effect holding a list, as [Foldable and Traverse](../functional/foldable_and_traverse.md) explains. A traverse that combined the elements one after another would nest one call per element, so under a lazy applicative such as `IO` running the result for a long list could overflow. The library's traversals join runs of 32 elements as a balanced tree instead, so a long list under `IO` is safe with `traverse` itself. `TrampolineUtils.traverseListStackSafe` joins them the same way for a plain `List`, and `sequenceStackSafe` does it for a list of effects:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/trampoline/TrampolineBook.java:traverse}}
@@ -169,7 +169,7 @@ Generic code takes `Trampoline` through its `Monad`, from `Instances.monad(tramp
 |---|---|
 | Recursion that can go thousands of calls deep, such as a walk over a deep tree | `Trampoline`, or [`TrampolinePath`](../glossary/effect-paths.md#trampolinepath) |
 | Two functions that call each other | `Trampoline`: each stays as it is written |
-| A traverse of a long list under `IO` or another lazy applicative | `TrampolineUtils` |
+| A traverse of a long list under `IO` or another lazy applicative | `traverse`, or `TrampolineUtils` for a plain `List` |
 | Recursion that stays a few hundred calls deep | Plain recursion |
 | A loop that is already a loop | The loop: a trampoline adds an object per step |
 

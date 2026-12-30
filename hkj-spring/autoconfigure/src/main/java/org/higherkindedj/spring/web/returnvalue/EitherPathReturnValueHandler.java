@@ -8,11 +8,14 @@ import java.util.Map;
 import java.util.Objects;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.http.HttpHeaderCarrier;
 import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.higherkindedj.spring.http.ViewCarrier;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.annotation.AnnotatedElementUtils;
@@ -94,6 +97,15 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>A {@code Left} whose view is a redirect is sent as that redirect, with its headers but without
  * its status or the attributes, since a redirect is itself the response.
  *
+ * <h2>Metrics</h2>
+ *
+ * <p>Given an {@link HkjMetricsService}, the handler counts each {@code Either} it answers with,
+ * whether as JSON or as a view: a {@code Right} as a success, and a {@code Left} as an error tagged
+ * with the simple name of its class. An enum constant is tagged with its enum's name, even when the
+ * constant has a body, and an anonymous class with its full name. The count is of what the
+ * controller returned, not of the status, and is taken before the response is written. A failure to
+ * record is logged, and leaves the response as it was.
+ *
  * @see EitherPath
  * @see Either
  * @see ErrorStatusCodeStrategy
@@ -101,6 +113,11 @@ import tools.jackson.databind.json.JsonMapper;
  * @see ViewCarrier
  */
 public class EitherPathReturnValueHandler implements BodyWritingHandler {
+
+  private static final Logger log = LoggerFactory.getLogger(EitherPathReturnValueHandler.class);
+
+  /** What this handler answers, as {@link OutcomeRecorder} names it in the log. */
+  private static final String SUBJECT = "an Either";
 
   /** The model attribute a view-returning handler's {@code Left} is rendered under. */
   public static final String LEFT_ATTRIBUTE = "left";
@@ -118,6 +135,7 @@ public class EitherPathReturnValueHandler implements BodyWritingHandler {
   private final int defaultErrorStatus;
   private final ErrorStatusCodeStrategy errorStatusCodeStrategy;
   private final String errorView;
+  private final OutcomeRecorder outcomes;
   private final ViewNames viewNames = new ViewNames();
   private final HandlerMethodReturnValueHandler modelAndViews =
       new ModelAndViewMethodReturnValueHandler();
@@ -166,6 +184,51 @@ public class EitherPathReturnValueHandler implements BodyWritingHandler {
       int defaultErrorStatus,
       ErrorStatusCodeStrategy errorStatusCodeStrategy,
       String errorView) {
+    this(
+        jsonMapper,
+        defaultErrorStatus,
+        errorStatusCodeStrategy,
+        errorView,
+        new OutcomeRecorder(log, SUBJECT, null));
+  }
+
+  /**
+   * Creates a new EitherPathReturnValueHandler that also counts each {@code Either} it answers
+   * with.
+   *
+   * @param jsonMapper the Jackson 3.x JsonMapper for JSON serialisation
+   * @param defaultErrorStatus the default HTTP status code for errors when no rule matches
+   * @param errorStatusCodeStrategy the strategy that resolves the status code for an error
+   * @param errorView the view a view-returning handler's {@code Left} renders when it is not a
+   *     {@link ViewCarrier}; must not be blank
+   * @param metricsService the metrics service that records each {@code Either}
+   * @throws IllegalArgumentException if {@code errorView} is blank
+   * @throws NullPointerException if {@code metricsService} is null; the constructor without it
+   *     counts nothing
+   */
+  public EitherPathReturnValueHandler(
+      JsonMapper jsonMapper,
+      int defaultErrorStatus,
+      ErrorStatusCodeStrategy errorStatusCodeStrategy,
+      String errorView,
+      HkjMetricsService metricsService) {
+    this(
+        jsonMapper,
+        defaultErrorStatus,
+        errorStatusCodeStrategy,
+        errorView,
+        new OutcomeRecorder(
+            log,
+            SUBJECT,
+            Objects.requireNonNull(metricsService, "metricsService must not be null")));
+  }
+
+  private EitherPathReturnValueHandler(
+      JsonMapper jsonMapper,
+      int defaultErrorStatus,
+      ErrorStatusCodeStrategy errorStatusCodeStrategy,
+      String errorView,
+      OutcomeRecorder outcomes) {
     Objects.requireNonNull(errorView, "errorView must not be null");
     if (errorView.isBlank()) {
       throw new IllegalArgumentException("errorView must name a view");
@@ -174,6 +237,7 @@ public class EitherPathReturnValueHandler implements BodyWritingHandler {
     this.defaultErrorStatus = defaultErrorStatus;
     this.errorStatusCodeStrategy = errorStatusCodeStrategy;
     this.errorView = errorView;
+    this.outcomes = outcomes;
   }
 
   @Override
@@ -247,6 +311,7 @@ public class EitherPathReturnValueHandler implements BodyWritingHandler {
         mavContainer.setRequestHandled(true);
         return;
       }
+      recordOutcome(either);
       switch (either) {
         case Either.Left<?, ?>(var error) -> renderErrorView(error, mavContainer, response);
         case Either.Right<?, ?>(var value) ->
@@ -266,6 +331,7 @@ public class EitherPathReturnValueHandler implements BodyWritingHandler {
     if (either == null) {
       return;
     }
+    recordOutcome(either);
 
     int successStatus =
         SuccessStatusResolver.resolveSuccessStatus(returnType, HttpStatus.OK.value());
@@ -279,6 +345,22 @@ public class EitherPathReturnValueHandler implements BodyWritingHandler {
         value -> {
           writeSuccessResponse(value, response, successStatus);
           return null;
+        });
+  }
+
+  /**
+   * Records what the controller returned, before the response is written.
+   *
+   * @param either the controller's {@code Either}
+   */
+  private void recordOutcome(Either<?, ?> either) {
+    outcomes.recording(
+        metrics -> {
+          switch (either) {
+            case Either.Left<?, ?>(var error) ->
+                metrics.recordEitherError(OutcomeRecorder.errorType(error));
+            case Either.Right<?, ?> _ -> metrics.recordEitherSuccess();
+          }
         });
   }
 

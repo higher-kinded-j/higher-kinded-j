@@ -231,11 +231,13 @@ public interface VStream<A> extends VStreamKind<A> {
      * A step at an element that failed, with the stream after it. A {@link VStream#mapTask} task
      * that fails gives one, as does a failed task of {@link VStreamPar#parEvalMap}, {@link
      * VStreamPar#parEvalMapUnordered} or {@link VStreamPar#parEvalFlatMap}, so a {@link
-     * VStream#recover} can go on from the next element, and each operator in between passes it on
-     * with the tail it would give an {@link Emit}. Whoever holds the tail and stops closes it, as
-     * for an {@link Emit}. A terminal operation closes it and fails with the error. Every pull of
-     * this step gives the same error instance. The constructor throws {@code NullPointerException}
-     * if {@code error} or {@code tail} is null.
+     * VStream#recover} can go on from the next element, and an operator in between passes it on
+     * with the tail it would give an {@link Emit}, unless it drops the element, as {@link
+     * VStream#drop} does within its prefix. {@code VStreamPar.merge} of several streams stops every
+     * source there instead, and fails with the error. Whoever holds the tail and stops closes it,
+     * as for an {@link Emit}. A terminal operation closes it and fails with the error. Every pull
+     * of this step gives the same error instance. The constructor throws {@code
+     * NullPointerException} if {@code error} or {@code tail} is null.
      *
      * @param error What the element failed with. Must not be null.
      * @param tail The stream after the failed element. Must not be null.
@@ -461,15 +463,15 @@ public interface VStream<A> extends VStreamKind<A> {
    */
   static <S, A> VStream<A> unfold(S initialState, Function<S, VTask<Optional<Seed<A, S>>>> f) {
     Objects.requireNonNull(f, "f must not be null");
-    return () ->
-        VTask.delay(() -> f.apply(initialState))
-            .flatMap(task -> task)
-            .map(
-                opt ->
-                    Maybe.fromOptional(opt)
-                        .fold(
-                            Step.Done::new,
-                            seed -> new Step.Emit<>(seed.value(), unfold(seed.next(), f))));
+    return new SteppedStream<>() {
+      @Override
+      Step<A> step() throws Throwable {
+        VTask<Optional<Seed<A, S>>> next =
+            Objects.requireNonNull(f.apply(initialState), "f must not return null");
+        return Maybe.fromOptional(Executing.executed(next))
+            .fold(Step.Done::new, seed -> new Step.Emit<>(seed.value(), unfold(seed.next(), f)));
+      }
+    };
   }
 
   /**
@@ -486,12 +488,14 @@ public interface VStream<A> extends VStreamKind<A> {
    */
   static <A> VStream<A> generate(Supplier<A> supplier) {
     Objects.requireNonNull(supplier, "supplier must not be null");
-    return () ->
-        VTask.delay(
-            () ->
-                new Step.Emit<>(
-                    Objects.requireNonNull(supplier.get(), "supplier must not return null"),
-                    generate(supplier)));
+    return new SteppedStream<>() {
+      @Override
+      Step<A> step() {
+        return new Step.Emit<>(
+            Objects.requireNonNull(supplier.get(), "supplier must not return null"),
+            generate(supplier));
+      }
+    };
   }
 
   /**
@@ -1664,9 +1668,10 @@ public interface VStream<A> extends VStreamKind<A> {
 
   /**
    * Observes the error of a failed element, or of a failed pull, without modifying it. Useful for
-   * logging. A {@link #recover} after this goes on with the observer still applied. If the action
-   * throws, what it threw takes the error's place, as {@link #mapError} describes. An interrupt
-   * passes through unchanged, without the action seeing it, as {@link #recover} describes.
+   * logging. A failed element keeps its place, so a {@link #recover} after this goes on from the
+   * next element, with the observer still applied. If the action throws, what it threw takes the
+   * error's place, as {@link #mapError} describes. An interrupt passes through unchanged, without
+   * the action seeing it, as {@link #recover} describes.
    *
    * @param action The action to perform on errors. Must not be null.
    * @return A new {@code VStream} that observes errors. Never null.
@@ -2030,18 +2035,23 @@ public interface VStream<A> extends VStreamKind<A> {
 
   /** Streams {@code seed}, then each value {@code f} gives from the one before. */
   private static <A> VStream<A> iterateFrom(A seed, UnaryOperator<A> f) {
-    return () ->
-        VTask.delay(
-            () ->
-                new Step.Emit<>(
-                    seed,
-                    iterateFrom(
-                        Objects.requireNonNull(f.apply(seed), "f must not return null"), f)));
+    return new SteppedStream<>() {
+      @Override
+      Step<A> step() {
+        return new Step.Emit<>(
+            seed, iterateFrom(Objects.requireNonNull(f.apply(seed), "f must not return null"), f));
+      }
+    };
   }
 
   /** Streams {@code value} for ever. */
   private static <A> VStream<A> repeating(A value) {
-    return () -> VTask.succeed(new Step.Emit<>(value, repeating(value)));
+    return new SteppedStream<>() {
+      @Override
+      Step<A> step() {
+        return new Step.Emit<>(value, repeating(value));
+      }
+    };
   }
 }
 
@@ -2123,7 +2133,7 @@ final class FlatMapStream<A, B> extends SteppedStream.Derived<A, B> {
  * Handles Skip steps from either side by retrying until both sides produce Emit or one produces
  * Done.
  */
-final class ZipWithStream<A, B, C> implements VStream<C> {
+final class ZipWithStream<A, B, C> extends SteppedStream<C> {
 
   private final VStream<A> left;
   private final VStream<B> right;
@@ -2144,85 +2154,79 @@ final class ZipWithStream<A, B, C> implements VStream<C> {
   }
 
   @Override
-  public VTask<Step<C>> pull() {
-    return left.pull()
-        .flatMap(
-            leftStep ->
-                switch (leftStep) {
-                  case Step.Skip<A> s ->
-                      VTask.succeed(
-                          new Step.Skip<>(
-                              new ZipWithStream<>(
-                                  s.tail(), right, combiner, reading.withFirstRead())));
-                  // A failed left element pairs with the right one, as an element does
-                  case Step.Fail<A> failed -> pairWithRight(failed);
-                  // Left has ended, so close right, if this zip has read it
-                  case Step.Done<A> _ ->
-                      reading == Closing.Reading.BOTH
-                          ? right.close().<Step<C>>map(_ -> new Step.Done<>())
-                          : VTask.<Step<C>>succeed(new Step.Done<>());
-                  case Step.Emit<A> leftEmit -> pairWithRight(leftEmit);
-                });
+  Step<C> step() throws Throwable {
+    return switch (Executing.pulled(left)) {
+      case Step.Skip<A> skip ->
+          new Step.Skip<>(
+              new ZipWithStream<>(skip.tail(), right, combiner, reading.withFirstRead()));
+      // A failed left element pairs with the right one, as an element does
+      case Step.Fail<A> failed -> paired(failed, failed.tail());
+      // Left has ended, so close right, if this zip has read it
+      case Step.Done<A> _ -> {
+        if (reading == Closing.Reading.BOTH) {
+          right.close().execute();
+        }
+        yield new Step.Done<>();
+      }
+      case Step.Emit<A> emit -> paired(emit, emit.tail());
+    };
   }
 
-  private VTask<Step<C>> pairWithRight(Step.Emit<A> leftEmit) {
-    VTask<Step<C>> paired =
-        right
-            .pull()
-            .flatMap(
-                rightStep ->
-                    switch (rightStep) {
-                      case Step.Skip<B> s ->
-                          // Re-emit leftEmit by wrapping in a single-element stream
-                          // zipped with the skip tail
-                          VTask.succeed(
-                              new Step.Skip<>(
-                                  new ZipWithStream<>(
-                                      DerivedStream.concatContinuing(
-                                          VStream.of(leftEmit.value()), leftEmit.tail()),
-                                      s.tail(),
-                                      combiner,
-                                      Closing.Reading.BOTH)));
-                      // A failed right element fails the pair, and the left element goes with it
-                      case Step.Fail<B> failed ->
-                          VTask.succeed(
-                              new Step.Fail<>(
-                                  failed.error(),
-                                  new ZipWithStream<>(
-                                      leftEmit.tail(),
-                                      failed.tail(),
-                                      combiner,
-                                      Closing.Reading.BOTH)));
-                      case Step.Done<B> _ ->
-                          leftEmit.tail().close().<Step<C>>map(_ -> new Step.Done<>());
-                      case Step.Emit<B> rightEmit -> {
-                        C combined;
-                        try {
-                          combined =
-                              Objects.requireNonNull(
-                                  combiner.apply(leftEmit.value(), rightEmit.value()),
-                                  "combiner must not return null");
-                        } catch (Throwable t) {
-                          // Only this step holds the rest of each stream
-                          Closing.runAfterFailure(
-                              Closing.closeAll(leftEmit.tail(), rightEmit.tail()), t);
-                          throw t;
-                        }
-                        yield VTask.succeed(
-                            new Step.Emit<>(
-                                combined,
-                                new ZipWithStream<>(
-                                    leftEmit.tail(),
-                                    rightEmit.tail(),
-                                    combiner,
-                                    Closing.Reading.BOTH)));
-                      }
-                    });
-    // Only this pull holds the rest of left, and a right it starts reading here is one closing this
-    // zip would not reach, so a failure closes them
-    return reading == Closing.Reading.BOTH
-        ? Closing.closingOnFailure(paired, leftEmit.tail())
-        : Closing.closingOnFailure(paired, leftEmit.tail(), right);
+  /**
+   * Pairs a left step with the right one. Only this step holds the rest of left, and a right it
+   * starts reading here is one closing this zip would not reach, so a failure closes them.
+   */
+  private Step<C> paired(Step<A> leftStep, VStream<A> leftTail) throws Throwable {
+    try {
+      return leftStep instanceof Step.Emit<A> emit
+          ? pairWithRight(emit)
+          : pairWithRight((Step.Fail<A>) leftStep);
+    } catch (Throwable t) {
+      Closing.runAfterFailure(
+          reading == Closing.Reading.BOTH
+              ? Closing.closeAll(leftTail)
+              : Closing.closeAll(leftTail, right),
+          t);
+      throw t;
+    }
+  }
+
+  private Step<C> pairWithRight(Step.Emit<A> leftEmit) throws Throwable {
+    return switch (Executing.pulled(right)) {
+      // Re-emit leftEmit by wrapping in a single-element stream
+      // zipped with the skip tail
+      case Step.Skip<B> skip ->
+          new Step.Skip<>(
+              new ZipWithStream<>(
+                  DerivedStream.concatContinuing(VStream.of(leftEmit.value()), leftEmit.tail()),
+                  skip.tail(),
+                  combiner,
+                  Closing.Reading.BOTH));
+      // A failed right element fails the pair, and the left element goes with it
+      case Step.Fail<B> failed ->
+          new Step.Fail<>(
+              failed.error(),
+              new ZipWithStream<>(leftEmit.tail(), failed.tail(), combiner, Closing.Reading.BOTH));
+      case Step.Done<B> _ -> {
+        leftEmit.tail().close().execute();
+        yield new Step.Done<>();
+      }
+      case Step.Emit<B> emit -> {
+        C combined;
+        try {
+          combined =
+              Objects.requireNonNull(
+                  combiner.apply(leftEmit.value(), emit.value()), "combiner must not return null");
+        } catch (Throwable t) {
+          // Only this step holds the rest of each stream
+          Closing.runAfterFailure(Closing.closeAll(leftEmit.tail(), emit.tail()), t);
+          throw t;
+        }
+        yield new Step.Emit<>(
+            combined,
+            new ZipWithStream<>(leftEmit.tail(), emit.tail(), combiner, Closing.Reading.BOTH));
+      }
+    };
   }
 
   /**
@@ -2230,35 +2234,23 @@ final class ZipWithStream<A, B, C> implements VStream<C> {
    * elements after them pair as before. A failed right element there too fails the same pair, with
    * the left element's error. If right has ended, the zip ends there.
    */
-  private VTask<Step<C>> pairWithRight(Step.Fail<A> leftFailed) {
-    VTask<Step<C>> paired =
-        right
-            .pull()
-            .flatMap(
-                rightStep ->
-                    switch (rightStep) {
-                      // Read the failed left element again beside the skip tail
-                      case Step.Skip<B> s ->
-                          VTask.succeed(
-                              new Step.Skip<>(
-                                  new ZipWithStream<>(
-                                      DerivedStream.failedElement(
-                                          leftFailed.error(), leftFailed.tail()),
-                                      s.tail(),
-                                      combiner,
-                                      Closing.Reading.BOTH)));
-                      case Step.Emit<B> rightEmit ->
-                          VTask.succeed(failedPair(leftFailed, rightEmit.tail()));
-                      case Step.Fail<B> rightFailed ->
-                          VTask.succeed(failedPair(leftFailed, rightFailed.tail()));
-                      case Step.Done<B> _ ->
-                          leftFailed.tail().close().<Step<C>>map(_ -> new Step.Done<>());
-                    });
-    // Only this pull holds the rest of left, and a right it starts reading here is one closing this
-    // zip would not reach, so a failure closes them
-    return reading == Closing.Reading.BOTH
-        ? Closing.closingOnFailure(paired, leftFailed.tail())
-        : Closing.closingOnFailure(paired, leftFailed.tail(), right);
+  private Step<C> pairWithRight(Step.Fail<A> leftFailed) throws Throwable {
+    return switch (Executing.pulled(right)) {
+      // Read the failed left element again beside the skip tail
+      case Step.Skip<B> skip ->
+          new Step.Skip<>(
+              new ZipWithStream<>(
+                  DerivedStream.failedElement(leftFailed.error(), leftFailed.tail()),
+                  skip.tail(),
+                  combiner,
+                  Closing.Reading.BOTH));
+      case Step.Emit<B> emit -> failedPair(leftFailed, emit.tail());
+      case Step.Fail<B> failed -> failedPair(leftFailed, failed.tail());
+      case Step.Done<B> _ -> {
+        leftFailed.tail().close().execute();
+        yield new Step.Done<>();
+      }
+    };
   }
 
   private Step<C> failedPair(Step.Fail<A> leftFailed, VStream<B> rightTail) {
@@ -2281,7 +2273,7 @@ final class ZipWithStream<A, B, C> implements VStream<C> {
  * Interleave implementation. Alternates elements from two streams, appending any remaining elements
  * from the longer stream.
  */
-final class InterleaveStream<A> implements VStream<A> {
+final class InterleaveStream<A> extends SteppedStream<A> {
 
   private final VStream<A> first;
   private final VStream<A> second;
@@ -2299,36 +2291,34 @@ final class InterleaveStream<A> implements VStream<A> {
   }
 
   @Override
-  public VTask<Step<A>> pull() {
-    VTask<Step<A>> pulled =
-        first
-            .pull()
-            .map(
-                step ->
-                    switch (step) {
-                      case Step.Emit<A> e ->
-                          new Step.Emit<>(
-                              e.value(), new InterleaveStream<>(second, e.tail(), reading.next()));
-                      case Step.Skip<A> s ->
-                          new Step.Skip<>(new InterleaveStream<>(second, s.tail(), reading.next()));
-                      // A failed element takes its turn, so the other stream gives the next
-                      case Step.Fail<A> failed ->
-                          new Step.Fail<>(
-                              failed.error(),
-                              new InterleaveStream<>(second, failed.tail(), reading.next()));
-                      // Before either has been read, the second stream is handed on unreached
-                      case Step.Done<A> _ ->
-                          new Step.Skip<>(
-                              reading == Closing.Reading.NEITHER
-                                  ? DerivedStream.unreached(second)
-                                  : second);
-                    });
-    if (reading != Closing.Reading.ONE) {
-      return pulled;
+  Step<A> step() throws Throwable {
+    return switch (pulledFirst()) {
+      case Step.Emit<A> emit ->
+          new Step.Emit<>(
+              emit.value(), new InterleaveStream<>(second, emit.tail(), reading.next()));
+      case Step.Skip<A> skip ->
+          new Step.Skip<>(new InterleaveStream<>(second, skip.tail(), reading.next()));
+      // A failed element takes its turn, so the other stream gives the next
+      case Step.Fail<A> failed ->
+          new Step.Fail<>(
+              failed.error(), new InterleaveStream<>(second, failed.tail(), reading.next()));
+      // Before either has been read, the second stream is handed on unreached
+      case Step.Done<A> _ ->
+          new Step.Skip<>(
+              reading == Closing.Reading.NEITHER ? DerivedStream.unreached(second) : second);
+    };
+  }
+
+  private Step<A> pulledFirst() throws Throwable {
+    try {
+      return Executing.pulled(first);
+    } catch (Throwable t) {
+      if (reading == Closing.Reading.ONE) {
+        // This pull starts reading first, which closing this interleave would not reach
+        Closing.runAfterFailure(Closing.closeAll(first), t);
+      }
+      throw t;
     }
-    // This pull starts reading first, which closing this interleave would not reach, so a failure
-    // closes it
-    return Closing.closingOnFailure(pulled, first);
   }
 
   /**
@@ -2352,7 +2342,7 @@ final class InterleaveStream<A> implements VStream<A> {
  *
  * @param <A> The element type.
  */
-final class FinalizedStream<A> implements VStream<A> {
+final class FinalizedStream<A> extends SteppedStream<A> {
 
   private final VStream<A> source;
   private final VTask<Unit> finalizer;
@@ -2366,11 +2356,9 @@ final class FinalizedStream<A> implements VStream<A> {
   }
 
   @Override
-  public VTask<Step<A>> pull() {
-    return () -> {
-      headDone.set(true);
-      return consumption(source, finalizer, new AtomicBoolean(false)).pull().execute();
-    };
+  Step<A> step() throws Throwable {
+    headDone.set(true);
+    return Executing.pulled(consumption(source, finalizer, new AtomicBoolean(false)));
   }
 
   @Override
@@ -2413,36 +2401,33 @@ final class FinalizedStream<A> implements VStream<A> {
    */
   private static <A> VStream<A> consumption(
       VStream<A> source, VTask<Unit> finalizer, AtomicBoolean released) {
-    return new VStream<>() {
+    return new SteppedStream<>() {
       @Override
-      public VTask<Step<A>> pull() {
-        // One task for each pull, as the operators run theirs, since every element passes here
-        return () -> {
-          try {
-            // A source that fails as it is pulled still reaches the release below
-            return switch (source.pull().execute()) {
-              case Step.Emit<A> e ->
-                  new Step.Emit<>(e.value(), consumption(e.tail(), finalizer, released));
-              case Step.Skip<A> s -> new Step.Skip<>(consumption(s.tail(), finalizer, released));
-              // The consumption goes on after a failed element, and releases when it ends or
-              // closes
-              case Step.Fail<A> failed ->
-                  new Step.Fail<>(failed.error(), consumption(failed.tail(), finalizer, released));
-              case Step.Done<A> _ -> {
-                if (released.compareAndSet(false, true)) {
-                  // The finaliser's failure is reported as it threw it
-                  Cleanup.withInterruptCleared(() -> Executing.executed(finalizer));
-                }
-                yield new Step.Done<>();
+      Step<A> step() throws Throwable {
+        try {
+          // A source that fails as it is pulled still reaches the release below
+          return switch (Executing.pulled(source)) {
+            case Step.Emit<A> e ->
+                new Step.Emit<>(e.value(), consumption(e.tail(), finalizer, released));
+            case Step.Skip<A> s -> new Step.Skip<>(consumption(s.tail(), finalizer, released));
+            // The consumption goes on after a failed element, and releases when it ends or
+            // closes
+            case Step.Fail<A> failed ->
+                new Step.Fail<>(failed.error(), consumption(failed.tail(), finalizer, released));
+            case Step.Done<A> _ -> {
+              if (released.compareAndSet(false, true)) {
+                // The finaliser's failure is reported as it threw it
+                Cleanup.withInterruptCleared(() -> Executing.executed(finalizer));
               }
-            };
-          } catch (Throwable error) {
-            // Release as closing does, source first, so the finalisers upstream run before this
-            // one; a failure to release is suppressed onto the error
-            Closing.runAfterFailure(release(released, finalizer, source), error);
-            throw error;
-          }
-        };
+              yield new Step.Done<>();
+            }
+          };
+        } catch (Throwable error) {
+          // Release as closing does, source first, so the finalisers upstream run before this
+          // one; a failure to release is suppressed onto the error
+          Closing.runAfterFailure(release(released, finalizer, source), error);
+          throw error;
+        }
       }
 
       @Override

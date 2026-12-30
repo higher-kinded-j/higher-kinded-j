@@ -24,6 +24,9 @@ class TourPagesTest {
 
   private static final String REQUEST_TYPE = "HX-Request-Type";
 
+  private static final String VARY =
+      "HX-Request, HX-Request-Type, HX-Boosted, HX-History-Restore-Request";
+
   @Autowired private MockMvcTester mvc;
 
   @Autowired private Tour tour;
@@ -47,7 +50,7 @@ class TourPagesTest {
     void firstStep() {
       assertThat(mvc.get().uri("/steps/1"))
           .hasStatusOk()
-          .hasHeader(HttpHeaders.VARY, REQUEST_TYPE)
+          .hasHeader(HttpHeaders.VARY, VARY)
           .bodyText()
           .contains("<html lang=\"en\">", "Step 1" + of(), "A page that knows where it is")
           .contains("<h1>A tour in " + tour.size() + " steps</h1>")
@@ -154,11 +157,11 @@ class TourPagesTest {
   class Panel {
 
     @Test
-    @DisplayName("A partial request gets only the panel, which varies with the request type")
+    @DisplayName("A partial request gets only the panel, which varies with the htmx headers")
     void panelAlone() {
       assertThat(mvc.get().uri("/steps/2").header(REQUEST_TYPE, "partial"))
           .hasStatusOk()
-          .hasHeader(HttpHeaders.VARY, REQUEST_TYPE)
+          .hasHeader(HttpHeaders.VARY, VARY)
           .bodyText()
           .startsWith("<section id=\"panel\" class=\"panel\">")
           .contains("Step 2" + of(), "Reading a Maybe in a template", "<dd>Ada</dd>")
@@ -193,7 +196,7 @@ class TourPagesTest {
       int missing = tour.size() + 1;
       assertThat(mvc.get().uri("/steps/{n}", missing))
           .hasStatus(404)
-          .hasHeader(HttpHeaders.VARY, REQUEST_TYPE)
+          .hasHeader(HttpHeaders.VARY, VARY)
           .bodyText()
           .contains("<html lang=\"en\">", "404 Not Found", "There is no step " + missing);
     }

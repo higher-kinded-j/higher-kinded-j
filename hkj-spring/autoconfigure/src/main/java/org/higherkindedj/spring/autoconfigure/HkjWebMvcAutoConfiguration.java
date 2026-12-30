@@ -34,8 +34,11 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcRegistrations;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.GenericApplicationListener;
 import org.springframework.core.PriorityOrdered;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
@@ -269,12 +272,14 @@ public class HkjWebMvcAutoConfiguration {
 
       // Register Path handlers in order of specificity
       if (webConfig.isEitherPathEnabled()) {
+        int errorStatus = webConfig.getDefaultErrorStatus();
+        String errorView = webConfig.getEither().getErrorView();
         handlers.add(
-            new EitherPathReturnValueHandler(
-                jsonMapper,
-                webConfig.getDefaultErrorStatus(),
-                statusStrategy,
-                webConfig.getEither().getErrorView()));
+            metricsService == null
+                ? new EitherPathReturnValueHandler(
+                    jsonMapper, errorStatus, statusStrategy, errorView)
+                : new EitherPathReturnValueHandler(
+                    jsonMapper, errorStatus, statusStrategy, errorView, metricsService));
       }
 
       if (webConfig.isMaybePathEnabled()) {
@@ -291,11 +296,13 @@ public class HkjWebMvcAutoConfiguration {
       }
 
       if (webConfig.isValidationPathEnabled()) {
+        int invalidStatus = webConfig.getValidationInvalidStatus();
+        int fieldErrorStatus = webConfig.getValidationFieldErrorStatus();
         handlers.add(
-            new ValidationPathReturnValueHandler(
-                jsonMapper,
-                webConfig.getValidationInvalidStatus(),
-                webConfig.getValidationFieldErrorStatus()));
+            metricsService == null
+                ? new ValidationPathReturnValueHandler(jsonMapper, invalidStatus, fieldErrorStatus)
+                : new ValidationPathReturnValueHandler(
+                    jsonMapper, invalidStatus, fieldErrorStatus, metricsService));
       }
 
       if (webConfig.isEitherOrBothPathEnabled()) {
@@ -338,13 +345,17 @@ public class HkjWebMvcAutoConfiguration {
       }
 
       if (webConfig.isVstreamPathEnabled()) {
-        handlers.add(
+        VStreamPathReturnValueHandler streams =
             new VStreamPathReturnValueHandler(
                 jsonMapper,
                 webConfig.getVstreamFailureStatus(),
                 webConfig.isVstreamIncludeExceptionDetails(),
                 vtConfig.getStreamTimeoutMs(),
-                metricsService));
+                metricsService);
+        handlers.add(streams);
+        if (vtConfig.isEndStreamsOnShutdown()) {
+          endWithApplication(streams, applicationContext);
+        }
       }
 
       // FreePath handler (effect boundary interpretation)
@@ -358,6 +369,26 @@ public class HkjWebMvcAutoConfiguration {
       }
 
       return handlers;
+    }
+  }
+
+  /**
+   * Ends the open streams when the application starts to close, which is before its web server
+   * waits for the requests in progress: a stream that never ends would hold that wait to its time
+   * limit.
+   */
+  private static void endWithApplication(
+      VStreamPathReturnValueHandler streams, ApplicationContext applicationContext) {
+    if (applicationContext instanceof ConfigurableApplicationContext context) {
+      context.addApplicationListener(
+          GenericApplicationListener.forEventType(
+              ContextClosedEvent.class,
+              closed -> {
+                // A child context, such as the actuator's on a port of its own, reports here too
+                if (closed.getApplicationContext() == applicationContext) {
+                  streams.endOpenStreams();
+                }
+              }));
     }
   }
 

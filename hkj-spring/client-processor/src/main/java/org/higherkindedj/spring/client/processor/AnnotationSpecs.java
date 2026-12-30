@@ -44,8 +44,11 @@ import javax.lang.model.util.Types;
  * which changes the annotation where the member's default is not empty, and does not compile where
  * the member has no default. {@link #copyOf} keeps it, at any depth. It writes a {@code float} or
  * {@code double} that is not finite as {@code NaN} or {@code Infinity}, which are names and not
- * literals; {@link #copyOf} writes the constant that holds it. hkj-processor writes its copies the
- * same way, in its {@code CopiedAnnotation}; a change here belongs there too.
+ * literals; {@link #copyOf} writes the constant that holds it. It writes a character outside ASCII
+ * in a string or {@code char} as it is, so a line separator cuts the literal in two, and a
+ * character the output's encoding lacks becomes {@code ?}; {@link #copyOf} writes its escape.
+ * hkj-processor writes its copies the same way, in its {@code CopiedAnnotation}; a change here
+ * belongs there too.
  *
  * <p>A client restates the methods it inherits, and a base interface in another package may have
  * annotated them with something only that package can name. {@link #writabilityIn} reads that from
@@ -313,8 +316,9 @@ final class AnnotationSpecs {
   }
 
   /**
-   * One value as written: javapoet's block, a nested annotation copied by {@link #copyOf}, or the
-   * constant that names a {@code float} or {@code double} with no literal.
+   * One value as written: javapoet's block, a nested annotation copied by {@link #copyOf}, the
+   * constant that names a {@code float} or {@code double} with no literal, or the literal of a
+   * string or {@code char} with its escapes.
    */
   private static CodeBlock blockOf(AnnotationValue value, CodeBlock written) {
     return value.accept(
@@ -322,6 +326,16 @@ final class AnnotationSpecs {
           @Override
           public CodeBlock visitAnnotation(AnnotationMirror nested, Void unused) {
             return CodeBlock.of("$L", copyOf(nested));
+          }
+
+          @Override
+          public CodeBlock visitString(String string, Void unused) {
+            return literal(value);
+          }
+
+          @Override
+          public CodeBlock visitChar(char character, Void unused) {
+            return literal(value);
           }
 
           @Override
@@ -335,6 +349,14 @@ final class AnnotationSpecs {
           }
         },
         null);
+  }
+
+  /**
+   * A string or {@code char} as javac writes it in source, which escapes every character outside
+   * ASCII.
+   */
+  private static CodeBlock literal(AnnotationValue value) {
+    return CodeBlock.of("$L", value.toString());
   }
 
   /** The constant that names a value with no literal, on the class that boxes its type. */
