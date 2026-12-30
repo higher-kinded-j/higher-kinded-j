@@ -100,8 +100,13 @@ public class HkjRetryMetrics implements MeterBinder, AutoCloseable {
       Object error = met instanceof Throwable thrown ? unwrapped(thrown) : met;
       // A constant with a body has a class of its own, inside the enum's
       Class<?> type = error instanceof Enum<?> e ? e.getDeclaringClass() : error.getClass();
-      // An anonymous class has no simple name
-      return type.isAnonymousClass() ? type.getName() : type.getSimpleName();
+      try {
+        // An anonymous class has no simple name
+        return type.isAnonymousClass() ? type.getName() : type.getSimpleName();
+      } catch (LinkageError e) {
+        // Its enclosing class is missing, so only its full name can be read
+        return type.getName();
+      }
     }
 
     private static Throwable unwrapped(Throwable failure) {
