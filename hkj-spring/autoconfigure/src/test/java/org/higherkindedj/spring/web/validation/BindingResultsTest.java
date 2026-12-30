@@ -4,10 +4,12 @@ package org.higherkindedj.spring.web.validation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.validated.FieldError;
@@ -17,8 +19,10 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
+import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.DirectFieldBindingResult;
+import org.springframework.validation.ObjectError;
 
 @DisplayName("BindingResults: Spring errors as located FieldErrors")
 class BindingResultsTest {
@@ -233,6 +237,132 @@ class BindingResultsTest {
     @DisplayName("an empty path is an object-level error")
     void empty() {
       assertThat(BindingResults.segments("")).isEmpty();
+    }
+  }
+
+  record Guest(String name, String email) {}
+
+  record Booking(String name, String email, List<Guest> guests, Map<String, String> notes) {}
+
+  private static final Booking BOOKING =
+      new Booking(
+          "Ada",
+          "ada-at-home",
+          List.of(new Guest("Bo", "bo-at-home")),
+          Map.of("diet", "no onions"));
+
+  /** A result as Spring makes one for a form's {@code @ModelAttribute}. */
+  private static BindingResult bookingResult() {
+    return new BeanPropertyBindingResult(BOOKING, "booking");
+  }
+
+  @Nested
+  @DisplayName("reject")
+  class Reject {
+
+    @Test
+    @DisplayName("puts an error at its field, with the value given and the code invalid")
+    void atItsField() {
+      BindingResult result = bookingResult();
+
+      BindingResults.reject(
+          result, List.of(new FieldError(List.of("email"), "expected an email address")));
+
+      assertThat(result.getFieldErrors())
+          .singleElement()
+          .satisfies(
+              error -> {
+                assertThat(error.getField()).isEqualTo("email");
+                assertThat(error.getDefaultMessage()).isEqualTo("expected an email address");
+                assertThat(error.getRejectedValue()).isEqualTo("ada-at-home");
+                assertThat(error.getCodes())
+                    .containsExactly(
+                        "invalid.booking.email",
+                        "invalid.email",
+                        "invalid.java.lang.String",
+                        "invalid");
+              });
+    }
+
+    @Test
+    @DisplayName("writes an index, and a key of a Map, in brackets")
+    void indexesAndKeys() {
+      BindingResult result = bookingResult();
+
+      BindingResults.reject(
+          result,
+          List.of(
+              new FieldError(List.of("guests", "0", "email"), "expected an email address"),
+              new FieldError(List.of("notes", "diet"), "at most 5 characters")));
+
+      assertThat(result.getFieldErrors())
+          .extracting(
+              org.springframework.validation.FieldError::getField,
+              org.springframework.validation.FieldError::getRejectedValue)
+          .containsExactly(
+              tuple("guests[0].email", "bo-at-home"), tuple("notes[diet]", "no onions"));
+    }
+
+    @Test
+    @DisplayName("puts an error with an empty path on the whole object")
+    void wholeObject() {
+      BindingResult result = bookingResult();
+
+      BindingResults.reject(result, List.of(FieldError.of("we cannot book a table for nobody")));
+
+      assertThat(result.getFieldErrors()).isEmpty();
+      assertThat(result.getGlobalErrors())
+          .singleElement()
+          .satisfies(
+              error -> {
+                assertThat(error.getDefaultMessage())
+                    .isEqualTo("we cannot book a table for nobody");
+                assertThat(error.getCodes()).containsExactly("invalid.booking", "invalid");
+              });
+    }
+
+    @Test
+    @DisplayName("puts an error at a path the object does not have on the whole object, path first")
+    void notAField() {
+      BindingResult result = bookingResult();
+
+      BindingResults.reject(
+          result,
+          List.of(
+              new FieldError(List.of("seats"), "only 2 seats are left"),
+              new FieldError(List.of("guests", "3", "email"), "expected an email address")));
+
+      assertThat(result.getFieldErrors()).isEmpty();
+      assertThat(result.getGlobalErrors())
+          .extracting(ObjectError::getDefaultMessage)
+          .containsExactly(
+              "seats: only 2 seats are left", "guests.3.email: expected an email address");
+    }
+
+    @Test
+    @DisplayName("is the reverse of fieldErrors, and returns the errors it was given")
+    void reverse() {
+      NonEmptyList<FieldError> errors =
+          NonEmptyList.of(
+              FieldError.of("we cannot book a table for nobody"),
+              new FieldError(List.of("email"), "expected an email address"),
+              new FieldError(List.of("guests", "0", "email"), "expected an email address"),
+              new FieldError(List.of("notes", "diet"), "at most 5 characters"));
+      BindingResult result = bookingResult();
+
+      assertThat(BindingResults.reject(result, errors)).isSameAs(errors);
+      assertThat(BindingResults.fieldErrors(result)).isEqualTo(errors.toJavaList());
+    }
+
+    @Test
+    @DisplayName("refuses a null result or null errors")
+    void nulls() {
+      assertThatThrownBy(() -> BindingResults.reject(null, List.<FieldError>of()))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("result must not be null");
+      assertThatThrownBy(() -> BindingResults.reject(bookingResult(), (List<FieldError>) null))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("errors must not be null");
     }
   }
 }
