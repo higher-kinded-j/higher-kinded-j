@@ -141,7 +141,7 @@ that charges it charges twice if it is run twice. Building an `IOPath` and dropp
 | Operator | What It Does | Available On |
 |----------|-------------|--------------|
 | `.zipWith(other, fn)` | Combine two independent paths; the first error wins | All paths |
-| `.zipWith3(b, c, fn)` | Combine three; the first error wins | All paths except StreamPath |
+| `.zipWith3(b, c, fn)` | Combine three; the first error wins | All paths |
 | `.parZipWith(other, fn)` | Run two at once | IOPath, VTaskPath, CompletableFuturePath |
 | `.zipWithAccum(other, fn)` | Combine, accumulating errors | ValidationPath, EitherOrBothPath |
 | `.zipWith3Accum(b, c, fn)` | Combine three, accumulating errors | ValidationPath, EitherOrBothPath |

@@ -187,15 +187,14 @@ class StreamPathPropertyTest {
   }
 
   @Property
-  @Label("zipWith combines streams with Cartesian product")
-  void zipWithCombinesStreams() {
-    StreamPath<Integer> a = StreamPath.fromList(List.of(1, 2));
+  @Label("zipWith uses positional semantics (stops at shortest)")
+  void zipWithUsesPositionalSemantics() {
+    StreamPath<Integer> a = StreamPath.fromList(List.of(1, 2, 3));
     StreamPath<String> b = StreamPath.fromList(List.of("a", "b"));
 
     StreamPath<String> result = a.zipWith(b, (i, s) -> i + s);
 
-    // StreamPath uses Cartesian product semantics (all combinations)
-    assertThat(result.toList()).containsExactly("1a", "1b", "2a", "2b");
+    assertThat(result.toList()).containsExactly("1a", "2b");
   }
 
   @Property(tries = 50)
