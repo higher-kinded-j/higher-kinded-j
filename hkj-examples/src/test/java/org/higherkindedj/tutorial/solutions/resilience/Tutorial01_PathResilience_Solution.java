@@ -296,8 +296,7 @@ public class Tutorial01_PathResilience_Solution {
      * the Context API stays cleaner.
      *
      * <p>Common wrong attempt: forget that {@code .runSafe()} returns {@code Try}, not the raw
-     * value.
-     * Inspect or unwrap explicitly.
+     * value. Inspect or unwrap explicitly.
      */
     @Test
     @DisplayName("Exercise 6: VTaskContext with retry and circuit breaker")
