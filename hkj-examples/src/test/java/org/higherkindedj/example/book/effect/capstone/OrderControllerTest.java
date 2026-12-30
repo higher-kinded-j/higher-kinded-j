@@ -49,7 +49,9 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /** Holds what the capstone's endpoint answers: a status and a body for each of the outcomes. */
-@WebMvcTest(OrderController.class)
+// The cached slice would otherwise keep the JVM-wide MDC registration open for
+// RequestContextBookTest.
+@WebMvcTest(controllers = OrderController.class, properties = "hkj.propagation.mdc=false")
 @TestPropertySource("classpath:effect-capstone-statuses.properties")
 @DisplayName("Placing an order over HTTP: a status and a body for each outcome")
 class OrderControllerTest {

@@ -27,7 +27,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>A key crosses once it is registered with {@link ContextPropagation#register}, and a {@link
  * ThreadLocal} once it is registered with {@link ContextPropagation#registerThreadLocal}. The
- * logging MDC is a thread-local, so it crosses only once registered.
+ * starter's auto-configuration registers the logging MDC and Spring Security's {@code
+ * SecurityContextHolder}.
  */
 @NullMarked
 final class RequestKeys {
