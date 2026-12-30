@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import org.higherkindedj.example.market.aggregation.WindowAggregator;
 import org.higherkindedj.example.market.alert.AlertDispatcher;
 import org.higherkindedj.example.market.alert.AnomalyDetector;
@@ -439,10 +440,14 @@ public class MarketDataDemo {
     SimulatedExchangeFeed lse = new SimulatedExchangeFeed(Exchange.LSE, SYMBOLS, 150.0, 0.005, 99L);
     SimulatedExchangeFeed tse = new SimulatedExchangeFeed(Exchange.TSE, SYMBOLS, 150.0, 0.005, 7L);
 
+    // Count every feed that fails, and every tick whose lookup fails or whose window has closed
+    AtomicInteger errorsReported = new AtomicInteger();
+    Consumer<MarketError> onError = _ -> errorsReported.incrementAndGet();
+
     // Create services
     InMemoryReferenceDataService refData = new InMemoryReferenceDataService(0);
     InMemoryFxRateService fxService = new InMemoryFxRateService(0);
-    TickEnricher enricher = new TickEnricher(refData, fxService, 8);
+    TickEnricher enricher = new TickEnricher(refData, fxService, 8, onError);
     RiskPipeline riskPipeline = new RiskPipeline(new RiskCalculator(0.003, 4000), 4);
     AnomalyDetector detector = new AnomalyDetector(0.2, 0.005, 20000);
 
@@ -459,17 +464,10 @@ public class MarketDataDemo {
         new PipelineConfig(
             8, 4, Duration.ofSeconds(5), Watermark.boundedLateness(Duration.ofSeconds(30)), 30);
 
-    // Build the pipeline, counting any tick too late for its window
-    AtomicInteger lateTicks = new AtomicInteger();
+    // Build the pipeline
     MarketDataPipeline pipeline =
         new MarketDataPipeline(
-            List.of(nyse, lse, tse),
-            enricher,
-            riskPipeline,
-            detector,
-            dispatcher,
-            config,
-            _ -> lateTicks.incrementAndGet());
+            List.of(nyse, lse, tse), enricher, riskPipeline, detector, dispatcher, config, onError);
 
     // Everything is lazy until now — execute!
     long start = System.currentTimeMillis();
@@ -479,7 +477,7 @@ public class MarketDataDemo {
     System.out.println("  Pipeline completed in " + elapsed + "ms");
     System.out.println("  Alerts generated: " + alerts.size());
     System.out.println("  Alert dispatches: " + alertsDispatched.get());
-    System.out.println("  Late ticks left out: " + lateTicks.get());
+    System.out.println("  Errors reported: " + errorsReported.get());
 
     for (Alert alert : alerts) {
       System.out.printf("    [%s] %s — %s%n", alert.severity(), alert.symbol(), alert.message());

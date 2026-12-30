@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
@@ -598,6 +599,45 @@ class HkjHttpClientProcessorTest {
           .containsMatch(
               "@Range\\(\\s*min = Double\\.NEGATIVE_INFINITY,\\s*max = Double\\.POSITIVE_INFINITY,"
                   + "\\s*steps = \\{\\s*0\\.5f,\\s*Float\\.NaN,\\s*Float\\.POSITIVE_INFINITY\\s*}\\s*\\)");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          "@Text(\"a\\u2028b\")",
+          "@Text(mark = '\\u2029')",
+          "@Text(\"\\udc00x\")",
+          "@Text(mark = '\\ud800')",
+          "@Text(\"caf\\u00e9\")"
+        })
+    @DisplayName("a character outside ASCII is copied as its escape")
+    void characterOutsideAscii(String annotation) {
+      Compilation compilation =
+          compile(
+              JavaFileObjects.forSourceLines(
+                  "com.example.Text",
+                  "package com.example;",
+                  "import java.lang.annotation.ElementType;",
+                  "import java.lang.annotation.Target;",
+                  "@Target(ElementType.METHOD)",
+                  "public @interface Text { String value() default \"\"; char mark() default ' '; }"),
+              userApi(
+                  "  @GetExchange(\"/{id}\")",
+                  "  " + annotation,
+                  "  EitherPath<UserError, UserDto> getUser(@PathVariable String id);"),
+              USER_DTO,
+              USER_ERROR);
+
+      // Each generated file is compiled here too, so a literal cut in two fails the build.
+      assertThat(compilation).succeeded();
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiHttpExchange")
+          .contentsAsUtf8String()
+          // javapoet gives a named member a line of its own
+          .containsMatch(
+              "@Text\\(\\s*"
+                  + Pattern.quote(annotation.substring("@Text(".length(), annotation.length() - 1))
+                  + "\\s*\\)");
     }
 
     @Test
@@ -4284,6 +4324,79 @@ class HkjHttpClientProcessorTest {
           .generatedSourceFile("com.example.NestedApiHttpExchange")
           .contentsAsUtf8String()
           .contains("createMany(@Both @RequestBody Outer.");
+    }
+
+    @Test
+    @DisplayName("on an inner class, whose name carries it in front, it is written once")
+    void parameterAndTypeAnnotationOnAnInnerClassWrittenOnce() {
+      Compilation inner =
+          compile(
+              JavaFileObjects.forSourceLines(
+                  "com.example.Both",
+                  "package com.example;",
+                  "import java.lang.annotation.ElementType;",
+                  "import java.lang.annotation.Target;",
+                  "@Target({ElementType.PARAMETER, ElementType.TYPE_USE})",
+                  "public @interface Both {}"),
+              JavaFileObjects.forSourceLines(
+                  "com.example.Order",
+                  "package com.example;",
+                  "public class Order {",
+                  "  public class Line {",
+                  "    public class Note {}",
+                  "  }",
+                  "  public static class Held {",
+                  "    public class Part {}",
+                  "  }",
+                  "}"),
+              JavaFileObjects.forSourceLines(
+                  "com.example.InnerApi",
+                  "package com.example;",
+                  "import com.example.Order.Held;",
+                  "import org.higherkindedj.hkt.effect.EitherPath;",
+                  "import org.higherkindedj.spring.client.HkjHttpClient;",
+                  "import org.springframework.web.bind.annotation.RequestBody;",
+                  "import org.springframework.web.service.annotation.HttpExchange;",
+                  "import org.springframework.web.service.annotation.PostExchange;",
+                  "@HttpExchange(\"/orders\")",
+                  "@HkjHttpClient",
+                  "public interface InnerApi {",
+                  "  @PostExchange",
+                  "  EitherPath<UserError, UserDto> line(@Both @RequestBody Order.Line line);",
+                  "  @PostExchange(\"/many\")",
+                  "  EitherPath<UserError, UserDto> lines(@Both @RequestBody Order.Line[] lines);",
+                  "  @PostExchange(\"/note\")",
+                  "  EitherPath<UserError, UserDto> note(@Both @RequestBody Order.Line.Note note);",
+                  "  @PostExchange(\"/part\")",
+                  "  EitherPath<UserError, UserDto> part(@RequestBody Order.Held.@Both Part part);",
+                  "  @PostExchange(\"/held\")",
+                  "  EitherPath<UserError, UserDto> held(@Both @RequestBody Held.Part held);",
+                  "}"),
+              USER_DTO,
+              USER_ERROR);
+
+      // javac puts @Both on Order, the outermost type an inner class is written from, so the name
+      // begins with it. Written before the name as well, it would be there twice, and @Both is not
+      // repeatable. Each generated file is compiled here, so a second copy fails the build.
+      assertThat(inner).succeededWithoutWarnings();
+      assertThat(inner)
+          .generatedSourceFile("com.example.InnerApiHttpExchange")
+          .contentsAsUtf8String()
+          .containsMatch("line\\(@RequestBody @Both Order\\.\\s*Line line\\)");
+      assertThat(inner)
+          .generatedSourceFile("com.example.InnerApiHttpExchange")
+          .contentsAsUtf8String()
+          .containsMatch("note\\(@RequestBody @Both Order\\.\\s*Line\\.\\s*Note note\\)");
+      assertThat(inner)
+          .generatedSourceFile("com.example.InnerApiHttpExchange")
+          .contentsAsUtf8String()
+          .containsMatch("lines\\(@RequestBody @Both Order\\.\\s*Line\\[] lines\\)");
+      // Held is a static nested class, so its name carries @Both after the dot, where javac reads
+      // it as the type's alone, and the parameter keeps its own copy
+      assertThat(inner)
+          .generatedSourceFile("com.example.InnerApiHttpExchange")
+          .contentsAsUtf8String()
+          .containsMatch("held\\(@Both @RequestBody Order\\.\\s*@Both Held\\.\\s*Part held\\)");
     }
 
     @Test

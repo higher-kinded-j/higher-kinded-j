@@ -57,7 +57,7 @@ import org.junit.jupiter.api.Test;
  * </ol>
  *
  * <p>For the full story see <a
- * href="../../../../../../../../../hkj-book/src/monads/validated_assembly.md">Accumulating
+ * href="../../../../../../../../hkj-book/src/monads/validated_assembly.md">Accumulating
  * Assembly</a> in the Core Types chapter.
  */
 @DisplayName("Tutorial 12: Accumulating Assembly")

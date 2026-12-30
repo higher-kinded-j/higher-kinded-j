@@ -75,7 +75,7 @@ import org.junit.jupiter.api.Test;
  * </ol>
  *
  * <p>For the typeclass deep-dive see <a
- * href="../../../../../../../../../hkj-book/src/functional/monad.md">Monad</a> in the Foundations
+ * href="../../../../../../../../hkj-book/src/functional/monad.md">Monad</a> in the Foundations
  * chapter.
  */
 @DisplayName("Tutorial 04: Monad Chaining")

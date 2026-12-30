@@ -1289,4 +1289,40 @@ class HKJLifecycleParticipantTest {
       assertThat(project.getProperties().getProperty("argLine")).isNull();
     }
   }
+
+  @Nested
+  @DisplayName("what it tells the diagnostics goal")
+  class Marks {
+
+    @TempDir File root;
+
+    private Plugin declared() {
+      Plugin plugin = new Plugin();
+      plugin.setGroupId("io.github.higher-kinded-j");
+      plugin.setArtifactId("hkj-maven-plugin");
+      return plugin;
+    }
+
+    @Test
+    @DisplayName("marks each project it configures, whichever of them loaded the extension")
+    void marksEachProjectItConfigures() throws MavenExecutionException {
+      MavenProject extension = Sessions.project(root);
+      Plugin loaded = declared();
+      loaded.setExtensions(true);
+      extension.getBuild().addPlugin(loaded);
+      // Declared without <extensions>, and configured all the same once a sibling has loaded it
+      MavenProject sibling = Sessions.project(root);
+      sibling.getBuild().addPlugin(declared());
+      MavenProject without = Sessions.project(root);
+
+      participant.configureProjects(Sessions.session(root, extension, sibling, without), 26);
+
+      assertThat(HKJDiagnosticsMojo.hasConfigured(extension)).isTrue();
+      assertThat(HKJDiagnosticsMojo.hasConfigured(sibling)).isTrue();
+      assertThat(sibling.getDependencies())
+          .extracting(dependency -> dependency.getArtifactId())
+          .contains("hkj-core");
+      assertThat(HKJDiagnosticsMojo.hasConfigured(without)).isFalse();
+    }
+  }
 }

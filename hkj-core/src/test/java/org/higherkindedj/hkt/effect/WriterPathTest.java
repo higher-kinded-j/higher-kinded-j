@@ -4,8 +4,13 @@ package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.*;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Monoids;
@@ -16,6 +21,8 @@ import org.higherkindedj.hkt.writer.Writer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Comprehensive test suite for WriterPath.
@@ -1066,6 +1073,175 @@ class WriterPathTest {
 
       assertThat(path1).isNotEqualTo(path2);
       assertThat(path1.equals(path2)).isFalse();
+    }
+  }
+
+  @Nested
+  @DisplayName("A log the two sides of a zip share")
+  class SharedLogTests {
+
+    /** Adds longs, wrapping round, and counts the entries it is asked to combine. */
+    private static final class CountingSum implements Monoid<Long> {
+      final AtomicLong combined = new AtomicLong();
+
+      @Override
+      public Long empty() {
+        return 0L;
+      }
+
+      @Override
+      public Long combine(Long first, Long second) {
+        combined.incrementAndGet();
+        return first + second;
+      }
+    }
+
+    private static final Monoid<String> TEXT = Monoid.of("", String::concat);
+
+    @Test
+    @DisplayName("is combined once for each zip, however many entries it would flatten to")
+    void zippedWithItselfIsCombinedOncePerZip() {
+      CountingSum sum = new CountingSum();
+      WriterPath<Long, Integer> path = WriterPath.writer(0, 1L, sum);
+
+      // Each zip holds the path before it on both sides, so 40 of them flatten to 2^40 entries
+      for (int i = 0; i < 40; i++) {
+        WriterPath<Long, Integer> both = path;
+        path = path.zipWith(both, (left, right) -> left);
+      }
+
+      assertThat(path.written()).isEqualTo(1L << 40);
+      assertThat(sum.combined.get()).isLessThan(1_000);
+    }
+
+    @Test
+    @DisplayName("is combined once for each zip where each zip is followed by an entry of its own")
+    void zippedThenAppendedToIsCombinedOncePerZip() {
+      CountingSum sum = new CountingSum();
+      WriterPath<Long, Integer> path = WriterPath.writer(0, 1L, sum);
+
+      // Every shared log is under an Append; a search that missed them would combine 2^24 entries
+      for (int i = 0; i < 24; i++) {
+        WriterPath<Long, Integer> both = path;
+        path = path.zipWith(both, (left, right) -> left).then(() -> WriterPath.writer(0, 1L, sum));
+      }
+
+      assertThat(path.written()).isEqualTo((1L << 25) - 1);
+      assertThat(sum.combined.get()).isLessThan(1_000);
+    }
+
+    // The first of each pair flattens to a few entries, and is flattened whole; the second is
+    // found to go over its nodes again and again, and has each shared log combined once
+
+    @ParameterizedTest(name = "after {0} zips")
+    @ValueSource(ints = {6, 16})
+    @DisplayName("keeps its entries in order where the sides add entries of their own")
+    void keepsOrderWhereTheSidesAddTheirOwn(int zips) {
+      WriterPath<String, Integer> path = WriterPath.writer(0, "s", TEXT);
+      String expected = "s";
+
+      for (int i = 0; i < zips; i++) {
+        WriterPath<String, Integer> shared = path;
+        WriterPath<String, Unit> left = shared.then(() -> WriterPath.tell("l", TEXT));
+        WriterPath<String, Unit> right = shared.then(() -> WriterPath.tell("r", TEXT));
+        path = left.zipWith(right, (first, second) -> 0);
+        expected = expected + "l" + expected + "r";
+      }
+
+      assertThat(path.written()).isEqualTo(expected);
+    }
+
+    @ParameterizedTest(name = "after {0} zips")
+    @ValueSource(ints = {6, 17})
+    @DisplayName("is combined in order with the entries round it, in a zip of three")
+    void keepsOrderInAZipOfThree(int zips) {
+      WriterPath<String, Integer> path = WriterPath.writer(0, "a", TEXT);
+      String expected = "a";
+
+      for (int i = 0; i < zips; i++) {
+        WriterPath<String, Integer> shared = path;
+        WriterPath<String, Integer> middle = WriterPath.writer(0, "-", TEXT);
+        path = shared.zipWith3(middle, shared, (first, second, third) -> 0);
+        expected = expected + "-" + expected;
+      }
+
+      assertThat(path.written()).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("100,000 zips of a path with itself do not overflow the stack")
+    void deepSharingDoesNotOverflowTheStack() {
+      CountingSum sum = new CountingSum();
+      WriterPath<Long, Integer> path = WriterPath.writer(0, 1L, sum);
+
+      for (int i = 0; i < 100_000; i++) {
+        WriterPath<Long, Integer> both = path;
+        path = path.zipWith(both, (left, right) -> left);
+      }
+
+      // 2^100,000 entries of 1, added in a long that wraps round
+      assertThat(path.written()).isZero();
+      assertThat(sum.combined.get()).isLessThan(1_000_000);
+    }
+
+    @Test
+    @DisplayName("holding updates can be applied, however many shared logs are inside one another")
+    void deeplySharedUpdatesCanBeApplied() throws Exception {
+      Monoid<Update<Long>> updates = Monoids.update();
+      Update<Long> increment = n -> n + 1;
+      int prefixes = 4_000;
+      List<WriterPath<Update<Long>, Integer>> chain = new ArrayList<>();
+      chain.add(WriterPath.writer(0, increment, updates));
+      for (int i = 1; i < prefixes; i++) {
+        chain.add(chain.getLast().then(() -> WriterPath.writer(0, increment, updates)));
+      }
+
+      // Longest first, so the first log applied holds every shorter one inside it
+      WriterPath<Update<Long>, Integer> all =
+          chain.reversed().stream()
+              .reduce((longer, shorter) -> longer.zipWith(shorter, (left, right) -> left))
+              .orElseThrow();
+
+      // A small stack, so that nesting this shallow would overflow it if the calls nested too
+      FutureTask<Long> applied = new FutureTask<>(() -> all.written().apply(0L));
+      new Thread(null, applied, "small stack", 192 * 1024).start();
+      assertThat(applied.get(30, TimeUnit.SECONDS)).isEqualTo(prefixes * (prefixes + 1L) / 2);
+    }
+
+    @Test
+    @DisplayName("a long zip that shares nothing is flattened, and combined left to right")
+    void aLongZipThatSharesNothingKeepsItsOrder() {
+      Monoid<List<Integer>> numbers = Monoids.list();
+      int zips = 20_000;
+      WriterPath<List<Integer>, Integer> onTheLeft = WriterPath.writer(0, List.of(0), numbers);
+      WriterPath<List<Integer>, Integer> onTheRight = WriterPath.writer(0, List.of(0), numbers);
+
+      for (int i = 1; i <= zips; i++) {
+        WriterPath<List<Integer>, Integer> next = WriterPath.writer(0, List.of(i), numbers);
+        onTheLeft = onTheLeft.zipWith(next, (left, right) -> left);
+        // Yields an entry before each zip below it, so the walk checks as it goes
+        onTheRight = next.zipWith(onTheRight, (left, right) -> left);
+      }
+
+      List<Integer> ascending = IntStream.rangeClosed(0, zips).boxed().toList();
+      assertThat(onTheLeft.written()).isEqualTo(ascending);
+      assertThat(onTheRight.written()).isEqualTo(ascending.reversed());
+    }
+
+    @Test
+    @DisplayName("a long log held twice, and no more, is flattened in order")
+    void aLongLogHeldTwiceKeepsItsOrder() {
+      WriterPath<String, Integer> chain = WriterPath.writer(0, "", TEXT);
+      StringBuilder once = new StringBuilder();
+      for (int i = 0; i < 1_000; i++) {
+        String entry = String.valueOf((char) ('a' + i % 26));
+        chain = chain.then(() -> WriterPath.tell(entry, TEXT)).map(unit -> 0);
+        once.append(entry);
+      }
+
+      WriterPath<String, Integer> twice = chain.zipWith(chain, (left, right) -> left);
+
+      assertThat(twice.written()).isEqualTo(once.toString() + once);
     }
   }
 }

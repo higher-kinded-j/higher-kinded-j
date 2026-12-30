@@ -5,18 +5,15 @@ package org.higherkindedj.hkt.util;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.stream.Stream;
 
 /**
- * A lightweight, immutable, singly-linked list used internally for O(1) prepend accumulation in
- * traverse operations.
+ * A lightweight, immutable, singly-linked list used internally for O(1) prepend accumulation.
  *
- * <p>This structure supports safe accumulation with multi-branch applicatives (e.g., List
- * applicative) where a shared accumulator must not be mutated. Each {@link Cons} node is immutable,
- * so branches created by multi-branch {@code map2} calls share structure without interference.
+ * <p>Each {@link Cons} node is immutable, so lists that grow from the same one share it without
+ * interference.
  *
  * <p>Elements are prepended in O(1) via {@link #cons}, then converted to a correctly-ordered {@link
- * List} or {@link Stream} in O(n) via {@link #toList} or {@link #toStream}.
+ * List} in O(n) via {@link #toList}.
  *
  * @param <T> the element type
  */
@@ -61,16 +58,5 @@ public sealed interface FList<T> {
     }
     Collections.reverse(result);
     return Collections.unmodifiableList(result);
-  }
-
-  /**
-   * Converts this list to a {@link Stream} in correct (reversed) order.
-   *
-   * <p>Delegates to {@link #toList()} and streams the result.
-   *
-   * @return a stream of elements in the original insertion order
-   */
-  default Stream<T> toStream() {
-    return toList().stream();
   }
 }

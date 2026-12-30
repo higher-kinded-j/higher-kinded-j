@@ -40,7 +40,7 @@ class TutorialHintLadderTest {
   private static final Map<String, Ceiling> CEILINGS =
       Map.of(
           "coretypes", new Ceiling(26, 5, 6),
-          "optics", new Ceiling(49, 0, 20));
+          "optics", new Ceiling(22, 0, 7));
 
   private static final Pattern RUNGS = Pattern.compile("(?s)Nudge:(.*?)Strategy:(.*?)Spoiler:(.*)");
 
@@ -209,7 +209,7 @@ class TutorialHintLadderTest {
     return text.replaceAll("\\s+", "");
   }
 
-  private static Path tutorials() {
+  static Path tutorials() {
     String value = System.getProperty("hkj.tutorials.dir");
     if (value == null) {
       throw new IllegalStateException(

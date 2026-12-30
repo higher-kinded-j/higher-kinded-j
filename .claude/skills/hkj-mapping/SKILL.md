@@ -374,7 +374,10 @@ single-leaf specs, else recursively via the registry;
 unresolvable pairs diagnosed, failures located through the composed path `entries.items.1`). Of several specs that cover a pair the most specific nests: a spec for the exact pair
 before a generic one, `PageMapping<T>` before `CodecPageMapping<T, TDto>`; two neither of which is
 more specific are ambiguous. All generic mappings are record-to-record
-only (bean wires, `UpdateSpec` and sealed hierarchies take no generic type, even instantiated). Raw and wildcard shapes are diagnosed; array
+only (bean wires, `UpdateSpec` and sealed hierarchies take no generic type, even instantiated). The pair
+must name every type parameter the spec declares (`CircleMapping<T>` over `Circle`/`CircleDto` is refused:
+drop the `T`, and use `INSTANCE`), unless an abstract leaf over a concrete pair takes its prism from the
+caller, through `of(...)`. Raw and wildcard shapes are diagnosed; array
 arguments are concrete and unify structurally. An abstract leaf on a concrete or sealed spec is
 diagnosed (nothing defers its parser), and so is a leaf or rename declaring type parameters of
 its own: a constructor-supplied field and a stub have nowhere to declare them.

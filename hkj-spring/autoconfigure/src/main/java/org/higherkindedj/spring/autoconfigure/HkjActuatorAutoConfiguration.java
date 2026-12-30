@@ -64,7 +64,11 @@ import org.springframework.context.annotation.Bean;
  *       UP)
  * </ul>
  */
-@AutoConfiguration(after = HkjAutoConfiguration.class)
+@AutoConfiguration(
+    after = HkjAutoConfiguration.class,
+    // Boot's last registry configuration, so that hkjMetricsService sees the registry
+    afterName =
+        "org.springframework.boot.micrometer.metrics.autoconfigure.CompositeMeterRegistryAutoConfiguration")
 @ConditionalOnClass({HealthIndicator.class, MeterRegistry.class})
 @EnableConfigurationProperties(HkjProperties.class)
 public class HkjActuatorAutoConfiguration {
@@ -77,11 +81,14 @@ public class HkjActuatorAutoConfiguration {
    *
    * <p>Enabled by default. Disable with: {@code hkj.actuator.metrics-enabled=false}
    *
+   * <p>Needs a {@link MeterRegistry} bean. Without one, the application starts and has no metrics
+   * service.
+   *
    * @param meterRegistry the Micrometer registry
    * @return the metrics service
    */
   @Bean
-  @ConditionalOnClass(MeterRegistry.class)
+  @ConditionalOnBean(MeterRegistry.class)
   @ConditionalOnProperty(name = "hkj.actuator.metrics-enabled", matchIfMissing = true)
   public HkjMetricsService hkjMetricsService(MeterRegistry meterRegistry) {
     return new HkjMetricsService(meterRegistry);
@@ -96,7 +103,8 @@ public class HkjActuatorAutoConfiguration {
    *
    * @param properties the HKJ configuration properties
    * @param metricsService provider of the metrics service (empty when {@code
-   *     hkj.actuator.metrics-enabled=false}; the endpoint then reports configuration only)
+   *     hkj.actuator.metrics-enabled=false} or there is no {@link MeterRegistry} bean; the endpoint
+   *     then reports configuration only)
    * @return the custom endpoint
    */
   @Bean

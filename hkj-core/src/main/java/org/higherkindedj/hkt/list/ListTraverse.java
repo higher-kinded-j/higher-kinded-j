@@ -15,7 +15,7 @@ import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Traverse;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
-import org.higherkindedj.hkt.util.FList;
+import org.higherkindedj.hkt.internal.BalancedTraverse;
 import org.higherkindedj.hkt.util.validation.Validation;
 import org.jspecify.annotations.NullMarked;
 
@@ -57,28 +57,24 @@ public enum ListTraverse implements Traverse<ListKind.Witness> {
    * Traverses a list from left to right, applying an effectful function {@code f} to each element
    * and collecting the results within the context of the {@link Applicative} {@code G}.
    *
-   * <p><b>Stack Safety Considerations:</b>
+   * <p><b>How the effects are joined:</b> {@code f} is applied to the elements in order. Each run
+   * of 32 elements is joined left to right with {@code applicative.map2Lazy}, and the runs are
+   * joined as a balanced tree, the earlier effect first at every join. So errors and effects keep
+   * the elements' order, and nothing nests deeper than about log<sub>2</sub>(n / 32) + 32 calls,
+   * under any {@code Applicative}.
    *
-   * <p>This implementation uses an iterative loop with {@code applicative.map2Lazy()}, which is
-   * generally stack-safe for most standard {@code Applicative} instances (e.g., {@code Optional},
-   * {@code Either}, {@code Validated}, {@code List}, {@code Id}). However, stack safety ultimately
-   * depends on the {@code Applicative} instance provided:
+   * <p>A left fold would join each effect to everything gathered so far. Under an applicative that
+   * combines what it gathers, such as {@code Validated} with a concatenating semigroup, {@code n}
+   * failures would then copy about n²/2 elements. Joined as a tree, each failure is copied about
+   * log<sub>2</sub>(n) times.
    *
-   * <ul>
-   *   <li><b>Stack-Safe Applicatives:</b> If {@code map2} is implemented iteratively or uses
-   *       trampolining internally (as in {@code Id}, {@code Optional}, {@code Either}), this
-   *       traversal is stack-safe for arbitrarily large lists.
-   *   <li><b>Potentially Unsafe Applicatives:</b> If {@code map2} is implemented in terms of {@code
-   *       flatMap} without stack-safety measures, traversing very large lists (>10,000 elements)
-   *       may cause {@code StackOverflowError}. In such cases, use {@link
-   *       org.higherkindedj.hkt.trampoline.TrampolineUtils#traverseListStackSafe} instead.
-   * </ul>
+   * <p>Grouped as a tree, the joins give the same result as a left fold for a lawful {@code
+   * Applicative} over an associative semigroup. A combine that is not associative, such as
+   * floating-point addition in a {@code Writer}'s log, can give a different one.
    *
-   * <p><b>Performance Note:</b> Each step prepends its result onto an immutable cons list in
-   * constant time, and one reversal at the end restores the order, so building the list takes time
-   * linear in its length. No step mutates a shared list, so the traversal is also correct for an
-   * {@code Applicative} that calls its combining function more than once (each branch of {@code
-   * List}, each run of {@code IO}).
+   * <p>No step mutates a shared list, so the traversal is also correct for an {@code Applicative}
+   * that calls its combining function more than once (each branch of {@code List}, each run of
+   * {@code IO}). The result list is unmodifiable.
    *
    * <p>{@code f} runs on the elements in order. Under an applicative whose {@link
    * Applicative#map2Lazy} stops at a failure, such as {@code Either}'s or {@code Maybe}'s, it does
@@ -108,16 +104,7 @@ public enum ListTraverse implements Traverse<ListKind.Witness> {
     Validation.function().validateTraverse(applicative, f, ta);
 
     List<A> listA = LIST.narrow(ta);
-    // Use an immutable cons-list for O(1) prepend per step.
-    // This is safe with multi-branch applicatives (e.g., List) since FList is immutable.
-    Kind<G, FList<B>> result = applicative.of(new FList.Nil<>());
-
-    for (A a : listA) {
-      result = applicative.map2Lazy(result, () -> f.apply(a), FList::cons); // O(1) prepend
-    }
-
-    // Reverse the cons-list to restore original order, then widen to ListKind
-    return applicative.map(flist -> LIST.widen(flist.toList()), result);
+    return applicative.map(LIST::widen, BalancedTraverse.traverse(listA, f, applicative));
   }
 
   /**

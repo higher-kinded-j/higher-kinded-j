@@ -82,9 +82,9 @@ import org.junit.jupiter.api.Test;
  * not to cross.
  *
  * <p>For the underlying machinery, see <a
- * href="../../../../../../../../../hkj-book/src/hkts/lifting_the_hood.md">Lifting the Hood</a> in
- * the Foundations chapter, which traces a single {@code flatMap} call all the way through {@code
- * widen} and {@code narrow}.
+ * href="../../../../../../../../hkj-book/src/hkts/lifting_the_hood.md">Lifting the Hood</a> in the
+ * Foundations chapter, which traces a single {@code flatMap} call all the way through {@code widen}
+ * and {@code narrow}.
  */
 @DisplayName("Tutorial 01: Kind Basics")
 public class Tutorial01_KindBasics {

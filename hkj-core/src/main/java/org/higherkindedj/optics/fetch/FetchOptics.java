@@ -11,7 +11,7 @@ import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
-import org.higherkindedj.hkt.util.FList;
+import org.higherkindedj.hkt.internal.BalancedTraverse;
 import org.higherkindedj.optics.Optic;
 
 /**
@@ -68,14 +68,11 @@ public final class FetchOptics {
       public <F extends WitnessArity<TypeArity.Unary>> Kind<F, T> modifyF(
           Function<A, Kind<F, B>> f, S s, Applicative<F> applicative) {
         List<A> items = source.apply(s);
-        // Accumulate into an immutable cons-list so each step is O(1); reverse to ordered List<B>
-        // once at the end. Same pattern as ListTraverse.traverse, safe under any well-behaved
-        // applicative (including multi-branch ones like List).
-        Kind<F, FList<B>> accumulator = applicative.of(new FList.Nil<>());
-        for (A item : items) {
-          accumulator = applicative.map2Lazy(accumulator, () -> f.apply(item), FList::cons);
-        }
-        return applicative.map(flist -> rebuild.apply(s, flist.toList()), accumulator);
+        // Joined as ListTraverse.traverse joins them, safe under any well-behaved applicative
+        // (including multi-branch ones like List).
+        return applicative.map(
+            list -> rebuild.apply(s, list),
+            BalancedTraverse.<F, A, B>traverse(items, f, applicative));
       }
     };
   }

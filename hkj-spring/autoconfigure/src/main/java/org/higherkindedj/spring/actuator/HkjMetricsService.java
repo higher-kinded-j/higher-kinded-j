@@ -22,6 +22,11 @@ import java.util.concurrent.TimeUnit;
  *   <li>VStream virtual thread invocations and element counts
  * </ul>
  *
+ * <p>The return value handlers record each {@code Either}, {@code EitherPath}, {@code Validated},
+ * {@code ValidationPath}, {@code VTaskPath} and {@code VStreamPath} a controller returns. Recording
+ * one of those by hand as well counts it twice, so call this service only for a value no handler
+ * counts, such as an {@code Either} inside a {@code ResponseEntity}, or one no controller returns.
+ *
  * <p>Metrics are exposed via Spring Boot Actuator and can be consumed by monitoring systems like
  * Prometheus, Grafana, etc.
  *
@@ -313,10 +318,12 @@ public class HkjMetricsService {
 
   /**
    * Records a VStream cut off as its request ended, by a timeout after its response had started or
-   * by its client going away. It counts as an error, as {@link #recordVStreamError} does, and in
-   * {@link #getVStreamAbortedCount()} as well, since the stream itself did not fail.
+   * by its client going away or the application shutting down. It counts as an error, as {@link
+   * #recordVStreamError} does, and in {@link #getVStreamAbortedCount()} as well, since the stream
+   * itself did not fail.
    *
-   * @param errorType what ended the request: {@code StreamAborted} or {@code ClientDisconnected}
+   * @param errorType what ended the request: {@code StreamAborted}, {@code ClientDisconnected} or
+   *     {@code ApplicationShutdown}
    */
   public void recordVStreamAborted(String errorType) {
     // Before the error, so whoever reads the errors and then this count never takes the stream for

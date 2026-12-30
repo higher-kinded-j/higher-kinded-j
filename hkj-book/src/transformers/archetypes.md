@@ -25,7 +25,7 @@ Every enterprise application juggles multiple concerns: typed errors, optional l
 | [Context Stack](#the-context-stack) | `ReaderPath<R, A>` | `Reader<R, A>` | Dependency injection; multi-tenant context |
 | [Audit Stack](#the-audit-stack) | `WriterPath<W, A>` | `Writer<W, A>` | Compliance audit trails; structured logging |
 | [Workflow Stack](#the-workflow-stack) | `WithStatePath<S, A>` | `State<S, A>` | State machine transitions; stateful pipelines |
-| [Safe Recursion Stack](#the-safe-recursion-stack) | `TrampolinePath<A>` | `Trampoline<A>` | Stack-safe recursion; paginated aggregation |
+| [Safe Recursion Stack](#the-safe-recursion-stack) | `TrampolinePath<A>` | `Trampoline<A>` | Recursion as deep as your data, such as a walk over nested replies |
 
 ---
 
@@ -479,45 +479,44 @@ class OrderProcessor {
 
 ### The problem
 
-You are aggregating data from a paginated external API. Each page returns a "next cursor" if more data exists. A naive recursive implementation overflows the stack after a few thousand pages. The JVM does not support tail-call optimisation.
+A support ticket holds a tree of messages. Each is a `record Message(String text, List<Message> replies)`, and you need to count them all. Two people answering each other make the tree one level deeper every time, so your customers decide how deep it goes. A recursive method makes a call for each level, and a deep enough tree overflows the thread's stack.
 
 ### The solution
 
 <!-- verify -->
 ```java
-TrampolinePath<List<PageRecord>> fetchAllPages(String cursor, List<PageRecord> accumulated) {
-    Page page = api.fetch(cursor);
-    List<PageRecord> all = new ArrayList<>(accumulated);
-    all.addAll(page.records());
-
-    if (page.nextCursor() == null) {
-        return TrampolinePath.done(List.copyOf(all));           // base case
+TrampolinePath<Integer> countMessages(Message message) {
+    TrampolinePath<Integer> count = TrampolinePath.done(1);      // this message
+    for (Message reply : message.replies()) {
+        count = count.via(soFar ->                               // then each reply, held as a step
+            countMessages(reply).map(inReply -> soFar + inReply));
     }
-    return TrampolinePath.defer(                                // recursive case
-        () -> fetchAllPages(page.nextCursor(), all)             // no stack growth
-    );
+    return count;
 }
 
-// Safe even for millions of pages
-List<PageRecord> allRecords = fetchAllPages(initialCursor, List.of()).run();
+// run() takes the steps in one loop, so 100,000 levels need no more stack than ten
+int total = countMessages(ticket).run();
 ```
 
 ### When to use
 
-Paginated API aggregation, tree traversals, graph algorithms, recursive data transformations; any recursive algorithm that might exceed the JVM's stack depth. If your recursion depth is bounded to a small number (under a few hundred), plain recursion is fine.
+Reach for it when your data sets the depth of the recursion, as in a tree or a graph search, or when two functions call each other. If the depth stays under a few hundred, plain recursion is fine. [When to use `Trampoline`](../monads/trampoline_monad.md#when-to-use-trampoline) compares them.
+
+It is for computing, not for calling a service, since it has no way of its own to recover, retry or time out. To read a paginated API, use a [`VStreamPath`](../effect/path_vstream.md#in-use), which fetches a page only when something asks for it.
 
 ### The imperative alternative
 
 <!-- verify -->
 ```java
-// Without TrampolinePath: manual loop (works, but less composable)
-List<PageRecord> all = new ArrayList<>();
-String cursor = initialCursor;
-while (cursor != null) {
-    Page page = api.fetch(cursor);
-    all.addAll(page.records());
-    cursor = page.nextCursor();
+// Without TrampolinePath: a loop that keeps its own stack of messages still to count
+Deque<Message> waiting = new ArrayDeque<>(List.of(ticket));
+int total = 0;
+while (!waiting.isEmpty()) {
+    Message message = waiting.pop();
+    total++;
+    message.replies().forEach(waiting::push);
 }
+// Fine for a count; harder when a message's result needs its replies' results first
 ```
 
 ---

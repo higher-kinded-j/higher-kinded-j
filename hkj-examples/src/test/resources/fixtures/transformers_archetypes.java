@@ -8,7 +8,9 @@
 // src/test/resources/fixtures so an "unused import" cleanup cannot break fixtures
 // (see build.gradle.kts).
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Set;
 import org.higherkindedj.hkt.Monoid;
@@ -112,16 +114,7 @@ enum OrderStage {
 
 // --- Recursion stack ---
 
-record PageRecord(String id) {}
-
-record Page(List<PageRecord> records, String nextCursor) {}
-
-final class PagedApi {
-
-  Page fetch(String cursor) {
-    return new Page(List.of(new PageRecord(cursor)), null);
-  }
-}
+record Message(String text, List<Message> replies) {}
 
 // --- Combining archetypes ---
 
@@ -150,11 +143,10 @@ class Fixture {
 
   static final Catalog catalog = new Catalog();
 
-  static final PagedApi api = new PagedApi();
-
   static final SimpleLogger logger = new SimpleLogger();
 
-  static final String initialCursor = "cursor-0";
+  static final Message ticket =
+      new Message("My parcel is late", List.of(new Message("Which order?", List.of())));
 
   static final String key = "feature.flag";
 

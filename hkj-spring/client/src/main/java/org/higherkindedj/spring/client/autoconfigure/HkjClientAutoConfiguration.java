@@ -43,8 +43,8 @@ public class HkjClientAutoConfiguration implements BeanClassLoaderAware {
 
   /**
    * Default decoder factory backed by the application's Jackson mapper, applying any global {@code
-   * hkj.client.status-error-mappings}. Replaceable by defining your own {@link
-   * ResponseErrorDecoderFactory} bean.
+   * hkj.client.status-error-mappings} and the {@code @ErrorStatus} of a sealed error type's
+   * variants. Replaceable by defining your own {@link ResponseErrorDecoderFactory} bean.
    *
    * @param jsonMapper the application's Jackson 3.x mapper
    * @param properties the client configuration

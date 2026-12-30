@@ -8,6 +8,8 @@ import static org.higherkindedj.spring.client.ExchangeRetryTest.THREE_TIMES;
 import static org.higherkindedj.spring.client.ExchangeRetryTest.UNAVAILABLE;
 import static org.higherkindedj.spring.client.ExchangeRetryTest.response;
 
+import io.netty.handler.timeout.ReadTimeoutException;
+import io.netty.handler.timeout.WriteTimeoutException;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
@@ -163,6 +165,19 @@ class HkjHttpClientsTest {
 
       assertThat(HkjHttpClients.isTransportFailure(timedOut)).isTrue();
       assertThat(HkjHttpClients.isTransportFailure(leaseTimedOut)).isTrue();
+    }
+
+    @Test
+    @DisplayName("selects Netty's read and write timeouts, which are unchecked")
+    void selectsANettyTimeout() {
+      Throwable bodyStalled =
+          new RestClientException(
+              "Error while extracting response",
+              new IllegalStateException(ReadTimeoutException.INSTANCE));
+
+      assertThat(HkjHttpClients.isTransportFailure(bodyStalled)).isTrue();
+      assertThat(HkjHttpClients.isTransportFailure(ReadTimeoutException.INSTANCE)).isTrue();
+      assertThat(HkjHttpClients.isTransportFailure(WriteTimeoutException.INSTANCE)).isTrue();
     }
 
     @Test

@@ -11,6 +11,8 @@ import com.google.testing.compile.JavaFileObjects;
 import javax.annotation.processing.Processor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A type-use annotation is copied with the values its declaration wrote, where javapoet's own copy
@@ -53,6 +55,13 @@ class CopiedAnnotationValuesTest {
                 @Target(ElementType.TYPE_USE)
                 @interface Within {
                   Range value();
+                }
+
+                @Target(ElementType.TYPE_USE)
+                @interface Text {
+                  String value() default "";
+
+                  char mark() default ' ';
                 }
 
                 @%s
@@ -139,5 +148,29 @@ class CopiedAnnotationValuesTest {
         compilation,
         "com.example.ReadingFocus",
         "@Within(@Range(steps = {}, max = Double.POSITIVE_INFINITY)) Double> other()");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(
+      strings = {
+        "@Text(\"a\\u2028b\")",
+        "@Text(mark = '\\u2029')",
+        "@Text(\"\\udc00x\")",
+        "@Text(mark = '\\ud800')",
+        "@Text(\"caf\\u00e9\")"
+      })
+  @DisplayName("a character outside ASCII is written as its escape")
+  void characterOutsideAscii(String annotation) {
+    Compilation compilation =
+        compile(
+            new LensProcessor(),
+            "GenerateLenses",
+            "record Person(" + annotation + " String name) {}");
+
+    assertThat(compilation).succeeded();
+    assertGeneratedCodeContains(
+        compilation,
+        "com.example.PersonLenses",
+        "public static Lens<Person, " + annotation + " String> name()");
   }
 }

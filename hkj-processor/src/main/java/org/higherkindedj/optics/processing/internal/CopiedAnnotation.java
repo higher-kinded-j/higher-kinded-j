@@ -15,17 +15,20 @@ import javax.lang.model.util.SimpleAnnotationValueVisitor14;
 /**
  * An annotation written into generated source as its declaration wrote it.
  *
- * <p>javapoet's {@link AnnotationSpec#get(AnnotationMirror)} writes two values as source that says
- * something else, or nothing javac reads:
+ * <p>javapoet's {@link AnnotationSpec#get(AnnotationMirror)} writes three kinds of value as source
+ * that says something else, or nothing javac reads:
  *
  * <ul>
  *   <li>It leaves out an array written empty, which changes the annotation where the member's
  *       default is not empty, and does not compile where the member has no default.
  *   <li>It writes a {@code float} or {@code double} that is not finite as {@code NaN} or {@code
  *       Infinity}, which are names and not literals.
+ *   <li>It writes a character outside ASCII in a string or {@code char} as it is. A line separator
+ *       then cuts the literal in two, and a character the output's encoding lacks becomes {@code
+ *       ?}.
  * </ul>
  *
- * <p>{@link #specOf} keeps both, at any depth. hkj-spring's client processor writes its copies the
+ * <p>{@link #specOf} keeps each, at any depth. hkj-spring's client processor writes its copies the
  * same way, in its {@code AnnotationSpecs}; a change here belongs there too.
  *
  * @since 0.7.0
@@ -90,6 +93,16 @@ public final class CopiedAnnotation {
           }
 
           @Override
+          public CodeBlock visitString(String string, Void unused) {
+            return literal(value);
+          }
+
+          @Override
+          public CodeBlock visitChar(char character, Void unused) {
+            return literal(value);
+          }
+
+          @Override
           public CodeBlock visitFloat(float number, Void unused) {
             return Float.isFinite(number) ? written : notFinite(Float.class, number);
           }
@@ -100,6 +113,14 @@ public final class CopiedAnnotation {
           }
         },
         null);
+  }
+
+  /**
+   * A string or {@code char} as javac writes it in source, which escapes every character outside
+   * ASCII.
+   */
+  private static CodeBlock literal(AnnotationValue value) {
+    return CodeBlock.of("$L", value.toString());
   }
 
   /** The constant that names a value with no literal, on the class that boxes its type. */

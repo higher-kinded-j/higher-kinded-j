@@ -159,8 +159,9 @@ already draws a note, such as a `Box<?>`, gets no warning.
 
 The nested record may live in a dependency, provided that module ran hkj-processor: the navigator
 composes the `Focus` class the dependency published, whichever processor version built it. A
-dependency without the processor gives no navigator, and a field whose type is not on this
-module's compile classpath is left out of the navigator; the processor says which in a note.
+dependency without the processor gives no navigator, a field whose type is not on this module's
+compile classpath is left out of the navigator, and a target whose type parameter bounds need one
+gives no navigator; the processor says which in a note.
 
 ---
 
