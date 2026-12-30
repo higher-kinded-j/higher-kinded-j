@@ -327,6 +327,8 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **The market data example goes on when one exchange's feed fails, and reports it** ([#2248](https://github.com/higher-kinded-j/higher-kinded-j/pull/2248), [#2250](https://github.com/higher-kinded-j/higher-kinded-j/pull/2250)). It put `recoverWith` after `VStreamPar.merge`, which stops at the first failure, so one failed feed silently ended them all. It now recovers each feed before the merge, and reports a `FeedDisconnected`. If you copied it, move your `recoverWith` too. See [Resilient Feeds with `recoverWith`](../examples/market_alerts.md#step-8).
 - **The skills page gives lines for `AGENTS.md`** ([#1868](https://github.com/higher-kinded-j/higher-kinded-j/issues/1868)). Codex, Copilot, Cursor and Antigravity read the file. The lines tell an agent to write for the release in the build file, and where its documentation is. See [Telling an Agent Which Release to Write For](../tooling/claude_code_skills.md#agents-md).
 - **The glossary gains a VTask entry** ([#1240](https://github.com/higher-kinded-j/higher-kinded-j/issues/1240)). It says what a `VTask` is, how it differs from `IO`, and when to reach for it. See [VTask](../glossary/data-effects.md#vtask).
+- **The Stack Archetypes page uses `TrampolinePath` for a deep tree** ([#2262](https://github.com/higher-kinded-j/higher-kinded-j/pull/2262)). Its example read a paginated API, which that Path can't recover, retry or time out. The page now sends you to a [`VStreamPath`](../effect/path_vstream.md#in-use) for that, and [counts the messages in a support ticket](../transformers/archetypes.md#the-safe-recursion-stack) instead.
+
 ---
 
 ## Upgrading from 0.6.0 {#upgrading}

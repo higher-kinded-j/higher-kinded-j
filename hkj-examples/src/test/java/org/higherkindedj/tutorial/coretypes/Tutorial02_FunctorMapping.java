@@ -64,8 +64,8 @@ import org.junit.jupiter.api.Test;
  * </ul>
  *
  * <p>For the typeclass deep-dive see <a
- * href="../../../../../../../../../hkj-book/src/functional/functor.md">Functor</a> in the
- * Foundations chapter, including its "Things People Get Wrong" panel.
+ * href="../../../../../../../../hkj-book/src/functional/functor.md">Functor</a> in the Foundations
+ * chapter, including its "Things People Get Wrong" panel.
  */
 @DisplayName("Tutorial 02: Functor Mapping")
 public class Tutorial02_FunctorMapping {
