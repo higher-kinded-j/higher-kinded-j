@@ -273,6 +273,42 @@ The model holds the error as `left`, beside the response's `status` and its reas
 htmx 4 swaps every response but a 204 and a 304, so the panel for a missing step arrives at 404 and
 is swapped in like any other.
 
+## Show a mapper's errors beside a form's fields {#form-errors}
+
+A mapper's `parse` reports every problem with a form at once, each `FieldError` at the path of the
+field it is about. `BindingResults.reject` puts them in the `BindingResult` Spring made for the
+form, so `th:errors` shows each beside its field, as it shows Spring's own. It returns the errors it
+was given, to fit inside `mapLeft`, and the `Left` names the view that shows the form again, as
+[a `Left` that names its view](bean_validation_and_views.md#view-carrier) does:
+
+```java
+{{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleafexample/booking/BookingController.java:imports}}
+
+{{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleafexample/booking/BookingController.java:book}}
+```
+
+A post without htmx gets the whole page back, and htmx gets the form alone, both at the 422
+`FormRejected` gives itself. The form reads each field as any Spring form does:
+
+```html
+{{#include ../../../hkj-spring/thymeleaf-example/src/main/resources/templates/bookings.html:booking_form}}
+```
+
+- **A path is written as Spring writes one.** The parser's `["guests", "0", "email"]` becomes
+  `guests[0].email`, and `["notes", "diet"]` becomes `notes[diet]`, because `notes` is a `Map`.
+- **An error about the whole booking is a global error**, which `#fields.globalErrors()` lists. So
+  is an error at a path the form does not have. The parser reports that only 2 seats are left at
+  `seats`, a path of the booking, and the form shows "seats: only 2 seats are left".
+- **A message can be replaced for one path.** Every error has the code `invalid`, so
+  `invalid.booking.notes[diet]` in `messages.properties` replaces the parser's message for the diet
+  note. A `FieldError` has no code of its own, so a message cannot be replaced by which check failed.
+- **Give a record form's lists and maps a default.** A post that leaves one out gives the record a
+  `null`, and `th:field` cannot read through it: Spring cannot create a value inside a record.
+  `BookingForm`'s compact constructor gives each an empty one.
+
+htmx 4 swaps the 422 in like any other response. htmx 2 needs 422 allowed, as
+[the fine print](#the-fine-print) shows, or a rejection that gives itself 200.
+
 ## Run the showcase {#run-the-showcase}
 
 ```bash

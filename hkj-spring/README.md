@@ -312,7 +312,7 @@ hkj-spring/
 │   │   └── ErrorResponseHeaders            # Internal helper that copies carrier headers
 │   ├── web/validation/
 │   │   ├── BeanValidationExceptionResolver # A failed @Valid request -> the FieldError 422
-│   │   └── BindingResults                  # BindingResult -> Validated of located FieldErrors
+│   │   └── BindingResults                  # BindingResult <-> located FieldErrors, both ways
 │   ├── effect/
 │   │   ├── EnableEffectBoundary            # Auto-wire interpreters
 │   │   ├── Interpreter                     # Interpreter stereotype

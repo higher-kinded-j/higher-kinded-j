@@ -400,6 +400,15 @@ class UserForms {
 }
 ```
 
+Errors from a mapper go the other way. `BindingResults.reject(result, errors)` puts each `FieldError`
+in the form's `BindingResult` and returns the errors, so it fits in
+`mapLeft(errors -> new FormRejected(BindingResults.reject(result, errors), view))`. A path is
+written as Spring writes one (`guests[0].email`, and `notes[diet]` for a `Map`). An error with an
+empty path, or at a path the form does not have, becomes a global error, its path first. Every error
+has the code `invalid`, so `messages.properties` replaces a message by path
+(`invalid.booking.email`), never by which check failed. Give a record form's lists and maps an empty
+default in its compact constructor, or `th:field` cannot read through a post that left one out.
+
 ### EitherOrBothPath: Success That Still Carries Warnings
 
 `EitherOrBoth` is the inclusive-or: `Left` (fatal), `Right` (clean success), `Both` (success **plus**
