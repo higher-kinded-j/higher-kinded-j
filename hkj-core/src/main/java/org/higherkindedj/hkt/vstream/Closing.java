@@ -44,7 +44,8 @@ final class Closing {
    * close is suppressed onto the original failure, which the caller goes on to throw.
    */
   static void closeAfterFailure(VStream<?> stream, Throwable failure) {
-    runAfterFailure(stream.close(), failure);
+    // Called as the cleanup runs, since a close() written by hand can throw
+    runAfterFailure(() -> stream.close().execute(), failure);
   }
 
   /**

@@ -944,6 +944,56 @@ class VStreamCloseAndReplayTest {
   }
 
   @Nested
+  @DisplayName("A close() that throws is suppressed onto the failure it follows")
+  class ThrowingCloses {
+
+    /** A stream written by hand, whose {@code close()} throws instead of giving a failed task. */
+    private static VStream<Integer> throwingOnClose(VTask<VStream.Step<Integer>> pull) {
+      return new VStream<>() {
+        @Override
+        public VTask<Step<Integer>> pull() {
+          return pull;
+        }
+
+        @Override
+        public VTask<Unit> close() {
+          throw new IllegalStateException("close");
+        }
+      };
+    }
+
+    @Test
+    @DisplayName("a run fails with its pull's failure")
+    void aRunFailsWithItsPullsFailure() {
+      VStream<Integer> stream = throwingOnClose(VTask.fail(new IllegalStateException("pull")));
+
+      assertThatThrownBy(() -> stream.toList().run())
+          .hasMessage("pull")
+          .hasSuppressedException(new IllegalStateException("close"));
+    }
+
+    @Test
+    @DisplayName("recover still runs")
+    void recoverStillRuns() {
+      VStream<Integer> stream = throwingOnClose(VTask.fail(new IllegalStateException("pull")));
+
+      assertThat(stream.recover(_ -> -1).toList().run()).containsExactly(-1);
+    }
+
+    @Test
+    @DisplayName("two flatMap calls in a row fail with the function's failure")
+    void twoFlatMapsFailWithTheFunctionsFailure() {
+      VStream<Integer> tail = throwingOnClose(VTask.succeed(new VStream.Step.Done<>()));
+      VStream<Integer> stream = throwingOnClose(VTask.succeed(new VStream.Step.Emit<>(1, tail)));
+
+      assertThatThrownBy(
+              () -> stream.<Integer>flatMap(_ -> boom()).flatMap(VStream::of).toList().run())
+          .hasMessage("function failed")
+          .hasSuppressedException(new IllegalStateException("close"));
+    }
+  }
+
+  @Nested
   @DisplayName("closeAfterFailure, deprecated, closes a stream whose pull failed")
   @SuppressWarnings("removal") // the deprecated method is tested until it is removed
   class CloseAfterFailure {
