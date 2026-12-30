@@ -246,7 +246,7 @@ public class VStreamPathReturnValueHandler
                 } catch (Exception e) {
                   log.error("Failed to write timeout response", e);
                 }
-                recordError(() -> "timeout", 0);
+                recordError("timeout", 0);
               }
               // Settle the DeferredResult so Spring does not dispatch an
               // AsyncRequestTimeoutException onto the committed response.
@@ -365,7 +365,7 @@ public class VStreamPathReturnValueHandler
                           output,
                           () -> {
                             recordError(
-                                () -> OutcomeRecorder.errorType(writerFailure), elementCount.get());
+                                OutcomeRecorder.errorType(writerFailure), elementCount.get());
                             deferredResult.setResult(null);
                           });
                       return;
@@ -408,13 +408,13 @@ public class VStreamPathReturnValueHandler
                           afterWriter(output, () -> reportStopped(true, elementCount.get(), e));
                           return;
                         }
-                        recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
+                        recordError(OutcomeRecorder.errorType(e), elementCount.get());
                         outcomeRecorded = true;
                         deferredResult.setResult(null);
                       } else {
                         // First-pull failure on an uncommitted response we own → failure status.
                         // Settle normally so Spring's async error dispatch does not reset the body.
-                        recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
+                        recordError(OutcomeRecorder.errorType(e), elementCount.get());
                         outcomeRecorded = true;
                         int status =
                             FailureLog.failed(
@@ -436,7 +436,7 @@ public class VStreamPathReturnValueHandler
                           output,
                           () -> {
                             if (unrecorded) {
-                              recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
+                              recordError(OutcomeRecorder.errorType(e), elementCount.get());
                             }
                             deferredResult.setErrorResult(e);
                           });
@@ -797,11 +797,10 @@ public class VStreamPathReturnValueHandler
         });
   }
 
-  /** Names the error as it records it, so that a failure to name it goes no further either. */
-  private void recordError(Supplier<String> errorType, long elements) {
+  private void recordError(String errorType, long elements) {
     outcomes.recording(
         metrics -> {
-          metrics.recordVStreamError(errorType.get());
+          metrics.recordVStreamError(errorType);
           metrics.recordVStreamElements(elements);
         });
   }
