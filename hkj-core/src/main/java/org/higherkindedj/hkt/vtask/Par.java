@@ -11,6 +11,8 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.function.Function4;
+import org.higherkindedj.hkt.util.Cleanup;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 import org.jspecify.annotations.Nullable;
 
@@ -37,6 +39,11 @@ import org.jspecify.annotations.Nullable;
  * <p><b>Error handling:</b> Most operations use fail-fast semantics - if any task fails, the entire
  * operation fails and other tasks are cancelled. The {@link #race(List)} operation returns the
  * first successful result or fails if all tasks fail.
+ *
+ * <p>When a task is cancelled and its cleanup throws, that cleanup failure is carried as a
+ * suppressed exception on the failure the run throws. A run that succeeds still returns its value;
+ * a loser's cleanup failure is dropped when the run has a decided result (as in {@code race} or
+ * {@code Scope.anySucceed()}).
  *
  * <p><b>Example:</b>
  *
@@ -76,7 +83,8 @@ public final class Par {
    * Executes two tasks in parallel and combines their results into a tuple-like record.
    *
    * <p>Both tasks are forked simultaneously in one scope. If either task fails, the entire
-   * operation fails and the other task is cancelled.
+   * operation fails and the other task is cancelled. A cancelled task's cleanup failure is carried
+   * as a suppressed exception on the failure the run throws.
    *
    * @param <A> The type of the first task's result.
    * @param <B> The type of the second task's result.
@@ -90,13 +98,24 @@ public final class Par {
     Objects.requireNonNull(taskB, "taskB cannot be null");
 
     return () -> {
-      try (var scope = ScopeEngine.current().open()) {
-        var subtaskA = scope.fork(checked(taskA));
-        var subtaskB = scope.fork(checked(taskB));
-
-        scope.join();
-
-        return new Tuple2<>(subtaskA.get(), subtaskB.get());
+      List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+      var scope = ScopeEngine.current().open();
+      Throwable primary = null;
+      try {
+        var subtaskA = scope.fork(checked(taskA, failures));
+        var subtaskB = scope.fork(checked(taskB, failures));
+        try {
+          scope.join();
+          return new Tuple2<>(subtaskA.get(), subtaskB.get());
+        } catch (Throwable t) {
+          primary = t;
+          throw t;
+        }
+      } finally {
+        scope.close();
+        if (primary != null) {
+          carryCancelledFailures(failures, primary);
+        }
       }
     };
   }
@@ -105,7 +124,8 @@ public final class Par {
    * Executes three tasks in parallel and combines their results into a tuple-like record.
    *
    * <p>All tasks are forked simultaneously in one scope. If any task fails, the entire operation
-   * fails and the other tasks are cancelled.
+   * fails and the other tasks are cancelled. A cancelled task's cleanup failure is carried as a
+   * suppressed exception on the failure the run throws.
    *
    * @param <A> The type of the first task's result.
    * @param <B> The type of the second task's result.
@@ -123,14 +143,25 @@ public final class Par {
     Objects.requireNonNull(taskC, "taskC cannot be null");
 
     return () -> {
-      try (var scope = ScopeEngine.current().open()) {
-        var subtaskA = scope.fork(checked(taskA));
-        var subtaskB = scope.fork(checked(taskB));
-        var subtaskC = scope.fork(checked(taskC));
-
-        scope.join();
-
-        return new Tuple3<>(subtaskA.get(), subtaskB.get(), subtaskC.get());
+      List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+      var scope = ScopeEngine.current().open();
+      Throwable primary = null;
+      try {
+        var subtaskA = scope.fork(checked(taskA, failures));
+        var subtaskB = scope.fork(checked(taskB, failures));
+        var subtaskC = scope.fork(checked(taskC, failures));
+        try {
+          scope.join();
+          return new Tuple3<>(subtaskA.get(), subtaskB.get(), subtaskC.get());
+        } catch (Throwable t) {
+          primary = t;
+          throw t;
+        }
+      } finally {
+        scope.close();
+        if (primary != null) {
+          carryCancelledFailures(failures, primary);
+        }
       }
     };
   }
@@ -155,14 +186,25 @@ public final class Par {
     Objects.requireNonNull(combiner, "combiner cannot be null");
 
     return () -> {
-      try (var scope = ScopeEngine.current().open()) {
-        var subtaskA = scope.fork(checked(taskA));
-        var subtaskB = scope.fork(checked(taskB));
-
-        scope.join();
-
-        return Objects.requireNonNull(
-            combiner.apply(subtaskA.get(), subtaskB.get()), "combiner must not return null");
+      List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+      var scope = ScopeEngine.current().open();
+      Throwable primary = null;
+      try {
+        var subtaskA = scope.fork(checked(taskA, failures));
+        var subtaskB = scope.fork(checked(taskB, failures));
+        try {
+          scope.join();
+          return Objects.requireNonNull(
+              combiner.apply(subtaskA.get(), subtaskB.get()), "combiner must not return null");
+        } catch (Throwable t) {
+          primary = t;
+          throw t;
+        }
+      } finally {
+        scope.close();
+        if (primary != null) {
+          carryCancelledFailures(failures, primary);
+        }
       }
     };
   }
@@ -193,16 +235,27 @@ public final class Par {
     Objects.requireNonNull(combiner, "combiner cannot be null");
 
     return () -> {
-      try (var scope = ScopeEngine.current().open()) {
-        var subtaskA = scope.fork(checked(taskA));
-        var subtaskB = scope.fork(checked(taskB));
-        var subtaskC = scope.fork(checked(taskC));
-
-        scope.join();
-
-        return Objects.requireNonNull(
-            combiner.apply(subtaskA.get(), subtaskB.get(), subtaskC.get()),
-            "combiner must not return null");
+      List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+      var scope = ScopeEngine.current().open();
+      Throwable primary = null;
+      try {
+        var subtaskA = scope.fork(checked(taskA, failures));
+        var subtaskB = scope.fork(checked(taskB, failures));
+        var subtaskC = scope.fork(checked(taskC, failures));
+        try {
+          scope.join();
+          return Objects.requireNonNull(
+              combiner.apply(subtaskA.get(), subtaskB.get(), subtaskC.get()),
+              "combiner must not return null");
+        } catch (Throwable t) {
+          primary = t;
+          throw t;
+        }
+      } finally {
+        scope.close();
+        if (primary != null) {
+          carryCancelledFailures(failures, primary);
+        }
       }
     };
   }
@@ -211,7 +264,8 @@ public final class Par {
    * Executes four tasks in parallel and applies a combining function to their results.
    *
    * <p>All four are forked in one scope, so the first failure cancels the other three at once. The
-   * task ends, with that failure, once they have stopped.
+   * task ends, with that failure, once they have stopped. A cancelled task's cleanup failure is
+   * carried as a suppressed exception on the failure the run throws.
    *
    * @param <A> The type of the first task's result.
    * @param <B> The type of the second task's result.
@@ -240,17 +294,28 @@ public final class Par {
     Objects.requireNonNull(combiner, "combiner cannot be null");
 
     return () -> {
-      try (var scope = ScopeEngine.current().open()) {
-        var subtaskA = scope.fork(checked(taskA));
-        var subtaskB = scope.fork(checked(taskB));
-        var subtaskC = scope.fork(checked(taskC));
-        var subtaskD = scope.fork(checked(taskD));
-
-        scope.join();
-
-        return Objects.requireNonNull(
-            combiner.apply(subtaskA.get(), subtaskB.get(), subtaskC.get(), subtaskD.get()),
-            "combiner must not return null");
+      List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+      var scope = ScopeEngine.current().open();
+      Throwable primary = null;
+      try {
+        var subtaskA = scope.fork(checked(taskA, failures));
+        var subtaskB = scope.fork(checked(taskB, failures));
+        var subtaskC = scope.fork(checked(taskC, failures));
+        var subtaskD = scope.fork(checked(taskD, failures));
+        try {
+          scope.join();
+          return Objects.requireNonNull(
+              combiner.apply(subtaskA.get(), subtaskB.get(), subtaskC.get(), subtaskD.get()),
+              "combiner must not return null");
+        } catch (Throwable t) {
+          primary = t;
+          throw t;
+        }
+      } finally {
+        scope.close();
+        if (primary != null) {
+          carryCancelledFailures(failures, primary);
+        }
       }
     };
   }
@@ -259,9 +324,9 @@ public final class Par {
    * Races multiple tasks, returning the result of the first one to complete successfully.
    *
    * <p>All tasks are started in parallel. As soon as one task completes successfully, its result is
-   * returned and other tasks are cancelled. If all tasks fail, the first failure is thrown. The
-   * list is copied when this method is called, so changing it afterwards does not change what a run
-   * races.
+   * returned and other tasks are cancelled. If all tasks fail, the first failure is thrown. A
+   * cancelled task's cleanup failure is carried as a suppressed exception when the run throws a
+   * failure. When the run succeeds, a loser's cleanup failure is dropped.
    *
    * @param <A> The type of the tasks' results.
    * @param tasks The list of tasks to race. Must not be null or empty, and must not contain nulls.
@@ -276,13 +341,24 @@ public final class Par {
     }
 
     return () -> {
-      try (var scope =
-          ScopeEngine.current().open(ScopeEngine.Joiner.<A>anySuccessfulResultOrThrow())) {
+      List<Throwable> failures = new ArrayList<>();
+      var scope = ScopeEngine.current().open(ScopeEngine.Joiner.<A>anySuccessfulResultOrThrow());
+      Throwable primary = null;
+      try {
         for (VTask<A> task : racing) {
-          scope.fork(checked(task));
+          scope.fork(checked(task, failures));
         }
-
-        return scope.join();
+        try {
+          return scope.join();
+        } catch (Throwable t) {
+          primary = t;
+          throw t;
+        }
+      } finally {
+        scope.close();
+        if (primary != null) {
+          carryCancelledFailures(failures, primary);
+        }
       }
     };
   }
@@ -291,8 +367,8 @@ public final class Par {
    * Executes all tasks in parallel and collects their results into a list.
    *
    * <p>All tasks are forked simultaneously. If any task fails, the entire operation fails and other
-   * tasks are cancelled. Results are collected in the same order as the input tasks. The list is
-   * copied when this method is called, so changing it afterwards does not change what a run forks.
+   * tasks are cancelled. Results are collected in the same order as the input tasks. A cancelled
+   * task's cleanup failure is carried as a suppressed exception on the failure the run throws.
    *
    * @param <A> The type of the tasks' results.
    * @param tasks The list of tasks to execute. Must not be null or contain nulls.
@@ -307,20 +383,33 @@ public final class Par {
     }
 
     return () -> {
-      try (var scope = ScopeEngine.current().open()) {
+      List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+      var scope = ScopeEngine.current().open();
+      Throwable primary = null;
+      try {
         List<ScopeEngine.Subtask<A>> subtasks = new ArrayList<>(forking.size());
 
         for (VTask<A> task : forking) {
-          subtasks.add(scope.fork(checked(task)));
+          subtasks.add(scope.fork(checked(task, failures)));
         }
 
-        scope.join();
+        try {
+          scope.join();
 
-        List<A> results = new ArrayList<>(subtasks.size());
-        for (var subtask : subtasks) {
-          results.add(subtask.get());
+          List<A> results = new ArrayList<>(subtasks.size());
+          for (var subtask : subtasks) {
+            results.add(subtask.get());
+          }
+          return Collections.unmodifiableList(results);
+        } catch (Throwable t) {
+          primary = t;
+          throw t;
         }
-        return Collections.unmodifiableList(results);
+      } finally {
+        scope.close();
+        if (primary != null) {
+          carryCancelledFailures(failures, primary);
+        }
       }
     };
   }
@@ -329,8 +418,8 @@ public final class Par {
    * Applies a function to each element in a list and executes the resulting tasks in parallel.
    *
    * <p>This is equivalent to mapping a function over a list to produce tasks, then executing all
-   * tasks in parallel with {@link #all(List)}. The list is copied when this method is called, so
-   * changing it afterwards does not change what a run processes.
+   * tasks in parallel with {@link #all(List)}. A cancelled task's cleanup failure is carried as a
+   * suppressed exception on the failure the run throws.
    *
    * @param <A> The type of elements in the input list.
    * @param <B> The type of results from the tasks.
@@ -350,22 +439,35 @@ public final class Par {
     }
 
     return () -> {
-      try (var scope = ScopeEngine.current().open()) {
+      List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+      var scope = ScopeEngine.current().open();
+      Throwable primary = null;
+      try {
         List<ScopeEngine.Subtask<B>> subtasks = new ArrayList<>(processing.size());
 
         for (A item : processing) {
           VTask<B> task = f.apply(item);
           Objects.requireNonNull(task, () -> NULL_TASK + item);
-          subtasks.add(scope.fork(checked(task)));
+          subtasks.add(scope.fork(checked(task, failures)));
         }
 
-        scope.join();
+        try {
+          scope.join();
 
-        List<B> results = new ArrayList<>(subtasks.size());
-        for (var subtask : subtasks) {
-          results.add(subtask.get());
+          List<B> results = new ArrayList<>(subtasks.size());
+          for (var subtask : subtasks) {
+            results.add(subtask.get());
+          }
+          return Collections.unmodifiableList(results);
+        } catch (Throwable t) {
+          primary = t;
+          throw t;
         }
-        return Collections.unmodifiableList(results);
+      } finally {
+        scope.close();
+        if (primary != null) {
+          carryCancelledFailures(failures, primary);
+        }
       }
     };
   }
@@ -375,8 +477,40 @@ public final class Par {
    * the subtask fails as it would on any other failure.
    */
   private static <A> Callable<A> checked(VTask<A> task) {
+    return checked(task, null);
+  }
+
+  /**
+   * The task as a callable for a scope, refusing null and recording every failure in {@code
+   * failures} so the run can carry cancelled subtasks' cleanup failures as suppressed exceptions.
+   */
+  private static <A> Callable<A> checked(VTask<A> task, @Nullable List<Throwable> failures) {
     VTask<A> refusingNull = () -> Objects.requireNonNull(task.execute(), NULL_TASK_RESULT);
-    return refusingNull.asCallable();
+    VTask<A> recording =
+        failures == null
+            ? refusingNull
+            : () -> {
+              try {
+                return refusingNull.execute();
+              } catch (Throwable t) {
+                failures.add(t);
+                throw t;
+              }
+            };
+    return recording.asCallable();
+  }
+
+  /**
+   * Adds each recorded failure that is not a cancellation echo as suppressed onto {@code primary}.
+   * A cancellation echo is an {@link InterruptedException}, bare or wrapped in a {@link
+   * VTaskExecutionException}.
+   */
+  private static void carryCancelledFailures(List<Throwable> failures, Throwable primary) {
+    for (Throwable failure : failures) {
+      if (!Interrupts.isInterrupt(failure)) {
+        Cleanup.suppress(primary, failure);
+      }
+    }
   }
 
   private static <A> List<VTask<A>> copyOfTasks(List<VTask<A>> tasks) {

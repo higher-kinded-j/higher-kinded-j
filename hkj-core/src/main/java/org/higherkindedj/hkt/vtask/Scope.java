@@ -4,6 +4,7 @@ package org.higherkindedj.hkt.vtask;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeoutException;
@@ -12,6 +13,7 @@ import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.trymonad.Try;
+import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
@@ -55,6 +57,13 @@ import org.jspecify.annotations.Nullable;
  *     .fork(slowTask2())
  *     .join();
  * }</pre>
+ *
+ * <h2>Cancelled-task cleanup failures</h2>
+ *
+ * <p>When a task is cancelled and its cleanup throws, that cleanup failure is carried as a
+ * suppressed exception on the failure the run throws. A run that succeeds still returns its value;
+ * a loser's cleanup failure is dropped when the run has a decided result (as in {@code race} or
+ * {@code Scope.anySucceed()}).
  *
  * <h2>Running a Scope Again</h2>
  *
@@ -263,18 +272,32 @@ public final class Scope<T, R> {
    */
   public VTask<R> join() {
     return () -> {
-      try (var scope =
-          ScopeEngine.current().<T, R>open(new OwnExpiry<>(joiner.joiner()), timeout, name)) {
+      List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+      Throwable toThrow = null;
+      var scope = ScopeEngine.current().<T, R>open(new OwnExpiry<>(joiner.joiner()), timeout, name);
+      try {
         for (VTask<? extends T> task : tasks) {
-          scope.fork(task.asCallable());
+          scope.fork(recorded(task, failures).asCallable());
         }
-        return scope.join();
+        try {
+          return scope.join();
+        } catch (Throwable t) {
+          toThrow = t;
+          throw t;
+        }
       } catch (SubtaskExpired carried) {
+        toThrow = carried.expired;
         throw carried.expired;
       } catch (ScopeEngine.Expired e) {
         TimeoutException timedOut = new TimeoutException("Scope timed out after " + timeout);
         timedOut.initCause(e);
+        toThrow = timedOut;
         throw timedOut;
+      } finally {
+        scope.close();
+        if (toThrow != null) {
+          carryCancelledFailures(failures, toThrow);
+        }
       }
     };
   }
@@ -324,6 +347,34 @@ public final class Scope<T, R> {
       Thread.currentThread().interrupt();
     }
     return failure;
+  }
+
+  /**
+   * Wraps {@code task} so that every failure is recorded in {@code failures}, allowing the run to
+   * carry cancelled subtasks' cleanup failures as suppressed exceptions.
+   */
+  private static <A> VTask<A> recorded(VTask<A> task, List<Throwable> failures) {
+    return () -> {
+      try {
+        return task.execute();
+      } catch (Throwable t) {
+        failures.add(t);
+        throw t;
+      }
+    };
+  }
+
+  /**
+   * Adds each recorded failure that is not a cancellation echo as suppressed onto {@code primary}.
+   * A cancellation echo is an {@link InterruptedException}, bare or wrapped in a {@link
+   * VTaskExecutionException}.
+   */
+  private static void carryCancelledFailures(List<Throwable> failures, Throwable primary) {
+    for (Throwable failure : failures) {
+      if (!Interrupts.isInterrupt(failure)) {
+        Cleanup.suppress(primary, failure);
+      }
+    }
   }
 
   /**
