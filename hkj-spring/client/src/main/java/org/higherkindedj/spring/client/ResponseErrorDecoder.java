@@ -11,9 +11,9 @@ import org.higherkindedj.hkt.maybe.Maybe;
  * Client-side inverse of the server's error-response encoding (a status code plus the {@code
  * {"success":false,"error":…}} body): maps a failed HTTP response back into a typed error {@code
  * E}. A status named by {@link OnStatus} or {@code hkj.client.status-error-mappings} decodes into
- * the error type it names, and any other status into the method's declared error type. The decoder
- * does not read a server-side {@code @ErrorStatus} on a shared error type, so a status that should
- * decode into one variant needs one of those mappings.
+ * the error type it names, and any other status into the method's declared error type. Where that
+ * type is sealed and Jackson cannot read it itself, a status that exactly one variant declares with
+ * {@code @ErrorStatus} decodes into that variant, as {@link JsonResponseErrorDecoderFactory} says.
  *
  * <p>Where the server turns a typed error into a status code plus that body, a decoder turns the
  * response back into the error so the typed error channel is preserved across services. Decoders

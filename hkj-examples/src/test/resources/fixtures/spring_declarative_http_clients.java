@@ -33,6 +33,7 @@ import org.higherkindedj.spring.client.Idempotent;
 import org.higherkindedj.spring.client.OnStatus;
 import org.higherkindedj.spring.client.OnUndecodable;
 import org.higherkindedj.spring.client.ResponseErrorDecodeException;
+import org.higherkindedj.spring.http.ErrorStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;

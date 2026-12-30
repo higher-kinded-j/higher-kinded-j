@@ -346,7 +346,7 @@ Reports the error rates of `VTaskPath` and `VStreamPath` responses, read from th
 
 The threshold is `hkj.virtual-threads.health-error-threshold`, 0.5 by default.
 
-A stream cut off once its response had started, by its timeout or by its client going away, did not fail: an endless stream ends no other way. It counts neither as a success nor as an error here, and shows as `vstream.abortedCount`. The `vstream` figures at `/actuator/hkj` still include it in `errorCount`. A stream that answered 504 is an error in both, as a `VTaskPath` that did is.
+A stream cut off once its response had started, by its timeout, by its client going away or by the application shutting down, did not fail: an endless stream ends no other way. It counts neither as a success nor as an error here, and shows as `vstream.abortedCount`. The `vstream` figures at `/actuator/hkj` still include it in `errorCount`. A stream that answered 504 is an error in both, as a `VTaskPath` that did is.
 
 #### Health Response
 
@@ -543,13 +543,14 @@ Track SSE streaming operations on virtual threads with element counts.
 - Track VStream error rates
 - Measure average elements per stream
 
-`error_type` is the simple class name of the exception that ended the stream. A checked exception arrives wrapped, so its type is `VTaskExecutionException`. An anonymous class has no simple name, so it takes its full one. Three types are not exceptions:
+`error_type` is the simple class name of the exception that ended the stream. A checked exception arrives wrapped, so its type is `VTaskExecutionException`. An anonymous class has no simple name, so it takes its full one. Four types are not exceptions:
 
 - `timeout`: the stream timed out before its response started, and the client got a 504.
 - `StreamAborted`: the request timed out later, or completed, before the stream ended.
 - `ClientDisconnected`: the client had gone when the stream wrote.
+- `ApplicationShutdown`: the application shut down before the stream ended.
 
-A healthy endless stream ends in one of the last two, which `hkj.vstream.aborted` counts as well. Leave them out of an alert, as the last query below does.
+A healthy endless stream ends in one of the last three, which `hkj.vstream.aborted` counts as well. Leave them out of an alert, as the last query below does.
 
 **Example Queries:**
 
@@ -568,7 +569,7 @@ rate(hkj_vstream_elements_count[5m])
 sum by (error_type) (hkj_vstream_errors_total)
 
 # Streams that failed, without those that only ended with their request
-sum(rate(hkj_vstream_errors_total{error_type!~"StreamAborted|ClientDisconnected"}[5m]))
+sum(rate(hkj_vstream_errors_total{error_type!~"StreamAborted|ClientDisconnected|ApplicationShutdown"}[5m]))
 ```
 
 ## Health Checks

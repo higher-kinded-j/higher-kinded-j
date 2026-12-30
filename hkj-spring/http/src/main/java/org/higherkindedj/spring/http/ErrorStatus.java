@@ -44,7 +44,9 @@ import org.jspecify.annotations.NullMarked;
  * <p>This annotation, {@link HttpStatusCarrier} and {@link HttpHeaderCarrier} are in {@code
  * hkj-spring-boot-http}, which depends on nothing from Spring. A shared API module, holding the
  * error types that a service returns and its callers decode, can therefore declare their statuses
- * without the server's auto-configuration, which reads them.
+ * without the server's auto-configuration, which reads them. A generated {@code @HkjHttpClient}
+ * reads this annotation too: where Jackson cannot read a sealed error type itself, a status that
+ * exactly one variant declares decodes into that variant.
  *
  * <p>The value must be a three-digit code from 100 to 999. Any other value fails the response it
  * would decide, and the {@link IllegalStateException} names the error type.

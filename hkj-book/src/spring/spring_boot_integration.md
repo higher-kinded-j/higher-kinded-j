@@ -683,10 +683,11 @@ public VStreamPath<User> streamUsers() {
 4. A completion event is sent when the stream ends
 5. On error, an SSE error event is sent
 6. If the request times out, the client disconnects or an element fails to serialise, the stream is closed, so its finalisers run
+7. When the application starts to shut down, each open stream ends with an SSE `error` event, so a browser's `EventSource` connects again to whichever server answers next. A stream that has sent nothing receives 503.
 
 The stream serialises events on its virtual thread and hands them to a separate virtual thread for writing. The queue holds up to 32 frames, with a frame possibly being prepared and another being written. The writer flushes when the queue drains or after 32 frames, and writes the completion or error frame after the preceding events. A disconnect is detected on a write or flush, or when the container ends the request. Network buffering can allow arbitrarily many further pulls after the client leaves and before the disconnect is detected. Once stopped, the stream discards queued frames and interrupts a pull in progress. A write already in progress may finish after the request ends.
 
-A timeout interrupts a pull still waiting for the next element. Let that interrupt end the pull: one that catches it and waits on keeps the stream open. A client that leaves a quiet stream is noticed only when the stream next writes, so without a timeout the stream stays open until then.
+A timeout or a shutdown interrupts a pull still waiting for the next element. Let that interrupt end the pull: one that catches it and waits on keeps the stream open. A write already in progress is never interrupted, so a client that stops reading can still hold up shutdown. Set `hkj.virtual-threads.end-streams-on-shutdown` to `false` to let a stream that ends by itself finish. A client that leaves a quiet stream is noticed only when the stream next writes, so without a timeout the stream stays open until then.
 
 #### Parameterised Streams
 
@@ -722,6 +723,7 @@ Leave the names `complete` and `error` to the starter, which ends a stream with 
 - No WebFlux, no Reactor, no Flux: just imperative code that streams
 - Pull-based with natural backpressure via virtual thread blocking
 - Configurable stream timeout via `hkj.virtual-threads.stream-timeout-ms`
+- Open streams end when the application shuts down, unless `hkj.virtual-threads.end-streams-on-shutdown` is set to `false`
 
 ---
 
@@ -816,7 +818,7 @@ All ten Effect Path handlers honour `@ResponseStatus` consistently. A success ho
 Every `Left` value emitted by an `EitherPath` (or raw `Either`) or `EitherOrBothPath` handler gets its status from the first rule that answers, in the order [Error Type to HTTP Status Mapping](#error-type-http-status-mapping) lists. The error can declare its status itself, an `ErrorStatusResolver` bean can place it, or the `ErrorStatusCodeStrategy` bean decides from the class name.
 
 ~~~admonish tip title="The other side of this mapping"
-This encodes a typed error into a status code. A service that calls this endpoint can decode it straight back into a typed error with [`@HkjHttpClient`](declarative_http_clients.md). Its `hkj.client.status-error-mappings` is the client-side analogue of the [property-driven mappings](#property-driven-mappings). The client does not read `@ErrorStatus`, so map those statuses on the client with `@OnStatus` or that table.
+This encodes a typed error into a status code. A service that calls this endpoint can decode it straight back into a typed error with [`@HkjHttpClient`](declarative_http_clients.md). Its `hkj.client.status-error-mappings` is the client-side analogue of the [property-driven mappings](#property-driven-mappings). A client that shares a sealed error type reads its `@ErrorStatus` too, and [decodes that status into the variant](declarative_http_clients.md#status-picks-the-variant). A status that a resolver or a mapping decides needs `@OnStatus` or that table on the client.
 ~~~
 
 #### Declared on the error type
@@ -1081,6 +1083,7 @@ hkj:
   virtual-threads:
     default-timeout-ms: 30000          # VTaskPath response timeout (default: 30s)
     stream-timeout-ms: 60000           # VStream timeout (default: 60s, 0 = no timeout)
+    end-streams-on-shutdown: true      # End open streams when the application closes
 ```
 
 For complete configuration options, see [hkj-spring/CONFIGURATION.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/CONFIGURATION.md).

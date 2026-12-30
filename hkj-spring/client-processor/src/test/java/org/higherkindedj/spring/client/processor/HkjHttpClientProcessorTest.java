@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
@@ -598,6 +599,45 @@ class HkjHttpClientProcessorTest {
           .containsMatch(
               "@Range\\(\\s*min = Double\\.NEGATIVE_INFINITY,\\s*max = Double\\.POSITIVE_INFINITY,"
                   + "\\s*steps = \\{\\s*0\\.5f,\\s*Float\\.NaN,\\s*Float\\.POSITIVE_INFINITY\\s*}\\s*\\)");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          "@Text(\"a\\u2028b\")",
+          "@Text(mark = '\\u2029')",
+          "@Text(\"\\udc00x\")",
+          "@Text(mark = '\\ud800')",
+          "@Text(\"caf\\u00e9\")"
+        })
+    @DisplayName("a character outside ASCII is copied as its escape")
+    void characterOutsideAscii(String annotation) {
+      Compilation compilation =
+          compile(
+              JavaFileObjects.forSourceLines(
+                  "com.example.Text",
+                  "package com.example;",
+                  "import java.lang.annotation.ElementType;",
+                  "import java.lang.annotation.Target;",
+                  "@Target(ElementType.METHOD)",
+                  "public @interface Text { String value() default \"\"; char mark() default ' '; }"),
+              userApi(
+                  "  @GetExchange(\"/{id}\")",
+                  "  " + annotation,
+                  "  EitherPath<UserError, UserDto> getUser(@PathVariable String id);"),
+              USER_DTO,
+              USER_ERROR);
+
+      // Each generated file is compiled here too, so a literal cut in two fails the build.
+      assertThat(compilation).succeeded();
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiHttpExchange")
+          .contentsAsUtf8String()
+          // javapoet gives a named member a line of its own
+          .containsMatch(
+              "@Text\\(\\s*"
+                  + Pattern.quote(annotation.substring("@Text(".length(), annotation.length() - 1))
+                  + "\\s*\\)");
     }
 
     @Test
