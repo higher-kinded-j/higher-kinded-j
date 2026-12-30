@@ -165,6 +165,8 @@ public final class BindingResults {
    *       so a {@code messages.properties} entry such as {@code invalid.booking.email} replaces the
    *       message for that path. A {@code FieldError} has no code of its own, so a message can be
    *       replaced by path, not by which check failed.
+   *   <li>An error {@code result} already holds is not added again. A handler can go from {@link
+   *       #toValidated} to a mapper's {@code parse} and reject the errors of whichever failed.
    * </ul>
    *
    * @param result the binding result of the object the errors are about, such as the {@code
@@ -177,7 +179,11 @@ public final class BindingResults {
   public static <E extends Iterable<FieldError>> E reject(Errors result, E errors) {
     Objects.requireNonNull(result, "result must not be null");
     Objects.requireNonNull(errors, "errors must not be null");
+    List<FieldError> present = fieldErrors(result);
     for (FieldError error : errors) {
+      if (present.contains(error)) {
+        continue;
+      }
       String field = propertyPath(result, error.path());
       if (field.isEmpty()) {
         result.reject(ERROR_CODE, error.message());

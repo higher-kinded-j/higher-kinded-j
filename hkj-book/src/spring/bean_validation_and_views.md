@@ -293,7 +293,8 @@ nothing from Spring, so an error type in a shared module can implement it.
 
 Errors from a mapper, rather than from Bean Validation, go the other way: `BindingResults.reject`
 puts them in the form's `BindingResult`, as [Thymeleaf and htmx](thymeleaf_and_htmx.md#form-errors)
-shows.
+shows. A handler can use both, `toValidated` and then the mapper, and reject the errors of whichever
+failed: `reject` does not add an error the `BindingResult` already holds.
 
 ~~~admonish tip title="You can ship now"
 A REST endpoint answers a failed `@Valid` request with the located 422, and a page controller

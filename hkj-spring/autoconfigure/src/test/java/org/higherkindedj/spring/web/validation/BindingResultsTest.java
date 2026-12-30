@@ -355,6 +355,35 @@ class BindingResultsTest {
     }
 
     @Test
+    @DisplayName("does not add an error the result already holds")
+    void alreadyThere() {
+      BindingResult result = bookingResult();
+      result.rejectValue("name", "NotBlank", "must not be blank");
+
+      BindingResults.reject(
+          result,
+          List.of(
+              new FieldError(List.of("name"), "must not be blank"),
+              new FieldError(List.of("name"), "at most 5 characters")));
+
+      assertThat(result.getFieldErrors("name"))
+          .extracting(ObjectError::getDefaultMessage)
+          .containsExactly("must not be blank", "at most 5 characters");
+    }
+
+    @Test
+    @DisplayName("takes back the errors of a record Spring could not construct")
+    void notConstructed() {
+      BindingResult result = new BeanPropertyBindingResult(null, "booking");
+      result.addError(
+          new org.springframework.validation.FieldError("booking", "email", "must not be blank"));
+      List<FieldError> errors = BindingResults.fieldErrors(result);
+
+      assertThat(BindingResults.reject(result, errors)).isSameAs(errors);
+      assertThat(BindingResults.fieldErrors(result)).isEqualTo(errors);
+    }
+
+    @Test
     @DisplayName("refuses a null result or null errors")
     void nulls() {
       assertThatThrownBy(() -> BindingResults.reject(null, List.<FieldError>of()))
