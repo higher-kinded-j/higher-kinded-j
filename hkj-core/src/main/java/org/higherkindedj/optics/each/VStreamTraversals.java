@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.each;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Applicative;
@@ -11,15 +10,15 @@ import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.optics.Traversal;
-import org.higherkindedj.optics.util.IndexedTraversals;
+import org.higherkindedj.optics.util.Traversals;
 import org.jspecify.annotations.NullMarked;
 
 /**
  * Provides a {@link Traversal} instance for {@link VStream} elements.
  *
  * <p>The traversal materialises the VStream to a list, sequences each element effect via {@link
- * IndexedTraversals#sequenceList}, which builds a fresh list on each run of the effect, and
- * reconstructs a VStream from the result via {@link VStream#fromList}.
+ * Traversals#traverseList}, which builds a fresh list on each run of the effect, and reconstructs a
+ * VStream from the result via {@link VStream#fromList}.
  *
  * <p><b>Materialisation Warning:</b> The VStream is fully consumed during traversal. This is only
  * safe for finite streams. On an infinite stream, it does not end until the thread is interrupted.
@@ -50,9 +49,9 @@ public final class VStreamTraversals {
   /**
    * Creates a {@link Traversal} for {@link VStream} elements.
    *
-   * <p>The traversal materialises the stream to a list (consuming it), applies the effectful
-   * function to each element and sequences the results via {@link IndexedTraversals#sequenceList},
-   * then converts the result back to a VStream.
+   * <p>The traversal materialises the stream to a list (consuming it), traverses that with {@link
+   * Traversals#traverseList}, which stops applying the function at the first failure the
+   * applicative can stop at, then converts the result back to a VStream.
    *
    * <p><b>Warning:</b> The VStream is fully evaluated during traversal. Only use with finite
    * streams. Infinite streams will cause non-termination.
@@ -68,14 +67,8 @@ public final class VStreamTraversals {
         // Materialise the VStream to a list (consuming it)
         List<A> elements = source.toList().run();
 
-        // Apply the effectful function to each element
-        List<Kind<G, A>> modifiedEffects = new ArrayList<>(elements.size());
-        for (A a : elements) {
-          modifiedEffects.add(f.apply(a));
-        }
-
-        // Sequence the effects, then convert back to VStream
-        Kind<G, List<A>> result = IndexedTraversals.sequenceList(modifiedEffects, applicative);
+        // Traverse the list, then convert back to VStream
+        Kind<G, List<A>> result = Traversals.traverseList(elements, f, applicative);
         return applicative.map(VStream::fromList, result);
       }
     };

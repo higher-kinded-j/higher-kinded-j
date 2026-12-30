@@ -314,9 +314,8 @@ class TraversalsTest {
           Traversals.traverseList(source, f, Instances.monadError(optional()));
       final Optional<List<Integer>> actual = OPTIONAL.narrow(result);
       assertThat(actual).isEmpty();
-      // With fail-fast semantics, all elements are still processed
-      // (traverse processes sequentially but collects all)
-      assertThat(callCount.get()).isEqualTo(5);
+      // The function does not run on the elements after the first failure
+      assertThat(callCount.get()).isEqualTo(3);
     }
   }
 
@@ -803,8 +802,8 @@ class TraversalsTest {
           Traversals.traverseList(source, f, Instances.monadError(optional()));
 
       assertThat(OPTIONAL.narrow(result)).isEmpty();
-      // Note: traverseList processes all elements even with Optional
-      assertThat(executionCount.get()).isEqualTo(5);
+      // The function does not run on the elements after the first failure
+      assertThat(executionCount.get()).isEqualTo(3);
     }
 
     @Test

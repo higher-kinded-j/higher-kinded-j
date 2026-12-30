@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.TypeArity;
@@ -46,7 +47,9 @@ public final class IndexedTraversals {
    * Creates an {@link IndexedTraversal} that focuses on every element within a {@link List}, with
    * the element's index as the key.
    *
-   * <p>This is the canonical indexed traversal for lists, providing zero-based integer indices.
+   * <p>This is the canonical indexed traversal for lists, providing zero-based integer indices. The
+   * function runs on the elements as {@link Traversals#traverseList} runs its own: in order, up to
+   * the first failure the applicative can stop at.
    *
    * <p>Example:
    *
@@ -75,14 +78,9 @@ public final class IndexedTraversals {
           return app.of(source);
         }
 
-        // Apply f to each element with its index, collecting the results
-        List<Kind<F, A>> modifiedEffects = new ArrayList<>(source.size());
-        for (int i = 0; i < source.size(); i++) {
-          modifiedEffects.add(f.apply(i, source.get(i)));
-        }
-
-        // Sequence the effects into a single effect containing the list
-        return sequenceList(modifiedEffects, app);
+        // Traverse the indices, applying f to each with its element
+        List<Integer> indices = IntStream.range(0, source.size()).boxed().toList();
+        return Traversals.traverseList(indices, i -> f.apply(i, source.get(i)), app);
       }
     };
   }
@@ -91,10 +89,12 @@ public final class IndexedTraversals {
    * Creates an {@link IndexedTraversal} that focuses on every value within a {@link Map}, with the
    * entry's key as the index.
    *
-   * <p>This traversal provides access to all map values along with their keys. A modified map is a
-   * new map in the source's iteration order. The traversal keeps every key of the source, and
-   * throws an {@link IllegalArgumentException} for a source it cannot, as {@link
-   * Traversals#traverseMapValues} describes.
+   * <p>This traversal provides access to all map values along with their keys. The function runs on
+   * the entries as {@link Traversals#traverseList} runs its own on the elements: in order, up to
+   * the first failure the applicative can stop at. A modified map is a new map in the source's
+   * iteration order. The traversal keeps every key of the source, and throws an {@link
+   * IllegalArgumentException} for a source it cannot, as {@link Traversals#traverseMapValues}
+   * describes.
    *
    * <p>Example:
    *
@@ -128,16 +128,15 @@ public final class IndexedTraversals {
           return app.of(source);
         }
 
-        // Read the entries once, then apply f to each key and value in that order
+        // Read the entries once, then traverse their positions, applying f to each key and value
         MapEntries<K, V> entries = MapEntries.of(source);
-        List<Kind<F, V>> effects = new ArrayList<>(entries.keys().size());
-        for (int i = 0; i < entries.keys().size(); i++) {
-          effects.add(f.apply(entries.keys().get(i), entries.values().get(i)));
-        }
+        List<Integer> positions = IntStream.range(0, entries.keys().size()).boxed().toList();
+        Kind<F, List<V>> newValues =
+            Traversals.traverseList(
+                positions, i -> f.apply(entries.keys().get(i), entries.values().get(i)), app);
 
-        // Sequence all effects into a single Kind<F, List<V>>, then build the final map in one step
-        Kind<F, List<V>> sequencedValues = sequenceList(effects, app);
-        return app.map(entries::rebuild, sequencedValues);
+        // Build the final map in one step
+        return app.map(entries::rebuild, newValues);
       }
     };
   }
@@ -264,7 +263,8 @@ public final class IndexedTraversals {
    *
    * <p>This is a helper method for implementing indexed traversals over collections. It collects
    * the results as {@link Traversals#traverseList} does: into an unmodifiable list, which each run
-   * of the effect builds afresh.
+   * of the effect builds afresh. The effects are already built, so to stop building them at a
+   * failure, give the function that builds them to {@link Traversals#traverseList}.
    *
    * @param effects List of effects to sequence
    * @param app The Applicative instance
