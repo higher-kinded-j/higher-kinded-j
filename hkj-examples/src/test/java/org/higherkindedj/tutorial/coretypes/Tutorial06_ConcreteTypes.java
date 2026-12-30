@@ -96,7 +96,7 @@ public class Tutorial06_ConcreteTypes {
   }
 
   /**
-   * Exercise 3: Maybe.getOrElse for defaults.
+   * Exercise 3: Maybe.orElse for defaults.
    *
    * <pre>
    *   // Nudge:    Unwrap the optional value with a fallback when it is absent.
@@ -106,7 +106,7 @@ public class Tutorial06_ConcreteTypes {
    * </pre>
    */
   @Test
-  @DisplayName("Exercise 3: Maybe.getOrElse provides defaults for the absent case")
+  @DisplayName("Exercise 3: Maybe.orElse provides defaults for the absent case")
   void exercise3_maybeWithDefault() {
     Maybe<String> present = Maybe.just("Hello");
     Maybe<String> absent = Maybe.nothing();
