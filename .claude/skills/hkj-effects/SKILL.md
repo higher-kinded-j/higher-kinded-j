@@ -291,6 +291,8 @@ Free<F, A> programWithRecovery = riskyProgram.handleError(
 
 **Warning**: `handleError` only works when the target monad supports `MonadError`. With `Id` monad (which has no error channel), recovery is silently skipped.
 
+A step that can fail with a domain error gives an `Either`, and `handleError` never sees its `Left`. Chain such steps with `Free.bindEither(program, next)`, which runs `next` only after a `Right`, and change the `Right` with `Free.mapRight(program, f)`. Neither needs a `MonadError`.
+
 ---
 
 ## Key Warnings
