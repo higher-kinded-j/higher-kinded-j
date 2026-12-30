@@ -179,6 +179,28 @@ public final class ExchangeRetry {
     return unsent == null ? exchange : () -> Retry.execute(unsent, exchange);
   }
 
+  /**
+   * The exchange, repeated as {@link #repeating(Supplier, ResponseErrorDecoder)} repeats it, for a
+   * method that reads a 404 as finding nothing. A 404 is then not decoded, so a {@link RetryOn} has
+   * no error to read and leaves it to its {@code otherwise} rule. Give the exchange this returns to
+   * {@link HkjClientExchange#nothingOn404}.
+   *
+   * @param exchange makes the HTTP call; must not be null, and must not return null, as for {@link
+   *     #repeating(Supplier)}
+   * @param decoder decodes the method's other error responses; must not be null
+   * @param <T> what the exchange returns
+   * @return an exchange that repeats {@code exchange} as this retry says
+   * @throws NullPointerException if any argument is null
+   */
+  public <T> Supplier<T> repeatingLookup(Supplier<T> exchange, ResponseErrorDecoder<?> decoder) {
+    Objects.requireNonNull(exchange, "exchange must not be null");
+    Objects.requireNonNull(decoder, "decoder must not be null");
+    RetryOn rule = byError;
+    return rule == null
+        ? repeating(exchange)
+        : () -> repeat(() -> attemptLookup(exchange, rule, decoder));
+  }
+
   private <T> T repeat(Supplier<T> attempt) {
     try {
       return Retry.execute(policy, attempt);
@@ -201,10 +223,7 @@ public final class ExchangeRetry {
     try {
       return exchange.get();
     } catch (RestClientResponseException e) {
-      if (retryOn.test(HkjClientExchange.toErrorResponse(e))) {
-        throw new SelectedResponse(e, null);
-      }
-      throw e;
+      throw undecoded(e);
     }
   }
 
@@ -213,12 +232,32 @@ public final class ExchangeRetry {
     try {
       return exchange.get();
     } catch (RestClientResponseException e) {
-      Decoded decoded = Decoded.of(decoder, e);
-      if (selects(rule, HkjClientExchange.toErrorResponse(e), decoded.error)) {
-        throw new SelectedResponse(e, decoded);
-      }
-      throw decoded;
+      throw decoded(e, rule, decoder);
     }
+  }
+
+  private <T> T attemptLookup(Supplier<T> exchange, RetryOn rule, ResponseErrorDecoder<?> decoder) {
+    try {
+      return exchange.get();
+    } catch (RestClientResponseException e) {
+      throw HkjClientExchange.isNotFound(e) ? undecoded(e) : decoded(e, rule, decoder);
+    }
+  }
+
+  /** How an attempt ends on an error response that is judged as it came. */
+  private RuntimeException undecoded(RestClientResponseException response) {
+    return retryOn.test(HkjClientExchange.toErrorResponse(response))
+        ? new SelectedResponse(response, null)
+        : response;
+  }
+
+  /** How an attempt ends on an error response that is judged by the error it decodes into. */
+  private static RuntimeException decoded(
+      RestClientResponseException response, RetryOn rule, ResponseErrorDecoder<?> decoder) {
+    Decoded decoded = Decoded.of(decoder, response);
+    return selects(rule, HkjClientExchange.toErrorResponse(response), decoded.error)
+        ? new SelectedResponse(response, decoded)
+        : decoded;
   }
 
   private static boolean selects(
