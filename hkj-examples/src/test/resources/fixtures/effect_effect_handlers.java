@@ -22,6 +22,7 @@ import org.higherkindedj.hkt.Natural;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.annotation.ComposeEffects;
 import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.eitherf.EitherFKind;
 import org.higherkindedj.hkt.eitherf.Interpreters;
 import org.higherkindedj.hkt.inject.Inject;
@@ -110,6 +111,12 @@ final class IODb extends DbOpInterpreter<IOKind.Witness> {
   }
 }
 
+record Item(String sku) {}
+
+record Receipt(String number) {}
+
+record OrderError(String reason) {}
+
 class Fixture {
 
   static final Scanner scanner = new Scanner(System.in);
@@ -126,6 +133,25 @@ class Fixture {
 
   static final Free<ConsoleOpKind.Witness, String> riskyOperation =
       ConsoleOpOps.readLine(Function.identity());
+
+  /** The steps the `bindEither` example chains, each an instruction that can give a `Left`. */
+  static Free<DbOpKind.Witness, Either<OrderError, Item>> findItem(String sku) {
+    return DbOpOps.load(
+        sku,
+        found ->
+            found.isEmpty()
+                ? Either.left(new OrderError("no such item: " + sku))
+                : Either.right(new Item(found)));
+  }
+
+  static Free<DbOpKind.Witness, Either<OrderError, Receipt>> reserve(Item item) {
+    return DbOpOps.save(
+        item.sku(),
+        saved ->
+            saved.isEmpty()
+                ? Either.left(new OrderError("out of stock: " + item.sku()))
+                : Either.right(new Receipt(saved)));
+  }
 
   private static Free<EitherFKind.Witness<ConsoleOpKind.Witness, DbOpKind.Witness>, String>
       composedProgram() {
