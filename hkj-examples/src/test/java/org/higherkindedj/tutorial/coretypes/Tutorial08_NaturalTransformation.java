@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
  *
  * <pre>
  *   Natural&lt;MaybeKind.Witness, ListKind.Witness&gt; maybeToList = ...; // works for any A
- *   Kind&lt;ListKind.Witness, Integer&gt; ints = maybeToList.transform(MAYBE.widen(maybe));
+ *   Kind&lt;ListKind.Witness, Integer&gt; ints = maybeToList.apply(MAYBE.widen(maybe));
  * </pre>
  *
  * <p>Java idiom anchor: the {@code .toEitherPath(...)} call in the One Line, Six Layers anchor is a

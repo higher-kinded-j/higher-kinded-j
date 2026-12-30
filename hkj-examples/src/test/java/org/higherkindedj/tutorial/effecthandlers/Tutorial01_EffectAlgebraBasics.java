@@ -26,13 +26,18 @@ import org.junit.jupiter.api.Test;
  * interface of operations and a single program value:
  *
  * <pre>
- *   sealed interface UserOp&lt;T&gt; { record FindById(String id) implements UserOp&lt;Maybe&lt;User&gt;&gt; {} ... }
- *   Free&lt;UserOpKind.Witness, Maybe&lt;User&gt;&gt; program = Free.liftF(new FindById("u1"));
+ *   &#064;EffectAlgebra
+ *   sealed interface UserOp&lt;A&gt; {
+ *     record FindById&lt;A&gt;(String id, Function&lt;Maybe&lt;User&gt;, A&gt; k) implements UserOp&lt;A&gt; {}
+ *   }
  *
- *   // production
- *   var user = DirectInterpreter.run(program, realRepo);
- *   // test
- *   var user = MapInterpreter.run(program, Map.of("u1", alice));
+ *   Free&lt;UserOpKind.Witness, Maybe&lt;User&gt;&gt; program =
+ *       UserOpOps.findById("u1", Function.identity());
+ *
+ *   // production: an interpreter you write over the real repository
+ *   program.foldMap(new RepositoryInterpreter(realRepo), Instances.monad(io()));
+ *   // test: another, over a map
+ *   program.foldMap(new MapInterpreter(Map.of("u1", alice)), Instances.monad(id()));
  * </pre>
  *
  * <p>Java idiom anchor: same outcome as Mockito + a port interface, but the program is a value we

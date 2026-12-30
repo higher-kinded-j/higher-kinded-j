@@ -40,7 +40,7 @@ import org.junit.jupiter.api.Test;
  *
  *   // EffectPath -&gt; FocusPath (within effect context): narrow into a field
  *   EitherPath&lt;Error, User&gt; userPath = ...;
- *   EitherPath&lt;Error, String&gt; cityPath = userPath.focus(addressPath).focus(cityPath);
+ *   EitherPath&lt;Error, String&gt; city = userPath.focus(addressPath).focus(cityPath);
  * </pre>
  *
  * <p>This tutorial explores the bridge between the Focus DSL (optics-based structural navigation)

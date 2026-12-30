@@ -41,7 +41,8 @@ import org.junit.jupiter.api.Test;
  *
  * <pre>
  *   For.from(eitherTMonad, EitherT.fromKind(fetchWeather(city)))
- *      .yield(this::buildAdvice);
+ *      .from(report -&gt; EitherT.liftF(futureMonad, buildAdvice(report)))
+ *      .yield((report, advice) -&gt; advice);
  * </pre>
  *
  * <p>Java idiom anchor. {@code EitherT} is the shape {@code CompletableFuture&lt;Either&lt;L,
