@@ -223,6 +223,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **`TryPath.via` and `then` let an `Error` through, as `map` does** ([#2091](https://github.com/higher-kinded-j/higher-kinded-j/issues/2091)). So do `flatMap` and `handleErrorWith` on `Try`'s `MonadError`. All four turned a stack overflow into an ordinary failure, for the next `recover` to answer. See [What a running program can notice](#runtime-changes).
 - **A bulkhead with `maxWait` set no longer turns callers away while permits are free** ([#2137](https://github.com/higher-kinded-j/higher-kinded-j/issues/2137)). It counted every arrival as a waiter, so more than `maxWait` at once met a `BulkheadFullException`. A caller now tries for a permit first. A fair bulkhead still keeps free permits for its queue, and can turn away a new caller while that is full.
 - **`VStreamReactive.toPublisher` gives one ending signal, even after a bad request** ([#2222](https://github.com/higher-kinded-j/higher-kinded-j/issues/2222)). A `request(0)` called `onError` after `onComplete` or a cancel, and in the middle of a running `onNext`. It now does nothing once the subscription has ended, and otherwise waits for `onNext` to return. See [What a running program can notice](#runtime-changes).
+- **An `@EffectAlgebra` operation can name a component `op`, `standalone`, `inject` or `functorG`** ([#2258](https://github.com/higher-kinded-j/higher-kinded-j/issues/2258)). Each clashed with a variable in the generated Ops class, which then did not compile.
 
 ---
 
