@@ -13,6 +13,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
+import org.higherkindedj.spring.UnnameableFailure;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -95,14 +96,19 @@ class OutcomeRecorderTest {
     }
   }
 
-  static Stream<Arguments> errorTypes() {
+  static Stream<Arguments> errorTypes() throws Exception {
     Object anonymous = new Object() {};
+    Object unnameable = UnnameableFailure.create();
     return Stream.of(
         Arguments.of("a record", new NotFound("7"), "NotFound"),
         Arguments.of("a String", "not found", "String"),
         Arguments.of("an enum constant", OrderError.LATE, "OrderError"),
         Arguments.of("an enum constant with a body", OrderError.LOST, "OrderError"),
-        Arguments.of("an anonymous class", anonymous, anonymous.getClass().getName()));
+        Arguments.of("an anonymous class", anonymous, anonymous.getClass().getName()),
+        Arguments.of(
+            "a class whose enclosing class is missing",
+            unnameable,
+            unnameable.getClass().getName()));
   }
 
   @ParameterizedTest(name = "{0}")

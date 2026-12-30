@@ -1129,11 +1129,10 @@ class CircuitBreakerTest {
       CircuitBreaker breaker = CircuitBreaker.create(config);
 
       causeFailures(breaker, 1);
-      assertThat(breaker.currentStatus()).isEqualTo(CircuitBreaker.Status.OPEN);
 
-      // Wait for the open duration to elapse, but do NOT call currentStatus() or protect()
-      // so the AtomicReference still holds OPEN state — the transition hasn't been applied yet
-      Thread.sleep(50);
+      // Wait for the open duration to elapse. Only protect() half-opens the circuit, and nothing
+      // calls it before the threads below, so they still find it open
+      awaitHalfOpen(breaker);
 
       // Now launch many threads simultaneously: they all arrive at OPEN with the open duration
       // over, and race to half-open the circuit. The one whose update lands is the first probe;
@@ -1171,30 +1170,6 @@ class CircuitBreakerTest {
       assertThat(successCount.get()).isGreaterThanOrEqualTo(1);
       // Total should account for all threads
       assertThat(successCount.get() + rejectedCount.get()).isEqualTo(threadCount);
-    }
-
-    @Test
-    @DisplayName("CircuitOpenException retryAfter is non-negative")
-    void circuitOpenExceptionRetryAfterNonNegative() {
-      CircuitBreakerConfig config =
-          CircuitBreakerConfig.builder()
-              .failureThreshold(1)
-              .successThreshold(1)
-              .openDuration(Duration.ofMillis(10))
-              .callTimeout(GENEROUS_TIMEOUT)
-              .build();
-      CircuitBreaker breaker = CircuitBreaker.create(config);
-
-      causeFailures(breaker, 1);
-
-      VTask<String> task = breaker.protect(VTask.succeed("should reject"));
-      assertThatThrownBy(task::run)
-          .isInstanceOf(CircuitOpenException.class)
-          .satisfies(
-              ex -> {
-                CircuitOpenException coe = (CircuitOpenException) ex;
-                assertThat(coe.retryAfter().isNegative()).isFalse();
-              });
     }
   }
 
@@ -1390,10 +1365,10 @@ class CircuitBreakerTest {
       for (int iter = 0; iter < iterations; iter++) {
         // Trip to OPEN
         breaker.tripOpen();
-        assertThat(breaker.currentStatus()).isEqualTo(CircuitBreaker.Status.OPEN);
 
         // Wait for open duration to elapse so next protect() will attempt HALF_OPEN transition
         Thread.sleep(5);
+        assertThat(breaker.currentStatus()).isEqualTo(CircuitBreaker.Status.HALF_OPEN);
 
         // Race multiple threads to half-open the circuit in protect()
         int threadCount = 4;

@@ -1069,7 +1069,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                 .build())
         .addAnnotation(
             AnnotationSpec.builder(IMPORT_HTTP_SERVICES)
-                .addMember("group", "$S", group)
+                // Not $S, which writes a character outside ASCII as it is
+                .addMember(
+                    "group", "$L", processingEnv.getElementUtils().getConstantExpression(group))
                 .addMember("types", "$T.class", nativeName)
                 .build())
         // A class in an exported package that declares no constructor exposes the default one,

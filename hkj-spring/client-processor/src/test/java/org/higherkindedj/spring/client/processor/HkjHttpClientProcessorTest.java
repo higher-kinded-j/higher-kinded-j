@@ -640,6 +640,33 @@ class HkjHttpClientProcessorTest {
                   + "\\s*\\)");
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"\"a\\u2028b\"", "\"caf\\u00e9\""})
+    @DisplayName("a group with a character outside ASCII is written with its escape")
+    void groupOutsideAscii(String group) {
+      Compilation compilation =
+          compile(
+              JavaFileObjects.forSourceLines(
+                  "com.example.UserApi",
+                  "package com.example;",
+                  "import org.higherkindedj.hkt.effect.EitherPath;",
+                  "import org.higherkindedj.spring.client.HkjHttpClient;",
+                  "import org.springframework.web.service.annotation.GetExchange;",
+                  "@HkjHttpClient(group = " + group + ")",
+                  "public interface UserApi {",
+                  "  @GetExchange(\"/users\")",
+                  "  EitherPath<UserError, UserDto> get();",
+                  "}"),
+              USER_DTO,
+              USER_ERROR);
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiClientConfiguration")
+          .contentsAsUtf8String()
+          .contains("group = " + group);
+    }
+
     @Test
     @DisplayName("a binding named empty is given the parameter's name, as an unnamed one is")
     void emptyBindingName() {

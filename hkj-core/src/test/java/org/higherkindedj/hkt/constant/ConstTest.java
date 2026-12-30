@@ -73,7 +73,7 @@ class ConstTest {
                           Monoids.string(),
                           s -> s.startsWith("L") ? null : s,
                           List.of("LAMP", "BULB")))
-          .withMessageContaining("Const");
+          .withMessage("a fold's function and monoid must not give null");
     }
 
     @Test

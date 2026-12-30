@@ -16,7 +16,8 @@ package org.higherkindedj.optics.annotations;
  * <ul>
  *   <li>If the interface name ends with "Spec", that suffix is removed (e.g., {@code
  *       CustomerOpticsSpec} → {@code CustomerOptics})
- *   <li>Otherwise, "Impl" is appended (e.g., {@code CustomerOptics} → {@code CustomerOpticsImpl})
+ *   <li>Otherwise, or where what is left cannot name a class, "Impl" is appended (e.g., {@code
+ *       CustomerOptics} → {@code CustomerOpticsImpl}, {@code Spec} → {@code SpecImpl})
  * </ul>
  *
  * <p><strong>Recommended convention:</strong> Name your spec interface with a "Spec" suffix for
