@@ -74,6 +74,18 @@ class HKJDiagnosticsMojoTest {
     assertThat(report).doesNotContain(HKJDiagnosticsMojo.ARGS_WOULD_ADD);
   }
 
+  @Test
+  @DisplayName("shows whether testAssertions is on")
+  void testAssertions() throws Exception {
+    Xpp3Dom configuration = new Xpp3Dom("configuration");
+    Xpp3Dom testAssertions = new Xpp3Dom("testAssertions");
+    testAssertions.setValue("true");
+    configuration.addChild(testAssertions);
+
+    assertThat(report(configuration)).contains("Test assertions:    enabled");
+    assertThat(report(null)).contains("Test assertions:    disabled");
+  }
+
   /** What the goal prints for a project the plugin has configured with the configuration. */
   private String report(Xpp3Dom configuration) throws Exception {
     return report(configuration, true);

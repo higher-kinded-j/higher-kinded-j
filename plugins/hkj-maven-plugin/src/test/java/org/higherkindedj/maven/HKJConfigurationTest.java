@@ -127,6 +127,14 @@ class HKJConfigurationTest {
     }
 
     @Test
+    @DisplayName("testAssertions defaults to false")
+    void testAssertionsDefaultsToFalse() {
+      HKJConfiguration config = HKJConfiguration.fromPlugin(plugin);
+
+      assertThat(config.testAssertions()).isFalse();
+    }
+
+    @Test
     @DisplayName("pathTypeMismatch defaults to true")
     void pathTypeMismatchDefaultsToTrue() {
       HKJConfiguration config = HKJConfiguration.fromPlugin(plugin);
@@ -181,6 +189,18 @@ class HKJConfigurationTest {
       HKJConfiguration result = HKJConfiguration.fromPlugin(plugin);
 
       assertThat(result.spring()).isTrue();
+    }
+
+    @Test
+    @DisplayName("reads testAssertions enabled")
+    void readsTestAssertionsEnabled() {
+      Xpp3Dom config = new Xpp3Dom("configuration");
+      addChild(config, "testAssertions", "true");
+      plugin.setConfiguration(config);
+
+      HKJConfiguration result = HKJConfiguration.fromPlugin(plugin);
+
+      assertThat(result.testAssertions()).isTrue();
     }
 
     @Test

@@ -24,6 +24,8 @@ abstract class AbstractHKJMojo extends AbstractMojo {
 
   @Parameter private Boolean spring;
 
+  @Parameter private Boolean testAssertions;
+
   @Parameter private Boolean skills;
 
   @Parameter private List<String> skillsDirs;
@@ -53,6 +55,7 @@ abstract class AbstractHKJMojo extends AbstractMojo {
     warnIfDiffers("version", version, config.version());
     warnIfDiffers("preview", preview, config.preview());
     warnIfDiffers("spring", spring, config.spring());
+    warnIfDiffers("testAssertions", testAssertions, config.testAssertions());
     warnIfDiffers("skills", skills, config.skills());
     warnIfDiffers(
         "skillsDirs",

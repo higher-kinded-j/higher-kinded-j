@@ -408,6 +408,61 @@ class HKJLifecycleParticipantTest {
   }
 
   @Nested
+  @DisplayName("test assertions")
+  class TestAssertions {
+
+    private final HKJConfiguration on =
+        new HKJConfiguration(
+            "0.3.7", true, false, true, false, true, HKJConfiguration.DEFAULT_SKILLS_DIRS);
+
+    private List<Dependency> hkjTest() {
+      return project.getDependencies().stream()
+          .filter(dep -> "hkj-test".equals(dep.getArtifactId()))
+          .toList();
+    }
+
+    @Test
+    @DisplayName("adds hkj-test in test scope at the plugin's version")
+    void addsHkjTest_whenEnabled() {
+      participant.configureDependencies(project, on);
+
+      assertThat(hkjTest())
+          .hasSize(1)
+          .first()
+          .satisfies(
+              dep -> {
+                assertThat(dep.getGroupId()).isEqualTo("io.github.higher-kinded-j");
+                assertThat(dep.getScope()).isEqualTo("test");
+                assertThat(dep.getVersion()).isEqualTo("0.3.7");
+              });
+    }
+
+    @Test
+    @DisplayName("adds no hkj-test by default")
+    void addsNoHkjTest_byDefault() {
+      participant.configureDependencies(project, previewConfig);
+
+      assertThat(hkjTest()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("keeps an hkj-test the build declares itself, version and all")
+    void keepsDeclaredHkjTest() {
+      Dependency declared = new Dependency();
+      declared.setGroupId("io.github.higher-kinded-j");
+      declared.setArtifactId("hkj-test");
+      declared.setVersion("0.3.1");
+      declared.setScope("test");
+      project.getDependencies().add(declared);
+
+      participant.configureDependencies(project, on);
+
+      assertThat(hkjTest()).containsExactly(declared);
+      assertThat(declared.getVersion()).isEqualTo("0.3.1");
+    }
+  }
+
+  @Nested
   @DisplayName("named processors")
   class NamedProcessors {
 
