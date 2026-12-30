@@ -4252,11 +4252,11 @@ class HkjHttpClientProcessorTest {
       assertThat(both)
           .generatedSourceFile("com.example.BothApiHttpExchange")
           .contentsAsUtf8String()
-          .contains("@PathVariable(\"id\") @Both String id");
+          .contains("@Both @PathVariable(\"id\") String id");
       assertThat(both)
           .generatedSourceFile("com.example.BothApiHttpExchange")
           .contentsAsUtf8String()
-          .contains("@Both String[] tags");
+          .contains("@Both @RequestParam(\"tags\") String[] tags");
     }
 
     @Test
@@ -4303,8 +4303,8 @@ class HkjHttpClientProcessorTest {
     }
 
     @Test
-    @DisplayName("on a nested type, whose name carries it after the dot, it stays on the parameter")
-    void parameterAndTypeAnnotationOnANestedTypeStaysOnTheParameter() {
+    @DisplayName("on a nested type, it is written once on the parameter")
+    void parameterAndTypeAnnotationOnANestedTypeWrittenOnce() {
       Compilation nested =
           compile(
               JavaFileObjects.forSourceLines(
@@ -4340,17 +4340,16 @@ class HkjHttpClientProcessorTest {
               USER_DTO,
               USER_ERROR);
 
-      // The type's name is written Outer.@Both Inner, where javac reads @Both as the type's alone,
-      // so the parameter's copy is the only one that annotates the parameter.
+      // The parameter's copy already annotates Outer.Inner, so the type's name leaves it off.
       assertThat(nested).succeededWithoutWarnings();
       assertThat(nested)
           .generatedSourceFile("com.example.NestedApiHttpExchange")
           .contentsAsUtf8String()
-          .contains("create(@Both @RequestBody Outer.");
+          .contains("create(@Both @RequestBody Outer.Inner body)");
       assertThat(nested)
           .generatedSourceFile("com.example.NestedApiHttpExchange")
           .contentsAsUtf8String()
-          .contains("createMany(@Both @RequestBody Outer.");
+          .contains("createMany(@Both @RequestBody Outer.Inner[] bodies)");
     }
 
     @Test
@@ -4409,21 +4408,21 @@ class HkjHttpClientProcessorTest {
       assertThat(inner)
           .generatedSourceFile("com.example.InnerApiHttpExchange")
           .contentsAsUtf8String()
-          .containsMatch("line\\(@RequestBody @Both Order\\.\\s*Line line\\)");
+          .contains("line(@Both @RequestBody Order.Line line)");
       assertThat(inner)
           .generatedSourceFile("com.example.InnerApiHttpExchange")
           .contentsAsUtf8String()
-          .containsMatch("note\\(@RequestBody @Both Order\\.\\s*Line\\.\\s*Note note\\)");
+          .contains("note(@Both @RequestBody Order.Line.Note note)");
       assertThat(inner)
           .generatedSourceFile("com.example.InnerApiHttpExchange")
           .contentsAsUtf8String()
-          .containsMatch("lines\\(@RequestBody @Both Order\\.\\s*Line\\[] lines\\)");
-      // Held is a static nested class, so its name carries @Both after the dot, where javac reads
-      // it as the type's alone, and the parameter keeps its own copy
+          .contains("lines(@Both @RequestBody Order.Line[] lines)");
+      // Held is a static nested class, so the parameter's copy already annotates Held and the
+      // type's name omits the duplicate @Both on Held.
       assertThat(inner)
           .generatedSourceFile("com.example.InnerApiHttpExchange")
           .contentsAsUtf8String()
-          .containsMatch("held\\(@Both @RequestBody Order\\.\\s*@Both Held\\.\\s*Part held\\)");
+          .contains("held(@Both @RequestBody Order.Held.Part held)");
     }
 
     @Test
