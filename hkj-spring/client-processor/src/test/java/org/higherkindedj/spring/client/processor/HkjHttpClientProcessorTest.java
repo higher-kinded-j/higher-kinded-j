@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.io.Writer;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -2901,6 +2903,94 @@ class HkjHttpClientProcessorTest {
           .generatedSourceFile("com.example.KidHttpExchange")
           .contentsAsUtf8String()
           .contains("ResponseEntity<UserDto> m()");
+    }
+
+    @Test
+    @DisplayName(
+        "a client with two overloads waits when another processor writes both parameter types")
+    void aClientWithTwoOverloadsWaitsWhenBothParameterTypesAreWritten(@TempDir Path dir)
+        throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(overloadedUserClient(), USER_DTO, USER_ERROR),
+              List.of(
+                  new Rebuilding.Written(
+                      "com.example.A", "package com.example; public record A() {}"),
+                  new Rebuilding.Written(
+                      "com.example.B", "package com.example; public record B() {}")));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)", "make(B b)");
+    }
+
+    @Test
+    @DisplayName(
+        "a client with two overloads waits when another processor writes one parameter type")
+    void aClientWithTwoOverloadsWaitsWhenOneParameterTypeIsWritten(@TempDir Path dir)
+        throws IOException {
+      JavaFileObject a =
+          JavaFileObjects.forSourceLines(
+              "com.example.A", "package com.example;", "public record A() {}");
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(overloadedUserClient(), a, USER_DTO, USER_ERROR),
+              List.of(
+                  new Rebuilding.Written(
+                      "com.example.B", "package com.example; public record B() {}")));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)", "make(B b)");
+    }
+
+    @Test
+    @DisplayName(
+        "a client with two overloads reports a parameter type that never arrives and generates no"
+            + " client")
+    void aClientWithTwoOverloadsReportsParameterTypeThatNeverArrives(@TempDir Path dir)
+        throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(overloadedUserClient(), USER_DTO, USER_ERROR),
+              List.of(
+                  new Rebuilding.Written(
+                      "com.example.A", "package com.example; public record A() {}")));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .anyMatch(
+              error ->
+                  error.contains(
+                      "@HkjHttpClient generated nothing for UserClient, as no round of this"
+                          + " compilation resolved what it names: B."));
+      Assertions.assertThat(run.generated()).doesNotContainKey("com/example/UserClientClient.java");
+    }
+
+    private static JavaFileObject overloadedUserClient() {
+      return JavaFileObjects.forSourceString(
+          "com.example.UserClient",
+          """
+          package com.example;
+
+          import org.higherkindedj.hkt.effect.EitherPath;
+          import org.higherkindedj.spring.client.HkjHttpClient;
+          import org.springframework.web.bind.annotation.RequestBody;
+          import org.springframework.web.service.annotation.HttpExchange;
+          import org.springframework.web.service.annotation.PostExchange;
+
+          @HttpExchange("/users")
+          @HkjHttpClient
+          public interface UserClient {
+            @PostExchange("/a")
+            EitherPath<UserError, UserDto> make(@RequestBody A a);
+
+            @PostExchange("/b")
+            EitherPath<UserError, UserDto> make(@RequestBody B b);
+          }
+          """);
     }
 
     @ParameterizedTest(name = "{0}")
