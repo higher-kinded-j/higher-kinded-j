@@ -49,7 +49,7 @@ import org.higherkindedj.hkt.effect.StreamPath;
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/stream/StreamBook.java:path}}
 ```
 
-`Path.stream(stream)` reads the whole stream when it is called, so that stream must be finite, and the path can then be run again. `StreamPath.generate(supplier)` and `StreamPath.fromSupplier(supplier)` build a fresh stream on each run, as `streamIterate` does. A `StreamPath`'s `zipWith` pairs two paths' elements by position, as `StreamOps.zip` does, and stops at the end of the shorter, so one of them can be endless. For every combination, use `via`, or a [`NonDetPath`](https://github.com/higher-kinded-j/higher-kinded-j/issues/list_monad.md#every-combination-or-position-by-position).
+`Path.stream(stream)` reads the whole stream when it is called, so that stream must be finite, and the path can then be run again. `StreamPath.generate(supplier)` and `StreamPath.fromSupplier(supplier)` build a fresh stream on each run, as `streamIterate` does. A `StreamPath`'s `zipWith` pairs two paths' elements by position, as `StreamOps.zip` does, and stops at the end of the shorter, so one of them can be endless. For every combination, use `via`, or a [`NonDetPath`](list_monad.md#every-combination-or-position-by-position).
 
 ## Invoice numbers without end {#invoice-numbers-without-end}
 
