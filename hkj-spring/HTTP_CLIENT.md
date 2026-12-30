@@ -116,11 +116,14 @@ response with no body: it propagates as an `EmptyResponseBodyException`, a `Rest
 that carries the response's status and headers. The request has already been made by then, so
 exclude that type from a retry policy that retries every throwable.
 
-A transport failure that reports an interrupt, such as a cancelled call, is not a typed error
-either: a `VTaskPath` method fails with an `InterruptedException` whose cause is the client's
-exception, so `handleError` and the other recoveries let it through. `unsafeRun()` wraps that in a
-`VTaskExecutionException`; `runSafe()` holds the `InterruptedException` itself. A timeout's
-`InterruptedIOException` subclass stays an ordinary failure.
+A cancelled call is not a typed error either: a `VTaskPath` method fails with an
+`InterruptedException` whose cause is the client's exception, so `handleError` and the other
+recoveries let it through. A call counts as cancelled when it fails with the thread's interrupt
+status set, whatever the request factory threw, or with an exception that reports an interrupt. A
+`withRetry` copy's retry that an interrupt stops counts too, and its `RetryExhaustedException` is
+then the cause. `unsafeRun()` wraps the interrupt in a `VTaskExecutionException`; `runSafe()` holds
+the `InterruptedException` itself. A timeout's `InterruptedIOException` subclass stays an ordinary
+failure.
 
 The runtime translators live in `HkjClientExchange`:
 
