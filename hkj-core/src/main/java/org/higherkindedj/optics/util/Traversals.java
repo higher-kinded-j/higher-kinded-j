@@ -705,6 +705,11 @@ public final class Traversals {
    * here as a static helper for convenience. It "flips" a {@code List<A>} and a function {@code A
    * -> F<B>} into a single {@code F<List<B>>}.
    *
+   * <p>{@code f} runs on the elements in order. Under an applicative whose {@link
+   * Applicative#map2Lazy} stops at a failure, such as {@code Either}'s or {@code Maybe}'s, it does
+   * not run on the elements after the first one that fails. Under any other, such as {@code
+   * Validated}'s or a transformer's, it runs on every element.
+   *
    * <p>The collected list is unmodifiable: an optic modify hands back a new structure, not a
    * mutable view of one. {@link #traverseSet} and {@link #traverseCollection} build on this
    * guarantee.
@@ -727,15 +732,9 @@ public final class Traversals {
           final Function<? super A, ? extends Kind<F, ? extends B>> f,
           final Applicative<F> applicative) {
 
-    @SuppressWarnings("unchecked") // f produces Kind of (? extends B); B is the result element
-    final Function<? super A, Kind<F, B>> effect = (Function<? super A, Kind<F, B>>) f;
-
-    final List<Kind<F, B>> listOfEffects = list.stream().map(effect).collect(Collectors.toList());
-    final Kind<ListKind.Witness, Kind<F, B>> effectsAsKind =
-        ListKindHelper.LIST.widen(listOfEffects);
-    final var effectOfKindList = ListTraverse.INSTANCE.sequenceA(applicative, effectsAsKind);
-
-    return applicative.map(ListKindHelper.LIST::narrow, effectOfKindList);
+    final Kind<F, Kind<ListKind.Witness, B>> traversed =
+        ListTraverse.INSTANCE.traverse(applicative, f, ListKindHelper.LIST.widen(list));
+    return applicative.map(ListKindHelper.LIST::narrow, traversed);
   }
 
   /**
@@ -1013,10 +1012,10 @@ public final class Traversals {
   }
 
   /**
-   * Traverse a list with speculative execution for each element. Both functions are applied to
-   * every element, and {@code ifS} then keeps the effect the predicate picked. Where only the
-   * chosen function should run, choose inside the function given to {@link #traverseList}, as
-   * {@link Traversal#branch} does for a traversal.
+   * Traverse a list with speculative execution for each element. Both functions are applied to each
+   * element {@link #traverseList} reaches, and {@code ifS} then keeps the effect the predicate
+   * picked. Where only the chosen function should run, choose inside the function given to {@link
+   * #traverseList}, as {@link Traversal#branch} does for a traversal.
    *
    * <p>Example:
    *

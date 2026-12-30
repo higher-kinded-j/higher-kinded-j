@@ -21,12 +21,15 @@ import static org.higherkindedj.hkt.validated.ValidatedKindHelper.VALIDATED;
 import static org.higherkindedj.hkt.vstream.VStreamKindHelper.VSTREAM;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.higherkindedj.hkt.either.Either;
@@ -50,7 +53,11 @@ import org.higherkindedj.hkt.tuple.Tuple2;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vstream.VStreamTraverse;
+import org.higherkindedj.optics.each.EachInstances;
+import org.higherkindedj.optics.each.VStreamTraversals;
+import org.higherkindedj.optics.extensions.StreamTraversal;
 import org.higherkindedj.optics.fetch.FetchOptics;
+import org.higherkindedj.optics.util.IndexedTraversals;
 import org.higherkindedj.optics.util.Traversals;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -60,8 +67,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Checks when a traversal runs its function, for every traversal that joins its effects with {@link
- * Applicative#map2Lazy} and every instance that overrides it, beside three that do not stop.
+ * Checks when a traversal runs its function, for the traversals that join their effects with {@link
+ * Applicative#map2Lazy}, themselves or through another, and every instance that overrides it,
+ * beside three that do not stop.
  *
  * <p>The last element always fails as well as the one under test, so a result shows which failure
  * is kept, or that both are.
@@ -71,7 +79,7 @@ class TraverseStopsAtFailureTest {
 
   private static final int SIZE = 7;
 
-  /** The seven traversals, each as a function from a list to an effect of a list. */
+  /** The traversals, each as a function from a list to an effect of a list. */
   private enum Traversal {
     LIST_TRAVERSE {
       @Override
@@ -141,7 +149,112 @@ class TraverseStopsAtFailureTest {
       int size() {
         return 2;
       }
+    },
+    TRAVERSE_LIST {
+      @Override
+      <G extends WitnessArity<TypeArity.Unary>> Kind<G, List<Integer>> run(
+          Applicative<G> applicative, Function<Integer, Kind<G, Integer>> f, List<Integer> in) {
+        return Traversals.traverseList(in, f, applicative);
+      }
+    },
+    INDEXED_FOR_LIST {
+      @Override
+      <G extends WitnessArity<TypeArity.Unary>> Kind<G, List<Integer>> run(
+          Applicative<G> applicative, Function<Integer, Kind<G, Integer>> f, List<Integer> in) {
+        return IndexedTraversals.<Integer>forList()
+            .imodifyF((index, i) -> f.apply(checkedIndex(index, i)), in, applicative);
+      }
+    },
+    INDEXED_FOR_MAP {
+      @Override
+      <G extends WitnessArity<TypeArity.Unary>> Kind<G, List<Integer>> run(
+          Applicative<G> applicative, Function<Integer, Kind<G, Integer>> f, List<Integer> in) {
+        Map<Integer, Integer> source = new LinkedHashMap<>();
+        in.forEach(i -> source.put(i, i));
+        return applicative.map(
+            map -> List.copyOf(map.values()),
+            IndexedTraversals.<Integer, Integer>forMap()
+                .imodifyF((key, i) -> f.apply(checkedIndex(key, i)), source, applicative));
+      }
+    },
+    INDEXED_ARRAY {
+      @Override
+      <G extends WitnessArity<TypeArity.Unary>> Kind<G, List<Integer>> run(
+          Applicative<G> applicative, Function<Integer, Kind<G, Integer>> f, List<Integer> in) {
+        return applicative.map(
+            List::of,
+            EachInstances.<Integer>arrayEach()
+                .indexedTraversal()
+                .imodifyF(
+                    (index, i) -> f.apply(checkedIndex(index, i)),
+                    in.toArray(Integer[]::new),
+                    applicative));
+      }
+    },
+    STRING_CHARS {
+      @Override
+      <G extends WitnessArity<TypeArity.Unary>> Kind<G, List<Integer>> run(
+          Applicative<G> applicative, Function<Integer, Kind<G, Integer>> f, List<Integer> in) {
+        return applicative.map(
+            Traversal::digits,
+            EachInstances.stringCharsEach()
+                .each()
+                .modifyF(
+                    c -> applicative.map(Traversal::digit, f.apply(Character.digit(c, 10))),
+                    text(in),
+                    applicative));
+      }
+    },
+    INDEXED_STRING_CHARS {
+      @Override
+      <G extends WitnessArity<TypeArity.Unary>> Kind<G, List<Integer>> run(
+          Applicative<G> applicative, Function<Integer, Kind<G, Integer>> f, List<Integer> in) {
+        return applicative.map(
+            Traversal::digits,
+            EachInstances.stringCharsEach()
+                .indexedTraversal()
+                .imodifyF(
+                    (index, c) ->
+                        applicative.map(
+                            Traversal::digit, f.apply(checkedIndex(index, Character.digit(c, 10)))),
+                    text(in),
+                    applicative));
+      }
+    },
+    FOR_VSTREAM {
+      @Override
+      <G extends WitnessArity<TypeArity.Unary>> Kind<G, List<Integer>> run(
+          Applicative<G> applicative, Function<Integer, Kind<G, Integer>> f, List<Integer> in) {
+        return applicative.map(
+            stream -> stream.toList().run(),
+            VStreamTraversals.<Integer>forVStream().modifyF(f, VStream.fromList(in), applicative));
+      }
+    },
+    STREAM_TRAVERSAL_TO_TRAVERSAL {
+      @Override
+      <G extends WitnessArity<TypeArity.Unary>> Kind<G, List<Integer>> run(
+          Applicative<G> applicative, Function<Integer, Kind<G, Integer>> f, List<Integer> in) {
+        return StreamTraversal.<Integer>forList().toTraversal().modifyF(f, in, applicative);
+      }
     };
+
+    /** The element, which each source holds at the index or key of the same number. */
+    private static int checkedIndex(int index, int element) {
+      assertThat(index).isEqualTo(element);
+      return element;
+    }
+
+    private static String text(List<Integer> digits) {
+      return digits.stream().map(String::valueOf).collect(Collectors.joining());
+    }
+
+    private static List<Integer> digits(String text) {
+      return text.chars().mapToObj(c -> Character.digit(c, 10)).toList();
+    }
+
+    private static char digit(int i) {
+      return Character.forDigit(i, 10);
+    }
 
     abstract <G extends WitnessArity<TypeArity.Unary>> Kind<G, List<Integer>> run(
         Applicative<G> applicative, Function<Integer, Kind<G, Integer>> f, List<Integer> in);
