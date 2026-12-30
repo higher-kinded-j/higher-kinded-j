@@ -401,14 +401,18 @@ public class ImportOpticsProcessor extends AbstractProcessor {
         "@ImportOptics",
         specInterface,
         Reachability.companion(targetPackage, packageOf(specInterface)),
-        Stream.concat(
-            Stream.of(
-                Reachability.declared(specInterface),
-                Crossing.over(
-                    "source type '" + ProcessorUtils.simpleTypeName(analysis.sourceType()) + "'",
-                    analysis.sourceType())),
-            analysis.opticMethods().stream()
-                .flatMap(optic -> opticCrossings(specInterface, optic))))) {
+        Stream.of(
+                Stream.of(Reachability.declared(specInterface)),
+                Reachability.bounds(specInterface),
+                Stream.of(
+                    Crossing.over(
+                        "source type '"
+                            + ProcessorUtils.simpleTypeName(analysis.sourceType())
+                            + "'",
+                        analysis.sourceType())),
+                analysis.opticMethods().stream()
+                    .flatMap(optic -> opticCrossings(specInterface, optic)))
+            .flatMap(Function.identity()))) {
       return;
     }
 
@@ -439,7 +443,7 @@ public class ImportOpticsProcessor extends AbstractProcessor {
                     (DeclaredType) specInterface.asType(),
                     optic.method())),
             Stream.ofNullable(optic.prismHintInfo().targetType()))
-        .map(named -> Crossing.member(subject, named));
+        .map(named -> Crossing.member(subject, named).inHeaderOf(specInterface));
   }
 
   /**
