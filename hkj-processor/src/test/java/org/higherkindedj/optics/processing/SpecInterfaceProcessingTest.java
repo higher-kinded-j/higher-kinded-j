@@ -19,6 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Integration tests for spec interface processing in {@link ImportOpticsProcessor}.
@@ -174,6 +176,44 @@ class SpecInterfaceProcessingTest {
 
       assertGeneratedCodeContains(compilation, "com.myapp.PersonOpticsImpl", expectedNameLens);
       assertGeneratedCodeContains(compilation, "com.myapp.PersonOpticsImpl", expectedAgeLens);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"Spec", "intSpec"})
+    @DisplayName("should append Impl where removing Spec leaves no name for a class")
+    void shouldAppendImplWhereRemovingSpecLeavesNoName(String specName) {
+      final var specInterface =
+          JavaFileObjects.forSourceString(
+              "com.myapp.PersonOptics",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.Lens;
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+              import org.higherkindedj.optics.annotations.ViaConstructor;
+
+              record Person(String name, int age) {}
+
+              class PersonOptics {
+
+                  @ImportOptics
+                  interface %s extends OpticsSpec<Person> {
+
+                      @ViaConstructor
+                      Lens<Person, String> name();
+                  }
+              }
+              """
+                  .formatted(specName));
+
+      var compilation = javac().withProcessors(new ImportOpticsProcessor()).compile(specInterface);
+
+      assertCompilationSucceeded(compilation);
+      assertGeneratedCodeContains(
+          compilation,
+          "com.myapp." + specName + "Impl",
+          "public static Lens<Person, String> name()");
     }
   }
 

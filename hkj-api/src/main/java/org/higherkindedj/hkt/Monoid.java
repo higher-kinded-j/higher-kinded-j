@@ -123,7 +123,10 @@ public interface Monoid<A> extends Semigroup<A> {
    * {@code NonEmptyList}, {@code Stream}, {@code ListPath}, {@code NonDetPath} and {@code
    * StreamPath}, {@code Fold.of}, the folds of {@code TreeTraversals.reachable} and {@code
    * reachableIndexed}, and the folds the optics processor generates. The folds over a {@code
-   * VStream}, and those built from a {@code Traversal}, combine one element at a time.
+   * VStream} combine one element at a time. Those built from a {@code Traversal} or {@code
+   * IndexedTraversal} combine through {@link #combine} in a constant applicative rather than
+   * through this method; for a copying monoid that needs linear {@code combineAll}, fold {@code
+   * getAll(source)} with {@code combineMapped} instead.
    *
    * @param <B> The type of the elements.
    * @param elements The elements to map and combine (non-null).

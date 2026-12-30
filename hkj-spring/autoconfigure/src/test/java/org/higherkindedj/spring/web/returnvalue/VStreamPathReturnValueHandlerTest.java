@@ -3,7 +3,6 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.*;
 
@@ -12,7 +11,6 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.AsyncEvent;
 import jakarta.servlet.http.Cookie;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.UncheckedIOException;
@@ -20,7 +18,6 @@ import java.io.UnsupportedEncodingException;
 import java.nio.channels.spi.AbstractInterruptibleChannel;
 import java.time.Duration;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
@@ -41,6 +38,7 @@ import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
+import org.higherkindedj.spring.UnnameableFailure;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.junit.jupiter.api.AfterEach;
@@ -571,12 +569,6 @@ class VStreamPathReturnValueHandlerTest {
     }
   }
 
-  public static class Unnameable extends RuntimeException {
-    public Unnameable() {
-      super("no enclosing class");
-    }
-  }
-
   @Nested
   @DisplayName("Metrics")
   class MetricsTests {
@@ -773,9 +765,7 @@ class VStreamPathReturnValueHandlerTest {
     @Test
     @DisplayName("An error whose class cannot be named still answers with the failure status")
     void unnameableErrorStillAnswers() throws Exception {
-      RuntimeException unnameable = unnameable();
-      assertThatThrownBy(() -> unnameable.getClass().getSimpleName())
-          .isInstanceOf(NoClassDefFoundError.class);
+      RuntimeException unnameable = UnnameableFailure.create();
       VStreamPathReturnValueHandler withoutDetails =
           new VStreamPathReturnValueHandler(
               JsonMapper.builder().build(),
@@ -784,36 +774,13 @@ class VStreamPathReturnValueHandlerTest {
               30000,
               metricsService);
 
-      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
-        withoutDetails.handleReturnValue(
-            Path.vstream(VStream.fail(unnameable)), returnType, mavContainer, webRequest);
+      withoutDetails.handleReturnValue(
+          Path.vstream(VStream.fail(unnameable)), returnType, mavContainer, webRequest);
 
-        awaitSettled(webRequest);
-        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
-        assertThat(mockResponse.getContentAsString()).contains("\"success\":false");
-        assertLoggedOnce(log);
-      }
-    }
-
-    /** An exception whose enclosing class is missing, as a minimised jar can leave it. */
-    private static RuntimeException unnameable() throws Exception {
-      byte[] bytes;
-      try (InputStream in =
-          Unnameable.class.getResourceAsStream(
-              VStreamPathReturnValueHandlerTest.class.getSimpleName() + "$Unnameable.class")) {
-        bytes = Objects.requireNonNull(in).readAllBytes();
-      }
-      // It has no parent, so it finds the JDK's classes and not the one that encloses this
-      class JdkOnly extends ClassLoader {
-        JdkOnly() {
-          super(null);
-        }
-
-        Class<?> define() {
-          return defineClass(null, bytes, 0, bytes.length);
-        }
-      }
-      return (RuntimeException) new JdkOnly().define().getConstructor().newInstance();
+      awaitSettled(webRequest);
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
+      assertThat(mockResponse.getContentAsString()).contains("\"success\":false");
+      verify(metricsService).recordVStreamError(unnameable.getClass().getName());
     }
 
     private void awaitSettled(ServletWebRequest request) {
