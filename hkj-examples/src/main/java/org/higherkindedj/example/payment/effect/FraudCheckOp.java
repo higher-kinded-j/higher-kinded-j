@@ -21,9 +21,6 @@ import org.jspecify.annotations.NullMarked;
 @EffectAlgebra
 public sealed interface FraudCheckOp<A> permits FraudCheckOp.CheckTransaction {
 
-  /** Maps a function over the result type. */
-  <B> FraudCheckOp<B> mapK(Function<? super A, ? extends B> f);
-
   /**
    * Assess the fraud risk of a transaction.
    *
@@ -33,10 +30,5 @@ public sealed interface FraudCheckOp<A> permits FraudCheckOp.CheckTransaction {
    * @param <A> the result type
    */
   record CheckTransaction<A>(Money amount, Customer customer, Function<RiskScore, A> k)
-      implements FraudCheckOp<A> {
-    @Override
-    public <B> FraudCheckOp<B> mapK(Function<? super A, ? extends B> f) {
-      return new CheckTransaction<>(amount, customer, k.andThen(f));
-    }
-  }
+      implements FraudCheckOp<A> {}
 }

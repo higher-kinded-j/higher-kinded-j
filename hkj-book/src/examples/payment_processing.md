@@ -101,37 +101,19 @@ public sealed interface PaymentGatewayOp<A>
             PaymentGatewayOp.Charge,
             PaymentGatewayOp.Refund {
 
-  <B> PaymentGatewayOp<B> mapK(Function<? super A, ? extends B> f);
-
   record Authorise<A>(Money amount, PaymentMethod method,
-      Function<AuthorisationToken, A> k) implements PaymentGatewayOp<A> {
-    @Override
-    public <B> PaymentGatewayOp<B> mapK(Function<? super A, ? extends B> f) {
-      return new Authorise<>(amount, method, k.andThen(f));
-    }
-  }
+      Function<AuthorisationToken, A> k) implements PaymentGatewayOp<A> {}
 
   record Charge<A>(Money amount, PaymentMethod method,
-      Function<ChargeResult, A> k) implements PaymentGatewayOp<A> {
-    @Override
-    public <B> PaymentGatewayOp<B> mapK(Function<? super A, ? extends B> f) {
-      return new Charge<>(amount, method, k.andThen(f));
-    }
-  }
+      Function<ChargeResult, A> k) implements PaymentGatewayOp<A> {}
 
   record Refund<A>(TransactionId transactionId, Money amount,
-      Function<ChargeResult, A> k) implements PaymentGatewayOp<A> {
-    @Override
-    public <B> PaymentGatewayOp<B> mapK(Function<? super A, ? extends B> f) {
-      return new Refund<>(transactionId, amount, k.andThen(f));
-    }
-  }
+      Function<ChargeResult, A> k) implements PaymentGatewayOp<A> {}
 }
 ```
 
-The `mapK` method enables the generated Functor to delegate mapping rather than using unsafe
-cast-through. The `Function.identity()` continuation means "give me the natural result type
-directly."
+The generated Functor maps an operation by composing onto its `Function`. The
+`Function.identity()` continuation means "give me the natural result type directly."
 
 ~~~admonish tip title="What Gets Generated"
 The `@EffectAlgebra` processor generates five classes per annotated interface:
@@ -143,7 +125,7 @@ The `@EffectAlgebra` processor generates five classes per annotated interface:
 : widen/narrow conversions
 
 `PaymentGatewayOpFunctor`
-: Functor instance (delegates to `mapK`)
+: Functor instance (composes onto each continuation)
 
 `PaymentGatewayOpOps`
 : Smart constructors + `Bound` inner class

@@ -33,7 +33,7 @@ Twain signs the maxim with Franklin's initials, in a sketch that mocks Franklin'
 ~~~
 
 ~~~admonish tip title="Where Coyoneda fits"
-An instruction set from [`@EffectAlgebra`](../effect/effect_handlers.md#defining-effects) gets a generated `Functor`, built on its records' `mapK`, which extends each record's continuation: the function from the instruction's result to what comes next. So it never needs Coyoneda. Coyoneda is for a set you write yourself whose records carry no continuation, and for holding many maps on a structure that is costly to walk.
+An instruction set from [`@EffectAlgebra`](../effect/effect_handlers.md#defining-effects) gets a generated `Functor`, which extends each record's continuation: the function from the instruction's result to what comes next. So it never needs Coyoneda. Coyoneda is for a set you write yourself whose records carry no continuation, and for holding many maps on a structure that is costly to walk.
 ~~~
 
 ---
