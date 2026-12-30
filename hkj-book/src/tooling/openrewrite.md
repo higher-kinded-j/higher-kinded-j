@@ -102,7 +102,7 @@ The recipes hold every source file in memory, so a large build can exhaust Gradl
 
 ## Recipe Catalogue
 
-Six recipe groups are shipped; each one has a composite that runs every recipe in the group, plus individual recipes you can activate on their own.
+Seven recipe groups are shipped; each one has a composite that runs every recipe in the group, plus individual recipes you can activate on their own.
 
 | Group | Composite | Mode |
 |-------|-----------|------|
@@ -112,6 +112,7 @@ Six recipe groups are shipped; each one has a composite that runs every recipe i
 | 0.6.0 deprecations | `org.higherkindedj.openrewrite.MigrateDeprecationsTo0_6_0` | rewrites source, and marks calls a typed form does not fit |
 | 0.6.0 Path family | `org.higherkindedj.openrewrite.AddPathFamily` | rewrites source |
 | 0.7.0 deprecations | `org.higherkindedj.openrewrite.MigrateDeprecationsTo0_7_0` | rewrites source, and marks `parCollect` calls whose batch size is computed |
+| 0.8.0 deprecations | `org.higherkindedj.openrewrite.MigrateDeprecationsTo0_8_0` | rewrites source |
 
 ### Arity migration (0.2.x to 0.3.0)
 
@@ -348,10 +349,27 @@ rewrite {
 | A call whose `Monad` and `MonadError` are written differently or computed, such as `of(kind, monad, monadError)` with two variables or `pure(value, instance(), instance())`, or read from a field that is not final, which another thread could assign between the reads | The one-instance form uses the `MonadError` for both. If the two are the same instance, drop the `Monad`; if not, pass a `MonadError` that also does what the `Monad` did |
 | A method reference to the three-argument form | Call the one-instance form in a lambda |
 
+### 0.8.0 deprecation migration {#080-deprecation-migration}
+
+Rewrites call sites of APIs deprecated in 0.7.0 for removal in 0.8.0 to their replacements. `VTaskContext.run()` becomes `runSafe()`, which does the same.
+
+Run it while your build is on 0.7.x, since 0.8.0 removes the method it matches.
+
+| Recipe | Change |
+|--------|--------|
+| `org.higherkindedj.openrewrite.MigrateDeprecationsTo0_8_0` | Composite; runs the recipe below |
+| `org.higherkindedj.openrewrite.RenameVTaskContextRunToRunSafe` | `VTaskContext.run()` becomes `runSafe()`. A method reference such as `context::run` becomes `context::runSafe`. `run()` on any other type is left alone |
+
+```kotlin
+rewrite {
+    activeRecipe("org.higherkindedj.openrewrite.MigrateDeprecationsTo0_8_0")
+}
+```
+
 ---
 
 ~~~admonish info title="Key Takeaways"
-* **Six groups, three modes.** Arity migration, the 0.5.0, 0.6.0 and 0.7.0 deprecations and the Path family rewrite source, apart from the marks the three deprecation groups leave for you. The effect algebra helpers only flag call sites, because their targets are user-specific generated code.
+* **Seven groups, three modes.** Arity migration, the 0.5.0, 0.6.0, 0.7.0 and 0.8.0 deprecations and the Path family rewrite source, apart from the marks the 0.5.0, 0.6.0 and 0.7.0 groups leave for you. The effect algebra helpers only flag call sites, because their targets are user-specific generated code.
 * **Always dry-run first.** `rewriteDryRun` (Gradle) or `mvn rewrite:dryRun` (Maven) shows the diff; `rewriteRun` applies it.
 * **Use the composite recipe.** Activating a group's composite runs the whole group and avoids ordering mistakes; the individual recipes are there when you need finer control.
 * **Recipe coverage tracks the library.** The same migrations also surface as compile-time checks in `hkj-checker`; pick whichever feedback loop fits the team.
