@@ -5,10 +5,12 @@ package org.higherkindedj.optics.processing.effect;
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.*;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
@@ -787,10 +789,11 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
 
     ClassName permitClass = ClassName.get(permit);
 
+    String op = localName("op", components);
     builder.addStatement(
-        "$T<A> op = new $T<>($L)", sourceClass, permitClass, constructorArgs.toString());
+        "$T<A> $L = new $T<>($L)", sourceClass, op, permitClass, constructorArgs.toString());
     builder.addStatement(
-        "return $T.liftF($T.$L.widen(op), functor())", FREE, helperClass, singletonName);
+        "return $T.liftF($T.$L.widen($L), functor())", FREE, helperClass, singletonName, op);
 
     builder.addJavadoc(
         "Lifts the {@code $L} operation into a Free program.\n\n"
@@ -799,6 +802,16 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
         permit.getSimpleName());
 
     return builder.build();
+  }
+
+  /** A name for a local that none of the method's parameters, one for each component, takes. */
+  private static String localName(
+      String preferred, List<? extends RecordComponentElement> components) {
+    return ProcessorUtils.freeName(
+        preferred,
+        components.stream()
+            .map(component -> component.getSimpleName().toString())
+            .collect(Collectors.toCollection(HashSet::new)));
   }
 
   private TypeSpec generateBoundClass(
@@ -975,14 +988,18 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
       args.append(components.get(i).getSimpleName());
     }
 
+    String standalone = localName("standalone", components);
     builder.addStatement(
-        "$T<$T, A> standalone = $L.$L($L)",
+        "$T<$T, A> $L = $L.$L($L)",
         FREE,
         witnessClass,
+        standalone,
         opsName,
         methodName,
         args.toString());
-    builder.addStatement("return $T.translate(standalone, inject::inject, functorG)", FREE);
+    // this: a component may be called inject or functorG, and its parameter would hide the field.
+    builder.addStatement(
+        "return $T.translate($L, this.inject::inject, this.functorG)", FREE, standalone);
 
     builder.addJavadoc(
         "Lifts the {@code $L} operation into the combined effect type.\n\n"
