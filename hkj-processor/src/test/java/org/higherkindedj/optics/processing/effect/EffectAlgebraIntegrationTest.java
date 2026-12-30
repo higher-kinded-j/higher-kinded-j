@@ -143,7 +143,7 @@ class EffectAlgebraIntegrationTest {
     assertThat(source).contains("Free<G, A> info(");
     assertThat(source).contains("Free<G, A> warn(");
     assertThat(source).contains("Free<G, A> debug(");
-    assertThat(source).contains("Free.translate(standalone, inject::inject, functorG)");
+    assertThat(source).contains("Free.translate(standalone, this.inject::inject, this.functorG)");
   }
 
   @Test

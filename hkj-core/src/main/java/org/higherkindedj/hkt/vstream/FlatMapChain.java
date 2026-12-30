@@ -108,7 +108,7 @@ final class FlatMapChain<B> extends SteppedStream<B> {
               FlatMapChain.<B>function(functions[position]).apply(element),
               "flatMap function returned null stream");
     } catch (Throwable failure) {
-      Closing.runAfterFailure(closing(rest), failure);
+      Closing.runAfterFailure(() -> closing(rest).execute(), failure);
       throw failure;
     }
     // The last function's stream goes in front of this stage, not inside it, so a recursion through

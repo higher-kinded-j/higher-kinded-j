@@ -18,6 +18,7 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 import javax.annotation.processing.Messager;
 import javax.annotation.processing.ProcessingEnvironment;
+import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
@@ -86,7 +87,8 @@ public class SpecInterfaceGenerator {
    * <ul>
    *   <li>If the interface name ends with "Spec", the suffix is removed (e.g., PersonOpticsSpec →
    *       PersonOptics)
-   *   <li>Otherwise, "Impl" is appended (e.g., PersonOptics → PersonOpticsImpl)
+   *   <li>Otherwise, or where what is left cannot name a class, "Impl" is appended (e.g.,
+   *       PersonOptics → PersonOpticsImpl, Spec → SpecImpl)
    * </ul>
    *
    * @param analysis the spec interface analysis
@@ -502,14 +504,18 @@ public class SpecInterfaceGenerator {
    * Derives the generated class name from the spec interface name.
    *
    * <p>If the interface name ends with "Spec", that suffix is removed. Otherwise, "Impl" is
-   * appended to avoid naming conflicts with the source interface.
+   * appended to avoid naming conflicts with the source interface. An interface called {@code Spec}
+   * would be left with no name, and {@code intSpec} with a keyword, so they gain "Impl" too.
    *
    * @param interfaceName the spec interface simple name
    * @return the generated class name
    */
   public static String generatedClassName(String interfaceName) {
     if (interfaceName.endsWith("Spec")) {
-      return interfaceName.substring(0, interfaceName.length() - 4);
+      String withoutSuffix = interfaceName.substring(0, interfaceName.length() - 4);
+      if (SourceVersion.isName(withoutSuffix)) {
+        return withoutSuffix;
+      }
     }
     return interfaceName + "Impl";
   }

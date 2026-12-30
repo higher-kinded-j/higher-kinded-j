@@ -166,10 +166,10 @@ public class Tutorial01_KindBasics {
    * <p>Task: widen the list to {@code Kind}, then narrow it back.
    *
    * <pre>
-   *   // Nudge:    LIST is to List what EITHER is to Either.
-   *   // Strategy: LIST.widen(list) and LIST.narrow(kind).
-   *   // Spoiler:  Kind&lt;ListKind.Witness, String&gt; kind = LIST.widen(list);
-   *   //           List&lt;String&gt; back               = LIST.narrow(kind);
+   *   // Nudge:    Each higher-kinded container has its own helper for widening and narrowing.
+   *   // Strategy: Use LIST.widen(...) and LIST.narrow(...).
+   *   // Spoiler:  LIST.widen(list)
+   *   //           LIST.narrow(kind)
    * </pre>
    */
   @Test

@@ -532,7 +532,7 @@ public class TypeKindAnalyser {
    * so {@code AddressLenses} and {@code com.example.AddressLenses} may be the same class, and are
    * taken to be.
    */
-  private static boolean sameUnresolvedName(String read, String taken) {
+  static boolean sameUnresolvedName(String read, String taken) {
     return read.equals(taken) || read.endsWith("." + taken) || taken.endsWith("." + read);
   }
 
