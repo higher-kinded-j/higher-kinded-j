@@ -477,10 +477,12 @@ The handler:
 
 `RequestContext` and `SecurityContext`, in `org.higherkindedj.hkt.context`, register their keys, so a
 servlet filter that binds them reaches the path. Register a key of your own with
-`ContextPropagation.register`. A `ThreadLocal`, such as the logging MDC, crosses only once it is
-registered with `ContextPropagation.registerThreadLocal`. For the MDC, declare a `@Bean` that returns
-`ContextPropagation.registerThreadLocal(MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear)`,
-and Spring closes the registration with the application context.
+`ContextPropagation.register`. A `ThreadLocal` crosses once it is registered with
+`ContextPropagation.registerThreadLocal`. The starter registers the logging MDC and Spring
+Security's `SecurityContextHolder` itself, so a `@PreAuthorize` method called in the path admits the
+request's user; `hkj.propagation.mdc=false` and `hkj.propagation.security-context=false` turn each
+off. Register a `ThreadLocal` of your own in a `@Bean` method that returns the
+`ContextPropagation.Registration`, and Spring closes it with the application context.
 
 ### Virtual Thread SSE Streaming with VStreamPath
 

@@ -9,17 +9,18 @@ This document provides a complete reference for all configuration properties ava
 3. [JSON Serialisation Configuration](#json-serialisation-configuration)
 4. [Async Configuration](#async-configuration)
 5. [Virtual Thread Configuration](#virtual-thread-configuration)
-6. [Effect Boundary Configuration](#effect-boundary-configuration)
-7. [OpenAPI Configuration](#openapi-configuration)
-8. [Thymeleaf Configuration](#thymeleaf-configuration)
-9. [Client HTTP Configuration](#client-http-configuration)
-10. [Complete Example](#complete-example)
-11. [Disabling Features](#disabling-features)
-12. [Declared Error Statuses](#declared-error-statuses)
-13. [Error Status Resolver Beans](#error-status-resolver-beans)
-14. [Error Status Code Strategy Bean](#error-status-code-strategy-bean)
-15. [HTTP Header Injection on Errors](#http-header-injection-on-errors)
-16. [Known Limitations](#known-limitations)
+6. [Propagation Configuration](#propagation-configuration)
+7. [Effect Boundary Configuration](#effect-boundary-configuration)
+8. [OpenAPI Configuration](#openapi-configuration)
+9. [Thymeleaf Configuration](#thymeleaf-configuration)
+10. [Client HTTP Configuration](#client-http-configuration)
+11. [Complete Example](#complete-example)
+12. [Disabling Features](#disabling-features)
+13. [Declared Error Statuses](#declared-error-statuses)
+14. [Error Status Resolver Beans](#error-status-resolver-beans)
+15. [Error Status Code Strategy Bean](#error-status-code-strategy-bean)
+16. [HTTP Header Injection on Errors](#http-header-injection-on-errors)
+17. [Known Limitations](#known-limitations)
 
 ## Quick Start
 
@@ -632,6 +633,34 @@ The error rate above which the `hkjVirtualThread` health component reports `DOWN
 - **Type:** `double`, from `0.0` to `1.0`
 - **Default:** `0.5`
 - **Effect:** Applies to `VTaskPath` and `VStreamPath` responses separately. See [ACTUATOR.md](ACTUATOR.md#hkjvirtualthreadhealthindicator).
+
+## Propagation Configuration
+
+The starter registers the logging MDC and Spring Security's `SecurityContextHolder` with `ContextPropagation.registerThreadLocal`, so a returned `VTaskPath` or `VStreamPath`, and each task `Par` or `Scope` forks, holds the values of the thread that started it. Spring closes each registration with the application context.
+
+### `hkj.propagation.mdc`
+
+Carry the logging MDC.
+
+- **Type:** `boolean`
+- **Default:** `true`
+- **Effect:** When `false`, the starter does not register the MDC. Registered only when SLF4J is on the class path.
+
+### `hkj.propagation.security-context`
+
+Carry Spring Security's `SecurityContextHolder`.
+
+- **Type:** `boolean`
+- **Default:** `true`
+- **Effect:** When `false`, the starter does not register the security context. Registered only when Spring Security is on the class path. Each thread it sets gets a context of its own, holding the request's `Authentication`.
+
+**Example:**
+```yaml
+hkj:
+  propagation:
+    mdc: true
+    security-context: false
+```
 
 ## Effect Boundary Configuration
 

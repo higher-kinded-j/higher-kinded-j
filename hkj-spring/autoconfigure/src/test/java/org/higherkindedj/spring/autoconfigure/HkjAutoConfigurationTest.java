@@ -11,9 +11,12 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.security.core.context.SecurityContextHolder;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -222,6 +225,63 @@ class HkjAutoConfigurationTest {
 
                 assertThat(properties.getAsync().getDefaultTimeoutMs()).isEqualTo(30000);
               });
+    }
+  }
+
+  @Nested
+  @DisplayName("What forks carry")
+  class PropagationTests {
+
+    @Test
+    @DisplayName("registers the MDC and Spring Security's context by default")
+    void registersBoth() {
+      contextRunner.run(
+          context ->
+              assertThat(context).hasBean("hkjMdcInForks").hasBean("hkjSecurityContextInForks"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"hkj.propagation.mdc", "hkj.propagation.security-context"})
+    @DisplayName("a property turns each registration off")
+    void aPropertyTurnsEachOff(String property) {
+      contextRunner
+          .withPropertyValues(property + "=false")
+          .run(
+              context -> {
+                HkjProperties.Propagation propagation =
+                    context.getBean(HkjProperties.class).getPropagation();
+                boolean mdc = !property.endsWith("mdc");
+                assertThat(propagation.isMdc()).isEqualTo(mdc);
+                assertThat(propagation.isSecurityContext()).isEqualTo(!mdc);
+                assertThat(context.containsBean("hkjMdcInForks")).isEqualTo(mdc);
+                assertThat(context.containsBean("hkjSecurityContextInForks")).isEqualTo(!mdc);
+              });
+    }
+
+    @Test
+    @DisplayName("starts without SLF4J, and registers no MDC")
+    void startsWithoutSlf4j() {
+      contextRunner
+          .withClassLoader(new FilteredClassLoader(MDC.class))
+          .run(
+              context ->
+                  assertThat(context)
+                      .hasNotFailed()
+                      .doesNotHaveBean("hkjMdcInForks")
+                      .hasBean("hkjSecurityContextInForks"));
+    }
+
+    @Test
+    @DisplayName("starts without Spring Security, and registers no security context")
+    void startsWithoutSpringSecurity() {
+      contextRunner
+          .withClassLoader(new FilteredClassLoader(SecurityContextHolder.class))
+          .run(
+              context ->
+                  assertThat(context)
+                      .hasNotFailed()
+                      .hasBean("hkjMdcInForks")
+                      .doesNotHaveBean("hkjSecurityContextInForks"));
     }
   }
 }
