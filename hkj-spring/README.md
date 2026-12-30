@@ -70,7 +70,7 @@ That's it! The starter auto-configures everything.
 | `IOPath<A>` | HTTP 200 | HTTP 500 | Deferred side effects |
 | `CompletableFuturePath<A>` | HTTP 200 | HTTP 500 | Async operations |
 | `VTaskPath<A>` | HTTP 200 (via DeferredResult) | HTTP 500 | Virtual thread async |
-| `VStreamPath<A>` | SSE stream | Failure status before first element, else SSE error event | Virtual thread streaming |
+| `VStreamPath<A>` | SSE stream | Failure status for JSON or Spring error handling for views before the first event, else SSE error event | Virtual thread streaming |
 | `FreePath<F, A>` | HTTP 200 | HTTP 500 | Effect boundary interpretation |
 
 ### Automatic Path → HTTP Response Conversion

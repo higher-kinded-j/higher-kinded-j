@@ -679,13 +679,15 @@ public VStreamPath<User> streamUsers() {
 **Response Handling:**
 1. Controller returns `VStreamPath`
 2. Framework starts a virtual thread to consume the stream, and carries [the request's context](#the-requests-context) onto it
-3. Each element is written as an SSE `data:` event with JSON payload
+3. Each element is written as an SSE `data:` event with JSON or rendered HTML
 4. A completion event is sent when the stream ends
 5. On error, an SSE error event is sent
 6. If the request times out, the client disconnects or an element fails to serialise, the stream is closed, so its finalisers run
-7. When the application starts to shut down, each open stream ends with an SSE `error` event, so a browser's `EventSource` connects again to whichever server answers next. A stream that has sent nothing receives 503.
+7. When the application starts to shut down, each open stream ends with an SSE `error` event, so a browser's `EventSource` connects again to whichever server answers next. Before the first event, a JSON stream receives 503. A stream of views receives 200 and an empty event stream, so the browser connects again.
 
-The stream serialises events on its virtual thread and hands them to a separate virtual thread for writing. The queue holds up to 32 frames, with a frame possibly being prepared and another being written. The writer flushes when the queue drains or after 32 frames, and writes the completion or error frame after the preceding events. A disconnect is detected on a write or flush, or when the container ends the request. Network buffering can allow arbitrarily many further pulls after the client leaves and before the disconnect is detected. Once stopped, the stream discards queued frames and interrupts a pull in progress. A write already in progress may finish after the request ends.
+On a controller method without `@ResponseBody`, a `VStreamPath<ModelAndView>` sends each view as HTML, with one `data:` field per line. The same holds for `View`, `FragmentsRendering` and `Collection<ModelAndView>`, also as a `ServerSentEvent`'s data. Spring handles a failure before the first event. A timeout then gives the same empty event stream as a shutdown.
+
+The stream prepares events on its virtual thread and hands them to a separate virtual thread for writing. The queue holds up to 32 frames, with a frame possibly being prepared and another being written. The writer flushes when the queue drains or after 32 frames, and writes the completion or error frame after the preceding events. A disconnect is detected on a write or flush, or when the container ends the request. Network buffering can allow arbitrarily many further pulls after the client leaves and before the disconnect is detected. Once stopped, the stream discards queued frames and interrupts a pull in progress. A write already in progress may finish after the request ends.
 
 A timeout or a shutdown interrupts a pull still waiting for the next element. Let that interrupt end the pull: one that catches it and waits on keeps the stream open. A write already in progress is never interrupted, so a client that stops reading can still hold up shutdown. Set `hkj.virtual-threads.end-streams-on-shutdown` to `false` to let a stream that ends by itself finish. A client that leaves a quiet stream is noticed only when the stream next writes, so without a timeout the stream stays open until then.
 
@@ -702,7 +704,7 @@ public VStreamPath<TickEvent> streamTicks(@RequestParam(defaultValue = "10") int
 
 #### Events with an Id or a Name
 
-An element that is Spring's `ServerSentEvent` gives its event an id, a name, a retry time or a comment. Its data is the JSON payload, so a `String` arrives in quotes:
+An element that is Spring's `ServerSentEvent` gives its event an id, a name, a retry time or a comment. Its data is JSON unless the stream renders views. A `String` arrives in quotes:
 
 <!-- verify -->
 ```java

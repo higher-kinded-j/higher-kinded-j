@@ -602,7 +602,7 @@ Default timeout for VStreamPath streaming responses in milliseconds.
 
 - **Type:** `long`
 - **Default:** `60000` (60 seconds)
-- **Effect:** Maximum time for the entire SSE stream before it is terminated: with HTTP 504 if the response has not started, and by ending the response if it has. The starter then interrupts a pull still waiting for an element and closes the stream, so its finalisers run. A pull that catches the interrupt and carries on keeps the stream open. Set to 0 for no timeout.
+- **Effect:** Maximum time for the entire SSE stream before it is terminated: with HTTP 504 for JSON or an empty event stream with 200 for views if the response has not started, and by ending the response if it has. The starter then interrupts a pull still waiting for an element and closes the stream, so its finalisers run. A pull that catches the interrupt and carries on keeps the stream open. Set to 0 for no timeout.
 
 **Example:**
 ```yaml
@@ -617,7 +617,7 @@ Whether open VStreamPath streams end as soon as the application starts to shut d
 
 - **Type:** `boolean`
 - **Default:** `true`
-- **Effect:** Each open stream ends with an SSE `error` event, or with 503 when it has sent nothing yet, so it does not hold up a graceful shutdown. Set to `false` to let a stream run on until `spring.lifecycle.timeout-per-shutdown-phase` (30 seconds by default), for one that ends by itself and should finish.
+- **Effect:** Each open stream ends with an SSE `error` event, so it does not hold up a graceful shutdown. Before the first event, a JSON stream gets 503 and a stream of views gets an empty event stream with 200. Set to `false` to let a stream run on until `spring.lifecycle.timeout-per-shutdown-phase` (30 seconds by default), for one that ends by itself and should finish.
 
 **Example:**
 ```yaml

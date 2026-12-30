@@ -2267,7 +2267,7 @@ class VStreamPathReturnValueHandlerTest {
     @Test
     @DisplayName("A status without a body is still written, and the failure logged once, at WARN")
     void bodilessStatusIsStillWritten() throws Exception {
-      when(returnType.getMethod()).thenReturn(BodilessController.class.getDeclaredMethod("gone"));
+      returnType = new MethodParameter(BodilessController.class.getDeclaredMethod("gone"), -1);
       VStreamPath<Integer> path = Path.vstream(VStream.of(1));
 
       try (ContextPropagation.Registration _ =
