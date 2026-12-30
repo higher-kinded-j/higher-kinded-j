@@ -112,10 +112,10 @@ public class Tutorial07_RealWorld {
    * Exercise 2: Data processing pipeline.
    *
    * <pre>
-   *   // Nudge:    Stream over rawData, map through processRecord, filter to Right, extract.
-   *   // Strategy: rawData.stream().map(processRecord)
-   *   //               .filter(Either::isRight).map(Either::getRight).toList()
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Stream the raw records, transform each one, keep only successes, and unwrap them.
+   *   // Strategy: Stream rawData, call map(processRecord), filter(Either::isRight),
+   *   //           map(Either::getRight), and collect(Collectors.toList()).
+   *   // Spoiler:  rawData.stream().map(processRecord).filter(Either::isRight).map(Either::getRight).collect(Collectors.toList())
    * </pre>
    */
   @Test
@@ -156,13 +156,7 @@ public class Tutorial07_RealWorld {
                 .apply(raw.scoreStr())
                 .map(score -> new ProcessedData(raw.userId(), score, calculateGrade.apply(score)));
 
-    // TODO: Replace null with code that:
-    // 1. Streams over the raw data to process each record
-    // 2. Filters to keep only successful results (Either.isRight())
-    // 3. Maps to extract the ProcessedData from successful Eithers
-    // 4. Collects to a list
-    // Hint:
-    // rawData.stream().map(processRecord).filter(Either::isRight).map(Either::getRight).collect(Collectors.toList())
+    // TODO: Process rawData, keep only successful Eithers, and extract the ProcessedData list
     List<ProcessedData> processed = answerRequired();
 
     assertThat(processed.size()).isEqualTo(3); // user4 should be filtered out
@@ -173,9 +167,9 @@ public class Tutorial07_RealWorld {
    * Exercise 3: Reader for dependency injection.
    *
    * <pre>
-   *   // Nudge:    The lambda inside .map receives the AppConfig; build the versioned greeting.
-   *   // Strategy: greeting + " (v" + config.version() + ")"
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Combine the greeting with the version from the configuration.
+   *   // Strategy: Format greeting with config.version() inside the map lambda.
+   *   // Spoiler:  greeting + " (v" + config.version() + ")"
    * </pre>
    */
   @Test
@@ -212,10 +206,11 @@ public class Tutorial07_RealWorld {
    * Exercise 4: Combining Maybe + Either.
    *
    * <pre>
-   *   // Nudge:    The single answerRequired() in this exercise asks for an id that
-   *   //           findUser will not find, e.g. "missing-id".
-   *   // Strategy: findUser.apply("missing-id")
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Validate the converted user, and pass an unknown id to test the missing-user path.
+   *   // Strategy: Call eitherUser.flatMap(...) with validateUser, and pass an unknown id to
+   *   //           findUser.apply(...).
+   *   // Spoiler:  eitherUser.flatMap(validateUser)
+   *   //           "user999"
    * </pre>
    */
   @Test
@@ -242,21 +237,17 @@ public class Tutorial07_RealWorld {
           return Either.right(user);
         };
 
-    // TODO: Replace null with code that:
-    // 1. Looks up the user (Maybe)
-    // 2. Converts Maybe to Either (use pattern: maybe.isJust() ? Either.right(maybe.get()) :
-    // Either.left("error"))
-    // 3. Validates the user (Either)
+    // TODO: Validate eitherUser using validateUser
     Maybe<User> maybeUser = findUser.apply("user1");
     Either<String, User> eitherUser =
         maybeUser.isJust() ? Either.right(maybeUser.get()) : Either.left("User not found");
-    Either<String, User> result = eitherUser.flatMap(validateUser);
+    Either<String, User> result = answerRequired();
 
     assertThatEither(result)
         .isRight()
         .hasRightSatisfying(user -> assertThat(user.name()).isEqualTo("Alice"));
 
-    // TODO: Replace null with code that handles a missing user
+    // TODO: Pass an unknown user ID to findUser
     Maybe<User> maybeMissing = findUser.apply(answerRequired());
     Either<String, User> missing =
         maybeMissing.isJust() ? Either.right(maybeMissing.get()) : Either.left("User not found");
@@ -268,9 +259,9 @@ public class Tutorial07_RealWorld {
    * Exercise 5: Batch operations partitioned by success / failure.
    *
    * <pre>
-   *   // Nudge:    Stream over items, run processItem, collect to list.
-   *   // Strategy: items.stream().map(processItem).collect(Collectors.toList())
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Stream the items, process each one, and collect the results.
+   *   // Strategy: Stream items, call map(processItem), and collect(Collectors.toList()).
+   *   // Spoiler:  items.stream().map(processItem).collect(Collectors.toList())
    * </pre>
    */
   @Test
@@ -289,10 +280,7 @@ public class Tutorial07_RealWorld {
 
     List<Integer> items = List.of(1, 2, 3, 4, 5, 6);
 
-    // TODO: Replace null with code that:
-    // 1. Streams over items to process each one (produces Stream<Either<String, String>>)
-    // 2. Collects to a list
-    // Hint: items.stream().map(processItem).collect(Collectors.toList())
+    // TODO: Process each item in items and collect to a List<Either<String, String>>
     List<Either<String, String>> processed = answerRequired();
 
     List<String> successes =
@@ -313,10 +301,9 @@ public class Tutorial07_RealWorld {
    * Exercise 6: Mini order workflow.
    *
    * <pre>
-   *   // Nudge:    The .map lambda gets the validated RawOrder; build the ProcessedOrder by
-   *   //           applying processOrder.apply(config) to it.
-   *   // Strategy: processOrder.apply(config).apply(o)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Apply the configuration-aware processor to the validated order.
+   *   // Strategy: Apply processOrder to config, then apply the returned function to o.
+   *   // Spoiler:  processOrder.apply(config).apply(o)
    * </pre>
    */
   @Test

@@ -227,7 +227,11 @@ public interface IndexedTraversal<I, S extends @Nullable Object, A extends @Null
    * Views this {@code IndexedTraversal} as an {@link IndexedFold} for read-only indexed operations.
    *
    * <p>The fold runs this traversal's {@code imodifyF} in a constant applicative, so it reads each
-   * focus without rebuilding the source.
+   * focus without rebuilding the source and combines through {@link Monoid#combine} rather than
+   * {@link Monoid#combineAll}, preserving applicative join order and early stopping on queries. For
+   * a copying monoid that needs linear {@code combineAll}, fold {@code
+   * asIndexedFold().toIndexedList(source)} or {@code asIndexedFold().getAll(source)} with {@link
+   * Monoid#combineMapped} instead.
    *
    * @return An {@link IndexedFold} that provides read-only indexed access
    */

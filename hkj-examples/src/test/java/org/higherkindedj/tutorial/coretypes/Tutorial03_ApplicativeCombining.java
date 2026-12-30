@@ -352,9 +352,11 @@ public class Tutorial03_ApplicativeCombining {
    * confirm that combining with one invalid still produces an Invalid containing the message.
    *
    * <pre>
-   *   // Nudge:    The shape is the same as exercises 5; reach for app.map2.
-   *   // Strategy: VALIDATED.narrow(app.map2(VALIDATED.widen(a), VALIDATED.widen(b), Pair::new))
-   *   // Spoiler:  see the solution file.
+   *   // Nudge:    Combine two independent Validated values with the two-argument applicative combinator.
+   *   // Strategy: Widen both inputs with VALIDATED.widen(...), combine with app.map2(..., Pair::new),
+   *   //           and narrow with VALIDATED.narrow(...).
+   *   // Spoiler:  VALIDATED.narrow(app.map2(VALIDATED.widen(nameOk), VALIDATED.widen(ageOk), Pair::new))
+   *   //           VALIDATED.narrow(app.map2(VALIDATED.widen(nameOk), VALIDATED.widen(ageBad), Pair::new))
    * </pre>
    */
   @Test

@@ -340,14 +340,40 @@ class StreamPathTest {
   class CombinableOperationsTests {
 
     @Test
-    @DisplayName("zipWith() produces cartesian product")
-    void zipWithProducesCartesianProduct() {
+    @DisplayName("zipWith() pairs elements by position")
+    void zipWithPairsElementsByPosition() {
       StreamPath<Integer> first = StreamPath.fromList(List.of(1, 2));
       StreamPath<String> second = StreamPath.fromList(List.of("a", "b"));
 
       StreamPath<String> result = first.zipWith(second, (n, s) -> n + s);
 
-      assertThat(result.toList()).containsExactly("1a", "1b", "2a", "2b");
+      assertThat(result.toList()).containsExactly("1a", "2b");
+    }
+
+    @Test
+    @DisplayName("zipWith() stops at the end of the shorter path")
+    void zipWithStopsAtTheEndOfTheShorterPath() {
+      StreamPath<Integer> three = StreamPath.fromList(List.of(1, 2, 3));
+      StreamPath<String> two = StreamPath.fromList(List.of("a", "b"));
+
+      assertThat(three.zipWith(two, (n, s) -> n + s).toList()).containsExactly("1a", "2b");
+      assertThat(two.zipWith(three, (s, n) -> s + n).toList()).containsExactly("a1", "b2");
+    }
+
+    @Test
+    @DisplayName("zipWith() reads the longer path only as far as the shorter one")
+    void zipWithReadsTheLongerPathOnlyAsFarAsTheShorterOne() {
+      AtomicInteger reads = new AtomicInteger();
+      StreamPath<Integer> numbers =
+          StreamPath.fromSupplier(
+              () -> Stream.iterate(1, n -> n + 1).limit(1_000).peek(n -> reads.incrementAndGet()));
+      StreamPath<String> letters = StreamPath.fromList(List.of("a", "b"));
+
+      StreamPath<String> result = letters.zipWith(numbers, (s, n) -> s + n);
+
+      assertThat(reads).hasValue(0);
+      assertThat(result.toList()).containsExactly("a1", "b2");
+      assertThat(reads).hasValue(2);
     }
 
     @Test
@@ -376,6 +402,64 @@ class StreamPathTest {
           .withMessageContaining(
               "Type mismatch in zipWith(): expected StreamPath but other was IdPath")
           .withMessageContaining("Use conversion methods");
+    }
+
+    @Test
+    @DisplayName("zipWith3() pairs elements by position, as long as the shortest path")
+    void zipWith3PairsElementsByPosition() {
+      StreamPath<Integer> first = StreamPath.fromList(List.of(1, 2, 3));
+      StreamPath<String> second = StreamPath.fromList(List.of("a", "b"));
+      StreamPath<String> third = StreamPath.fromList(List.of("x", "y", "z"));
+
+      StreamPath<String> result = first.zipWith3(second, third, (n, s, t) -> n + s + t);
+
+      assertThat(result.toList()).containsExactly("1ax", "2by");
+    }
+
+    @Test
+    @DisplayName("zipWith3() validates null parameters")
+    void zipWith3ValidatesNullParameters() {
+      StreamPath<String> path = StreamPath.pure(TEST_VALUE);
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> path.zipWith3(null, path, (a, b, c) -> a))
+          .withMessageContaining("second must not be null");
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> path.zipWith3(path, null, (a, b, c) -> a))
+          .withMessageContaining("third must not be null");
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> path.zipWith3(path, path, null))
+          .withMessageContaining("combiner must not be null");
+    }
+
+    @Test
+    @DisplayName("zipWith3() reads each path once per run")
+    void zipWith3ReadsEachPathOncePerRun() {
+      AtomicInteger secondReads = new AtomicInteger();
+      AtomicInteger thirdReads = new AtomicInteger();
+      StreamPath<Integer> first = StreamPath.fromList(List.of(1, 2));
+      StreamPath<Integer> second =
+          StreamPath.fromSupplier(
+              () -> {
+                secondReads.incrementAndGet();
+                return Stream.of(10, 20);
+              });
+      StreamPath<Integer> third =
+          StreamPath.fromSupplier(
+              () -> {
+                thirdReads.incrementAndGet();
+                return Stream.of(100, 200);
+              });
+
+      StreamPath<Integer> result = first.zipWith3(second, third, (a, b, c) -> a + b + c);
+
+      assertThat(secondReads).hasValue(0);
+      assertThat(thirdReads).hasValue(0);
+      assertThat(result.toList()).containsExactly(111, 222);
+      assertThat(secondReads).hasValue(1);
+      assertThat(thirdReads).hasValue(1);
     }
   }
 

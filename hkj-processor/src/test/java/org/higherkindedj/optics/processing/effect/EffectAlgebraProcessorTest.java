@@ -20,6 +20,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Structural validation tests for the {@link EffectAlgebraProcessor}.
@@ -363,7 +365,7 @@ class EffectAlgebraProcessorTest {
       Compilation compilation = compile(simpleEffectAlgebra());
       String source = getGeneratedSource(compilation, "test.pkg.ConsoleOpOps");
 
-      assertThat(source).contains("Free.translate(standalone, inject::inject, functorG)");
+      assertThat(source).contains("Free.translate(standalone, this.inject::inject, this.functorG)");
     }
 
     @Test
@@ -404,6 +406,30 @@ class EffectAlgebraProcessorTest {
       CompilationSubject.assertThat(compilation).succeededWithoutWarnings();
       assertThat(getGeneratedSource(compilation, "test.pkg.LogOpOps"))
           .contains("@SuppressWarnings(\"rawtypes\")\npublic final class LogOpOps");
+    }
+
+    @ParameterizedTest(name = "a component named {0}")
+    @ValueSource(strings = {"op", "standalone", "inject", "functorG"})
+    @DisplayName("Should compile where a component has the name of a variable in the Ops class")
+    void componentNamedAsAGeneratedVariable(String component) {
+      Compilation compilation =
+          compile(
+              JavaFileObjects.forSourceString(
+                  "test.pkg.CalcOp",
+                  """
+                  package test.pkg;
+
+                  import java.util.function.Function;
+                  import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+
+                  @EffectAlgebra
+                  public sealed interface CalcOp<A> permits CalcOp.Apply {
+                      record Apply<A>(String %s, Function<Integer, A> k) implements CalcOp<A> {}
+                  }
+                  """
+                      .formatted(component)));
+
+      CompilationSubject.assertThat(compilation).succeeded();
     }
   }
 

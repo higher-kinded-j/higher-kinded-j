@@ -9,11 +9,6 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.higherkindedj.hkt.Kind;
-import org.higherkindedj.hkt.Monoid;
-import org.higherkindedj.hkt.constant.Const;
-import org.higherkindedj.hkt.constant.ConstApplicative;
-import org.higherkindedj.hkt.constant.ConstKind;
-import org.higherkindedj.hkt.constant.ConstKindHelper;
 import org.higherkindedj.hkt.free.Free;
 import org.higherkindedj.hkt.util.validation.Validation;
 import org.higherkindedj.optics.Fold;
@@ -118,7 +113,7 @@ public final class OpticPrograms {
   }
 
   /**
-   * Converts a Traversal to a Fold by running it with the Id monad.
+   * Views a Traversal as a Fold via {@link Traversal#asFold()}.
    *
    * @param traversal The traversal to convert
    * @param <S> The source type
@@ -128,24 +123,7 @@ public final class OpticPrograms {
   private static <S extends @Nullable Object, A extends @Nullable Object>
       Fold<S, A> traversalToFold(Traversal<S, A> traversal) {
     Validation.function().require(traversal, "optic", CONSTRUCTION);
-    return new Fold<>() {
-      @Override
-      public <M> M foldMap(Monoid<M> monoid, Function<? super A, ? extends M> f, S source) {
-        // Use the Const applicative to fold over the traversal efficiently
-        // This is the standard functional programming approach that avoids side effects
-        ConstApplicative<M> constApp = new ConstApplicative<>(monoid);
-
-        // Apply the traversal with the Const applicative
-        // The traversal will accumulate values using the monoid whilst traversing
-        Kind<ConstKind.Witness<M>, S> result =
-            traversal.modifyF(
-                a -> ConstKindHelper.CONST.widen(new Const<>(f.apply(a))), source, constApp);
-
-        // Extract the accumulated result from the Const
-        Const<M, S> finalConst = ConstKindHelper.CONST.narrow(result);
-        return finalConst.value();
-      }
-    };
+    return traversal.asFold();
   }
 
   // ============================================================================
