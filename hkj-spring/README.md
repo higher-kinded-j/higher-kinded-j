@@ -249,6 +249,9 @@ mapping. Precedence is **`@OnStatus` (per-method) → global config → a varian
 explicit `@OnStatus` always wins. A configured class that can't be resolved, `java.lang.Void` or a
 primitive such as `int` fails fast at startup.
 
+A status outside 100 to 999 is refused, by the processor in an `@OnStatus` and at startup in the
+configuration. One outside 400 to 599 draws a warning, since `RestClient` does not treat it as an error.
+
 **Generics.** A generic `@HkjHttpClient` interface is supported codegen-only — the native interface
 and facade carry the type parameters, but the `@ImportHttpServices`/`@Bean` wiring is skipped (a
 generic client can't be a singleton bean), so you instantiate the facade for a concrete type. A
