@@ -514,8 +514,12 @@ public VStreamPath<Update> streamUpdates() {
 ```
 
 For an event id, name, retry time or comment, return `VStreamPath<ServerSentEvent<Update>>`, with
-Spring's `org.springframework.http.codec.ServerSentEvent`: its data is the JSON payload, a `String`
-included. The starter ends a stream with an event named `complete` or `error`, so use neither name.
+Spring's `org.springframework.http.codec.ServerSentEvent`: its data is JSON, a `String` included,
+unless it is a view as described below. The starter ends a stream with an event named `complete` or `error`, so use neither name.
+
+On a method without `@ResponseBody`, a stream of `ModelAndView`, `View`, `FragmentsRendering` or
+`Collection<ModelAndView>` sends rendered HTML, one `data:` field per line. This also applies to
+the data of a `ServerSentEvent`. Use a fragment rather than a redirect.
 
 ---
 

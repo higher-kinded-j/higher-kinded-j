@@ -273,23 +273,29 @@ public class EitherPathReturnValueHandler implements BodyWritingHandler {
    * @return whether the {@code Either} is rendered as a view
    */
   static boolean rendersView(MethodParameter returnType) {
-    if (returnType.getMethod() == null
-        || returnType.hasMethodAnnotation(ResponseBody.class)
-        || AnnotatedElementUtils.hasAnnotation(
-            returnType.getContainingClass(), ResponseBody.class)) {
+    if (isResponseBody(returnType)) {
       return false;
     }
     ResolvableType declared = ResolvableType.forMethodParameter(returnType);
     Class<?> container =
         EitherPath.class.isAssignableFrom(declared.toClass()) ? EitherPath.class : Either.class;
     ResolvableType rightType = declared.as(container).getGeneric(1);
-    Class<?> right = rightType.resolve();
+    return CharSequence.class.isAssignableFrom(rightType.toClass()) || isView(rightType);
+  }
+
+  static boolean isResponseBody(MethodParameter returnType) {
+    return returnType.getMethod() == null
+        || returnType.hasMethodAnnotation(ResponseBody.class)
+        || AnnotatedElementUtils.hasAnnotation(returnType.getContainingClass(), ResponseBody.class);
+  }
+
+  static boolean isView(ResolvableType type) {
+    Class<?> right = type.resolve();
     if (right == null) {
       return false;
     }
-    Class<?> element = rightType.asCollection().resolveGeneric(0);
-    return CharSequence.class.isAssignableFrom(right)
-        || ModelAndView.class.isAssignableFrom(right)
+    Class<?> element = type.asCollection().resolveGeneric(0);
+    return ModelAndView.class.isAssignableFrom(right)
         || View.class.isAssignableFrom(right)
         || FragmentsRendering.class.isAssignableFrom(right)
         || (Collection.class.isAssignableFrom(right)

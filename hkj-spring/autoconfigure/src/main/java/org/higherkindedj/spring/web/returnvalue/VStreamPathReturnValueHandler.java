@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.web.returnvalue;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -19,6 +20,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.VStreamPath;
 import org.higherkindedj.hkt.trymonad.Try;
@@ -64,17 +66,22 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>Conversion rules:
  *
  * <ul>
- *   <li>Each emitted element → SSE {@code data:} event with JSON payload
+ *   <li>Each emitted element → SSE {@code data:} event with JSON payload, except for a stream of
+ *       views on a controller method without {@code @ResponseBody}. A declared {@code
+ *       ModelAndView}, {@code View}, {@code FragmentsRendering} or {@code Collection<ModelAndView>}
+ *       is rendered as HTML, with one {@code data:} field for each line. A failure before the first
+ *       event goes to Spring's error handling. A timeout or shutdown before that event gives an
+ *       empty event stream with HTTP 200, so the browser can connect again.
  *   <li>An element that is a Spring {@link ServerSentEvent} → an event with its id, name, retry
- *       time and comment, and its data as the JSON payload
+ *       time and comment, and its data as JSON or rendered HTML under the same rule
  *   <li>Stream completion → Final SSE {@code event: complete} and connection close
- *   <li>Error on the first pull → configured failure status (default 500) with a JSON error body;
+ *   <li>Error on the first pull of a JSON stream → configured failure status (default 500) with a JSON error body;
  *       the response commits (and SSE headers flush) once the first step resolves, so streams that
  *       may idle before their first step should emit an early heartbeat element
  *   <li>Error mid-stream → SSE {@code event: error} with error details
- *   <li>Timeout → HTTP 504 Gateway Timeout (before streaming) or stream abort (mid-stream); a pull
+ *   <li>Timeout → HTTP 504 Gateway Timeout for JSON before streaming, or stream abort mid-stream; a pull
  *       still waiting is interrupted, and the stream is closed, so its finalisers run
- *   <li>Application shutdown through {@link #endOpenStreams()} → HTTP 503 before streaming, or an
+ *   <li>Application shutdown through {@link #endOpenStreams()} → HTTP 503 for JSON before streaming, or an
  *       SSE {@code event: error} mid-stream, with the stream closed so its finalisers run
  *   <li>Client disconnect → noticed when the stream next writes, or when the container ends the
  *       request; the pull loop stops and the stream is closed, so its finalisers run
@@ -125,6 +132,8 @@ public class VStreamPathReturnValueHandler
 
   private static final Logger log = LoggerFactory.getLogger(VStreamPathReturnValueHandler.class);
 
+  private static final Pattern LINE_END = Pattern.compile("\r\n|\r|\n");
+
   private static final String SHUTTING_DOWN = "The application is shutting down";
 
   private static final String SHUTDOWN_EVENT =
@@ -169,8 +178,8 @@ public class VStreamPathReturnValueHandler
   /**
    * Ends every open stream, and each stream that starts from now on, because the application is
    * shutting down. A stream that has sent an event ends with an {@code event: error}, so a client
-   * never takes it for one that completed; one that has not is answered with 503. Each is closed,
-   * so its finalisers run.
+   * never takes it for one that completed. Before the first event, a JSON stream gets 503 and a
+   * stream of views gets an empty event stream with 200. Each is closed, so its finalisers run.
    */
   public void endOpenStreams() {
     // Set first: a stream that starts meanwhile either is in the set by now or sees this
@@ -184,14 +193,14 @@ public class VStreamPathReturnValueHandler
   }
 
   /**
-   * Returns {@code true}: this handler writes the response body for every return type it supports.
+   * Returns whether the stream writes JSON instead of rendering views.
    *
    * @param returnType the handler method's return type
-   * @return {@code true}
+   * @return whether the stream writes JSON
    */
   @Override
   public boolean writesBody(MethodParameter returnType) {
-    return true;
+    return !StreamedFragments.declaredBy(returnType);
   }
 
   @Override
@@ -218,6 +227,16 @@ public class VStreamPathReturnValueHandler
       return;
     }
 
+    boolean views = !writesBody(returnType);
+    Function<Object, String> data =
+        views
+            ? new StreamedFragments(
+                    webRequest.getNativeRequest(HttpServletRequest.class),
+                    response,
+                    mavContainer.getModel())
+                ::render
+            : this::json;
+
     // Always pass the timeout: the container reads 0 or less as none, while a DeferredResult
     // without one takes the MVC default or the container's own
     DeferredResult<Void> deferredResult = new DeferredResult<>(timeoutMillis);
@@ -233,16 +252,20 @@ public class VStreamPathReturnValueHandler
         RequestKeys.answering(
             () -> {
               // Claimed before the pull is interrupted, so a pull that the interrupt ends cannot
-              // claim the response in between and leave it without the 504
+              // claim the response in between and leave it without the timeout answer
               boolean claimed = responseOwned.compareAndSet(false, true);
               pulls.stop();
               if (claimed) {
                 try {
-                  response.setStatus(HttpStatus.GATEWAY_TIMEOUT.value());
-                  JsonResponses.setJsonContentType(response);
-                  Map<String, Object> body =
-                      Map.of("success", false, "error", "VStream request timed out");
-                  objectWriter.writeValue(response.getWriter(), body);
+                  if (views) {
+                    emptyEventStream(response);
+                  } else {
+                    response.setStatus(HttpStatus.GATEWAY_TIMEOUT.value());
+                    JsonResponses.setJsonContentType(response);
+                    Map<String, Object> body =
+                        Map.of("success", false, "error", "VStream request timed out");
+                    objectWriter.writeValue(response.getWriter(), body);
+                  }
                 } catch (Exception e) {
                   log.error("Failed to write timeout response", e);
                 }
@@ -294,19 +317,24 @@ public class VStreamPathReturnValueHandler
                     VStream<?> stream = source.get();
                     unread.set(stream);
 
-                    // The first step is pulled BEFORE claiming the response or setting any status:
-                    // a timeout during this (possibly long) first pull is then owned by onTimeout,
-                    // which writes the 504 — not left as a broken 200-empty stream. A stream that
-                    // fails on this first pull still gets the configured failure status (below).
-                    // Once the first step resolves the headers flush promptly so EventSource.onopen
-                    // fires and proxies see the response; streams that may idle before their first
-                    // step should emit an early heartbeat element.
-                    VStream.Step<?> firstStep = pulls.next(stream);
-                    unread.set(rest(firstStep));
-                    pulls.requireRunning();
+                    // A view can still fail before it is sent. Look past filtered elements and
+                    // render the first event before claiming the response, so Spring can answer
+                    // a failed template. JSON keeps its existing first-step commitment.
+                    VStream.Step<?> firstStep;
+                    do {
+                      firstStep = pulls.next(unread.get());
+                      unread.set(rest(firstStep));
+                      pulls.requireRunning();
+                    } while (views && firstStep instanceof VStream.Step.Skip<?>);
                     if (firstStep instanceof VStream.Step.Fail<?> failed) {
                       throw asPullFailure(failed);
                     }
+
+                    String firstEvent =
+                        views && firstStep instanceof VStream.Step.Emit<?> emit
+                            ? eventFor(emit.value(), data)
+                            : null;
+                    pulls.requireRunning();
 
                     // Claim the response, unless the request ended during the first pull.
                     owned = responseOwned.compareAndSet(false, true);
@@ -324,7 +352,8 @@ public class VStreamPathReturnValueHandler
                     committed = true;
                     output = new SseWriter(writer, pulls, elementCount);
 
-                    boolean completed = pullAndWrite(firstStep, unread, output, pulls);
+                    boolean completed =
+                        pullAndWrite(firstStep, firstEvent, data, unread, output, pulls);
 
                     if (!completed) {
                       afterWriter(output, () -> reportStopped(true, elementCount.get(), null));
@@ -383,7 +412,11 @@ public class VStreamPathReturnValueHandler
                       if (pulls.shuttingDown()) {
                         // Told why, so the client does not take its stream for one that completed
                         if (!committed) {
-                          writeUnavailable(response);
+                          if (views) {
+                            emptyEventStream(response);
+                          } else {
+                            writeUnavailable(response);
+                          }
                         } else if (output == null || !output.finish(SHUTDOWN_EVENT)) {
                           afterWriter(output, () -> reportStopped(true, elementCount.get(), e));
                           return;
@@ -411,6 +444,10 @@ public class VStreamPathReturnValueHandler
                         recordError(OutcomeRecorder.errorType(e), elementCount.get());
                         outcomeRecorded = true;
                         deferredResult.setResult(null);
+                      } else if (views) {
+                        recordError(OutcomeRecorder.errorType(e), elementCount.get());
+                        outcomeRecorded = true;
+                        deferredResult.setErrorResult(e);
                       } else {
                         // First-pull failure on an uncommitted response we own → failure status.
                         // Settle normally so Spring's async error dispatch does not reset the body.
@@ -495,6 +532,8 @@ public class VStreamPathReturnValueHandler
    */
   private boolean pullAndWrite(
       VStream.Step<?> firstStep,
+      @Nullable String firstEvent,
+      Function<Object, String> data,
       AtomicReference<VStream<?>> unread,
       SseWriter output,
       Pulls pulls) {
@@ -509,7 +548,9 @@ public class VStreamPathReturnValueHandler
       switch (step) {
         case VStream.Step.Emit<?> emit -> {
           // Serialisation stays on the stream's thread, with the request's context bound.
-          if (!output.send(eventFor(emit.value()), false)) {
+          String frame = firstEvent != null ? firstEvent : eventFor(emit.value(), data);
+          firstEvent = null;
+          if (!output.send(frame, false)) {
             return false;
           }
         }
@@ -819,18 +860,18 @@ public class VStreamPathReturnValueHandler
         });
   }
 
-  /**
-   * The event an element is written as: its JSON on a {@code data:} line. A {@link ServerSentEvent}
-   * gives its own id, name, retry time and comment, and its data is what is written as JSON.
-   */
-  private String eventFor(Object element) {
-    if (!(element instanceof ServerSentEvent<?> event)) {
-      return "data: " + json(element) + "\n\n";
+  /** Each line of the payload is a separate SSE data field. */
+  private static String eventFor(Object element, Function<Object, String> render) {
+    String fields = "data:";
+    Object data = element;
+    if (element instanceof ServerSentEvent<?> event) {
+      fields = event.format();
+      data = event.data();
+      if (data == null) {
+        return fields + "\n";
+      }
     }
-    // Its fields, and "data:" when it has data
-    String fields = event.format();
-    Object data = event.data();
-    return data == null ? fields + "\n" : fields + " " + json(data) + "\n\n";
+    return fields + " " + LINE_END.matcher(render.apply(data)).replaceAll("\ndata: ") + "\n\n";
   }
 
   private String json(Object value) {
@@ -945,6 +986,15 @@ public class VStreamPathReturnValueHandler
       // The response is already written, so there is no one else to tell
       log.warn("Failed to close the streamed VStream", cause);
     }
+  }
+
+  /** An empty event stream lets the browser reconnect rather than swapping in an error page. */
+  private static void emptyEventStream(HttpServletResponse response) throws IOException {
+    response.setStatus(HttpStatus.OK.value());
+    response.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
+    response.setCharacterEncoding("UTF-8");
+    response.setHeader("Cache-Control", "no-cache");
+    response.flushBuffer();
   }
 
   /** Answers a stream that the shutdown ended before its response started. */
