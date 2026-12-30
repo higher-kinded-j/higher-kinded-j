@@ -29,12 +29,17 @@ import org.junit.jupiter.api.Test;
  * <p>The Free Monad DSL captures the same idea, generally:
  *
  * <pre>
- *   Free&lt;OpticOp, Order&gt; program = OpticPrograms.modify(orderItems, ...)
- *       .flatMap(o -&gt; OpticPrograms.set(orderStatus, Shipped.of("ABC123"), o));
+ *   Free&lt;OpticOpKind.Witness, Order&gt; program =
+ *       OpticPrograms.modify(order, totalLens, total -&gt; total * 0.9)
+ *           .flatMap(o -&gt; OpticPrograms.set(o, statusLens, "SHIPPED"));
  *
- *   Order out = OpticInterpreters.direct.run(program, order);          // execute
- *   List&lt;String&gt; trace = OpticInterpreters.logging.run(program, ...);  // audit log
- *   Validation report = ValidationOpticInterpreter.dryRun(program);     // pre-check
+ *   Order out = OpticInterpreters.direct().run(program); // execute
+ *
+ *   LoggingOpticInterpreter logger = OpticInterpreters.logging();
+ *   logger.run(program);
+ *   List&lt;String&gt; trace = logger.getLog(); // audit log
+ *
+ *   var report = OpticInterpreters.validating().validate(program); // pre-check
  * </pre>
  *
  * <p>One program; many interpreters. This is the same trick used by the Foundations chapter's Free

@@ -36,7 +36,8 @@ import org.junit.jupiter.api.Test;
  * <p>A {@link Traversal} captures "focus every element" as a single composable optic:
  *
  * <pre>
- *   Order updated = OrderTraversals.itemsPrice().modify(p -&gt; p * 1.1, order);
+ *   Order updated =
+ *       OrderTraversals.items().andThen(ItemLenses.price()).modify(p -&gt; p * 1.1, order);
  * </pre>
  *
  * <p>Java idiom anchor:
