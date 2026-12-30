@@ -27,8 +27,7 @@ record OutcomeRecorder(Logger log, String subject, @Nullable HkjMetricsService m
    * further: the response is owed whatever the metrics do.
    *
    * <p>Record an outcome before the write that ends its response, so that a client that has its
-   * answer finds it counted. The handlers record a timeout after its 504. Name an error inside the
-   * outcome, since {@link #errorType} can fail too, for a class whose enclosing class is missing.
+   * answer finds it counted. The handlers record a timeout after its 504.
    *
    * @param outcome the calls that record the outcome
    */
@@ -47,7 +46,8 @@ record OutcomeRecorder(Logger log, String subject, @Nullable HkjMetricsService m
   /**
    * Returns the name an error is tagged with: the simple name of its class. An enum constant takes
    * its enum's name, even when the constant has a body and so a class of its own. An anonymous
-   * class has no simple name, so it takes its full one.
+   * class has no simple name, so it takes its full one, as does a class whose enclosing class is
+   * missing at run time.
    *
    * <p>{@code HkjRetryMetrics} names a retried failure by the same rule, once it has unwrapped it;
    * change both together.
@@ -57,6 +57,12 @@ record OutcomeRecorder(Logger log, String subject, @Nullable HkjMetricsService m
    */
   static String errorType(Object error) {
     Class<?> type = error instanceof Enum<?> e ? e.getDeclaringClass() : error.getClass();
-    return type.isAnonymousClass() ? type.getName() : type.getSimpleName();
+    try {
+      // An anonymous class has no simple name
+      return type.isAnonymousClass() ? type.getName() : type.getSimpleName();
+    } catch (LinkageError e) {
+      // Its enclosing class is missing, so only its full name can be read
+      return type.getName();
+    }
   }
 }

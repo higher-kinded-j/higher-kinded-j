@@ -84,6 +84,12 @@ public interface Traversal<S extends @Nullable Object, A extends @Nullable Objec
    * focuses on zero or more elements. The resulting {@code Fold} discards the modification
    * capability and retains only the ability to extract and aggregate focused parts.
    *
+   * <p>The fold runs {@link #modifyF} in a constant applicative, so it combines through {@link
+   * Monoid#combine} rather than {@link Monoid#combineAll}, preserving the applicative join order
+   * and stopping early on queries such as {@link Fold#exists}. For a copying monoid that needs
+   * linear {@code combineAll} — or a custom traversal that combines one focus at a time — fold
+   * {@code asFold().getAll(source)} with {@link Monoid#combineMapped} instead.
+   *
    * <p>Example:
    *
    * <pre>{@code

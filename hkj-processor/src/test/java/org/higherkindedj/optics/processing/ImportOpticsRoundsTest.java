@@ -5,6 +5,7 @@ package org.higherkindedj.optics.processing;
 import static com.google.testing.compile.CompilationSubject.assertThat;
 import static com.google.testing.compile.Compiler.javac;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.assertGeneratedCodeContains;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -16,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.SourceVersion;
@@ -28,7 +30,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * {@code @ImportOptics} over types another annotation processor writes in the same build: an
@@ -1839,6 +1843,241 @@ class ImportOpticsRoundsTest {
       assertThat(compilation).hadErrorContaining("'MemoBuilder' has no method 'nott'").inFile(spec);
       assertThat(compilation).hadErrorContaining("Did you mean 'note'?");
       assertThat(compilation).hadErrorCount(1);
+    }
+  }
+
+  @Nested
+  @DisplayName("A spec over a class another importer generates")
+  class NamesAGeneratedClass {
+
+    private static final String WITHER = "@Wither(value = \"withA\", getter = \"a\")";
+    private static final String CONSTRUCTOR = "@ViaConstructor(parameterOrder = {\"a\", \"b\"})";
+    private static final String SETTER = "@ViaCopyAndSet(setter = \"setA\")";
+
+    /** Compiles a spec's one lens over a Person of these members, beside the importer. */
+    private static Compilation compileSpec(
+        String strategy, String focus, String members, String inherited) {
+      return compile(
+          Map.of(),
+          source(
+              "com.myapp.Imports",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.annotations.ImportOptics;
+
+              @ImportOptics({Imports.Address.class})
+              interface Imports {
+                record Address(String street) {}
+              }
+              """),
+          source(
+              "com.myapp.Person",
+              """
+              package com.myapp;
+
+              public class Person extends Base {
+                public Person() {}
+
+                public Person(Person person) {}
+
+                %s
+              }
+
+              class Base {
+                %s
+              }
+              """
+                  .formatted(members, inherited)),
+          source(
+              "com.myapp.PersonOpticsSpec",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.Lens;
+              import org.higherkindedj.optics.annotations.*;
+
+              @ImportOptics
+              public interface PersonOpticsSpec extends OpticsSpec<Person> {
+                %s
+                Lens<Person, %s> a();
+              }
+              """
+                  .formatted(strategy, focus)));
+    }
+
+    /** A builder whose setter takes one type and whose build() returns another. */
+    private static String builder(String taken, String built) {
+      return """
+             public Builder toBuilder() { return null; }
+
+             public static class Builder {
+               public Builder a(%s a) { return this; }
+               public %s build() { return null; }
+             }
+             """
+          .formatted(taken, built);
+    }
+
+    static Stream<Arguments> mismatches() {
+      String readsIt = "public AddressLenses a() { return null; } ";
+      String readsString = "public String a() { return null; } ";
+      return Stream.of(
+          arguments(
+              WITHER,
+              "String",
+              readsIt + "public Person withA(String a) { return null; }",
+              "'a()' reads 'AddressLenses', not the lens's focus 'String'"),
+          arguments(
+              WITHER,
+              "AddressLenses",
+              readsIt.replace("AddressLenses", "AddressLenses[]")
+                  + "public Person withA(AddressLenses a) { return null; }",
+              "'a()' reads 'AddressLenses[]', not the lens's focus 'AddressLenses'"),
+          arguments(
+              WITHER,
+              "String",
+              readsString + "public Person withA(AddressLenses a) { return null; }",
+              "No method 'withA' of 'Person' takes the lens's focus type 'String'"),
+          arguments(
+              WITHER,
+              "String",
+              readsString + "public AddressLenses withA(String a) { return null; }",
+              "'withA(String)' returns 'AddressLenses', not the source type 'Person'"),
+          arguments(
+              CONSTRUCTOR,
+              "String",
+              readsIt + "public int b() { return 0; } public Person(String a, int b) {}",
+              "'a()' reads 'AddressLenses', not the lens's focus 'String'"),
+          arguments(
+              CONSTRUCTOR,
+              "String",
+              readsString
+                  + "public AddressLenses b() { return null; } public Person(String a, int b) {}",
+              "No constructor of 'Person' takes (String, AddressLenses)"),
+          arguments(
+              "@ViaBuilder",
+              "String",
+              readsString + builder("AddressLenses", "Person"),
+              "No method 'a' of 'Person.Builder' takes the lens's focus type 'String'"),
+          arguments(
+              "@ViaBuilder",
+              "String",
+              readsString + builder("String", "AddressLenses"),
+              "'build()' returns 'AddressLenses', not the source type 'Person'"),
+          arguments(
+              SETTER,
+              "String",
+              readsString + "public void setA(AddressLenses a) {}",
+              "No method 'setA' of 'Person' takes the lens's focus type 'String'"),
+          arguments(
+              WITHER,
+              "String",
+              readsString
+                  + "public Person withA(Integer a) { return null; }"
+                  + "public Person withA(AddressLenses a) { return null; }",
+              "No method 'withA' of 'Person' takes the lens's focus type 'String'"));
+    }
+
+    @ParameterizedTest(name = "{0}: {3}")
+    @MethodSource("mismatches")
+    @DisplayName("is refused at the lens method where the types do not match")
+    void aMismatchIsRefusedAtTheLensMethod(
+        String strategy, String focus, String members, String message) {
+      Compilation compilation = compileSpec(strategy, focus, members, "");
+
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation).hadErrorContaining(message);
+    }
+
+    static Stream<Arguments> matches() {
+      String readsIt = "public AddressLenses a() { return null; } ";
+      String wither = readsIt + "public Person withA(AddressLenses a) { return null; }";
+      return Stream.of(
+          arguments(WITHER, "AddressLenses", wither),
+          arguments(WITHER, "com.myapp.AddressLenses", wither),
+          arguments(
+              WITHER, "AddressLenses", wither.replace("AddressLenses", "com.myapp.AddressLenses")),
+          arguments(WITHER, "Object", readsIt + "public Person withA(Object a) { return null; }"),
+          arguments(
+              CONSTRUCTOR,
+              "AddressLenses",
+              readsIt + "public int b() { return 0; } public Person(AddressLenses a, int b) {}"),
+          arguments("@ViaBuilder", "AddressLenses", readsIt + builder("AddressLenses", "Person")),
+          arguments(SETTER, "AddressLenses", readsIt + "public void setA(AddressLenses a) {}"));
+    }
+
+    @ParameterizedTest(name = "{0} focusing on {1}: {2}")
+    @MethodSource("matches")
+    @DisplayName("is generated where the types match")
+    void aMatchIsGenerated(String strategy, String focus, String members) {
+      Compilation compilation = compileSpec(strategy, focus, members, "");
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertThat(compilation).generatedSourceFile("com.myapp.PersonOptics").isNotNull();
+    }
+
+    static Stream<Arguments> overloads() {
+      String readsIt = "public AddressLenses a() { return null; } ";
+      String readsString = "public String a() { return null; } ";
+      String takesIt = "public Person withA(AddressLenses a) { return null; } ";
+      String takesString = "public Person withA(String a) { return null; } ";
+      return Stream.of(
+          arguments("both its own", WITHER, "String", readsString + takesString + takesIt, ""),
+          arguments("both its own", WITHER, "AddressLenses", readsIt + takesString + takesIt, ""),
+          arguments(
+              "three its own, one taking two",
+              WITHER,
+              "String",
+              readsString
+                  + takesString
+                  + takesIt
+                  + "public Person withA(AddressLenses a, int b) { return null; }",
+              ""),
+          arguments("both inherited", WITHER, "String", readsString, takesString + takesIt),
+          arguments("one inherited", WITHER, "String", readsString + takesIt, takesString),
+          arguments("one inherited", WITHER, "AddressLenses", readsIt + takesString, takesIt),
+          arguments(
+              "one overridden, its type written in full",
+              WITHER,
+              "AddressLenses",
+              readsIt + takesIt.replace("AddressLenses", "com.myapp.AddressLenses"),
+              takesString + takesIt),
+          arguments(
+              "setters",
+              SETTER,
+              "String",
+              readsString + "public void setA(String a) {} public void setA(AddressLenses a) {}",
+              ""),
+          arguments(
+              "builder setters",
+              "@ViaBuilder",
+              "String",
+              readsString
+                  + builder("String", "Person")
+                      .replace(
+                          "public Person build()",
+                          "public Builder a(AddressLenses a) { return this; } public Person build()"),
+              ""),
+          arguments(
+              "constructors",
+              CONSTRUCTOR,
+              "String",
+              readsString
+                  + "public int b() { return 0; } public Person(String a, int b) {}"
+                  + "public Person(AddressLenses a, int b) {}",
+              ""));
+    }
+
+    @ParameterizedTest(name = "{0}: {1} focusing on {2}")
+    @MethodSource("overloads")
+    @DisplayName("calls the overload that takes the lens's focus")
+    void anOverloadIsCalled(
+        String shape, String strategy, String focus, String members, String inherited) {
+      Compilation compilation = compileSpec(strategy, focus, members, inherited);
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertThat(compilation).generatedSourceFile("com.myapp.PersonOptics").isNotNull();
     }
   }
 
