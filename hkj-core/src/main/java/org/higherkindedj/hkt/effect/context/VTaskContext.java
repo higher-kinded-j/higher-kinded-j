@@ -30,7 +30,7 @@ import org.higherkindedj.hkt.vtask.internal.Interrupts;
  *
  * <ul>
  *   <li><b>Virtual Thread Execution:</b> {@link #runAsync()} runs a computation on a lightweight
- *       virtual thread; {@link #run()} and the other run methods use the calling thread
+ *       virtual thread; {@link #runSafe()} and the other run methods use the calling thread
  *   <li><b>Lazy Evaluation:</b> Computations are deferred until explicitly executed
  *   <li><b>Error Recovery:</b> Built-in error handling with {@link #recover} and {@link
  *       #recoverWith}
@@ -49,7 +49,7 @@ import org.higherkindedj.hkt.vtask.internal.Interrupts;
  * <h2>Execution Methods</h2>
  *
  * <ul>
- *   <li>{@link #run()} - Execute eagerly and return {@code Try<A>}
+ *   <li>{@link #runSafe()} - Execute eagerly and return {@code Try<A>}
  *   <li>{@link #runAsync()} - Execute asynchronously, returning a CompletableFuture
  *   <li>{@link #runOrThrow()} - Execute and throw on failure
  *   <li>{@link #runOrElse(Object)} - Execute with a default value on failure
@@ -63,7 +63,7 @@ import org.higherkindedj.hkt.vtask.internal.Interrupts;
  *     .via(user -> VTaskContext.of(() -> profileService.fetch(user.profileId())))
  *     .timeout(Duration.ofSeconds(5))
  *     .recover(err -> Profile.defaultProfile())
- *     .run();
+ *     .runSafe();
  * }</pre>
  *
  * @param <A> the value type
@@ -83,7 +83,7 @@ public final class VTaskContext<A> {
   /**
    * Creates a VTaskContext from a callable computation.
    *
-   * <p>The computation is not executed until {@link #run()} or similar methods are called.
+   * <p>The computation is not executed until {@link #runSafe()} or similar methods are called.
    *
    * @param callable the computation to execute; must not be null, and must not return null
    * @param <A> the result type
@@ -98,7 +98,7 @@ public final class VTaskContext<A> {
   /**
    * Creates a VTaskContext from a side-effecting runnable.
    *
-   * <p>The runnable is not executed until {@link #run()} or similar methods are called.
+   * <p>The runnable is not executed until {@link #runSafe()} or similar methods are called.
    *
    * @param runnable the side effect to execute; must not be null
    * @return a new VTaskContext that produces Unit when run
@@ -409,8 +409,21 @@ public final class VTaskContext<A> {
    *
    * @return a Try containing the result or exception
    */
-  public Try<A> run() {
+  public Try<A> runSafe() {
     return path.runSafe();
+  }
+
+  /**
+   * Executes the computation eagerly and returns the result wrapped in a Try, as {@link #runSafe()}
+   * does.
+   *
+   * @return a Try containing the result or exception
+   * @deprecated since 0.7.0, scheduled for removal in 0.8.0: call {@link #runSafe()}. On every
+   *     Effect Path {@code run()} hands back what the Path holds, where this one runs the task.
+   */
+  @Deprecated(since = "0.7.0", forRemoval = true)
+  public Try<A> run() {
+    return runSafe();
   }
 
   /**

@@ -258,14 +258,14 @@ Try<Profile> result = VTaskContext
     .via(user -> VTaskContext.of(() -> profileService.fetch(user.profileId())))
     .timeout(Duration.ofSeconds(5))
     .recover(err -> Profile.defaultProfile())
-    .run();
+    .runSafe();
 
 // Or with fallback chains
 Try<Config> config = VTaskContext
     .<Config>of(() -> loadFromPrimary())
     .recoverWith(err -> VTaskContext.of(() -> loadFromSecondary()))
     .recover(err -> Config.defaults())
-    .run();
+    .runSafe();
 ```
 
 ---
