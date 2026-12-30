@@ -202,13 +202,13 @@ class StreamBookTest {
     }
 
     @Test
-    @DisplayName("StreamPath's zipWith gives every combination")
+    @DisplayName("StreamPath's zipWith pairs elements by position")
     void zipWith() {
       assertThat(
               Path.stream(Stream.of(1, 2))
                   .zipWith(Path.stream(Stream.of(10, 20)), Integer::sum)
                   .toList())
-          .containsExactly(11, 21, 12, 22);
+          .containsExactly(11, 22);
     }
   }
 
