@@ -50,6 +50,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -2825,6 +2826,85 @@ class HkjHttpClientProcessorClasspathTest {
         .inFile(CHILD);
     Assertions.assertThat(compilation.errors())
         .noneMatch(error -> error.getMessage(null).contains("Failed to generate"));
+  }
+
+  @ParameterizedTest(name = "T = {0}")
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '`',
+      textBlock =
+          """
+          Order.Line  | `@Both @PathVariable("id") Order.@Both Line id`  | `@Both @PathVariable("ids") Order.@Both Line[] ids`
+          Order.Fixed | `@Both @PathVariable("id") Order.Fixed id`       | `@Both @PathVariable("ids") Order.Fixed[] ids`
+          String[]    | `@Both @PathVariable("id") String @Both [] id`   | `@Both @PathVariable("ids") String[] @Both [] ids`
+          Order       | `@Both @PathVariable("id") Order id`             | `@Both @PathVariable("ids") Order[] ids`
+          String      | `@Both @PathVariable("id") String id`            | `@Both @PathVariable("ids") String[] ids`
+          """)
+  @DisplayName(
+      "a parameter-and-type annotation on a compiled base's type variable stays on the parameter")
+  void parameterAndTypeAnnotationOnCompiledBaseTypeVariable(
+      String binding, String expectedOne, String expectedMany) throws IOException {
+    Path base =
+        baseModule(
+            "<T>",
+            """
+              @GetExchange("/one/{id}")
+              EitherPath<ApiErr, UserDto> one(@PathVariable @Both T id);
+
+              @GetExchange("/many/{ids}")
+              EitherPath<ApiErr, UserDto> many(@PathVariable @Both T[] ids);
+            """,
+            JavaFileObjects.forSourceString(
+                "com.upstream.Both",
+                """
+                package com.upstream;
+
+                import java.lang.annotation.ElementType;
+                import java.lang.annotation.Target;
+
+                @Target({ElementType.PARAMETER, ElementType.TYPE_USE})
+                public @interface Both {}
+                """),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Order",
+                """
+                package com.upstream;
+
+                public class Order {
+                  public class Line {}
+                  public static class Fixed {}
+                }
+                """));
+
+    Compilation compilation =
+        compiler(base)
+            .compile(
+                JavaFileObjects.forSourceString(
+                    "com.downstream.BoundApi",
+                    """
+                    package com.downstream;
+
+                    import com.upstream.BaseApi;
+                    import com.upstream.Order;
+                    import org.higherkindedj.spring.client.HkjHttpClient;
+                    import org.springframework.web.service.annotation.HttpExchange;
+
+                    @HttpExchange("/orders")
+                    @HkjHttpClient
+                    public interface BoundApi extends BaseApi<%s> {}
+                    """
+                        .formatted(binding)));
+
+    assertThat(compilation).succeeded();
+    String generated =
+        compilation
+            .generatedSourceFile("com.downstream.BoundApiHttpExchange")
+            .orElseThrow()
+            .getCharContent(true)
+            .toString()
+            .replaceAll("\\.\\s+", ".");
+    Assertions.assertThat(generated).contains(expectedOne);
+    Assertions.assertThat(generated).contains(expectedMany);
   }
 
   /**

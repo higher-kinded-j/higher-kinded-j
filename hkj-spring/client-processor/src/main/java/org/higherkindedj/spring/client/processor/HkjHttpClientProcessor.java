@@ -1086,74 +1086,41 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   // ---- analysis helpers ---------------------------------------------------------------------
 
   /**
-   * Whether the type a parameter's name is written with carries this annotation already. javac
-   * reads one whose {@code @Target} names both {@code PARAMETER} and {@code TYPE_USE} as both at
-   * once, and puts the type annotation on the type written first: an array's element type, not the
-   * array. {@link TypeNames} writes it there only where it writes cleanly in the client's package,
-   * so a deprecated one it leaves off stays on the parameter, as the only copy. A nested type's
-   * name carries it after the dot, as {@code Outer.@A Inner}, where javac reads it as the type's
-   * alone, so there too the parameter's copy stays.
-   *
-   * <p>An inner class is the exception among nested types. Its enclosing type is part of the type,
-   * so javac puts the annotation on the outermost type it is an inner class of, and the name is
-   * written {@code @A Outer.Inner}, annotation first, where javac reads it as the parameter's too.
-   * Where that outermost type is itself a static nested one, its name carries the annotation after
-   * a dot again, and the parameter's copy stays.
-   */
-  private boolean writtenWithTheType(AnnotationMirror mirror, TypeMirror type, String packageName) {
-    TypeMirror first = type;
-    while (first.getKind() == TypeKind.ARRAY) {
-      first = ((ArrayType) first).getComponentType();
-    }
-    while (first.getKind() == TypeKind.DECLARED
-        && ((DeclaredType) first).getEnclosingType().getKind() == TypeKind.DECLARED) {
-      first = ((DeclaredType) first).getEnclosingType();
-    }
-    if (first.getKind() == TypeKind.DECLARED
-        && ((DeclaredType) first).asElement().getEnclosingElement().getKind().isDeclaredType()) {
-      return false;
-    }
-    Types types = processingEnv.getTypeUtils();
-    return first.getAnnotationMirrors().stream()
-        .anyMatch(
-            onType ->
-                types.isSameType(onType.getAnnotationType(), mirror.getAnnotationType())
-                    && AnnotationSpecs.writesCleanlyIn(
-                        onType, packageName, processingEnv.getElementUtils(), types));
-  }
-
-  /**
    * Copies a parameter's type, name and binding annotations onto the native interface method. A
    * name-binding annotation ({@code @PathVariable}, {@code @RequestParam}, …) without an explicit
    * name gets one injected from the source parameter — the processor knows the name even when the
    * consuming build does not compile with {@code -parameters}. An empty name it was written with
    * gives way to the injected one, so the copy carries one name. Which annotations are copied is
    * {@link Copying}'s to say, as for the method itself, whose declaration carries them.
+   *
+   * <p>The parameter always keeps its own annotations; the type's name omits any annotation type
+   * already written in front of the parameter from the part of the type that javac already
+   * annotates through the parameter's copy (an array's component type, an inner class's enclosing
+   * type, or the type itself otherwise), avoiding duplicate {@code TYPE_USE} annotations on static
+   * nested types and preserving parameter annotations on compiled generic base methods.
    */
   private ParameterSpec copyParameter(
       ClientMethod.Parameter parameter, ExecutableElement method, Copying copying) {
     String parameterName = parameter.name();
-    TypeMirror type = parameter.element().asType();
+    List<AnnotationSpec> annotations =
+        copying.copiesOf(
+            Copying.Carried.by(method, parameter.element().getAnnotationMirrors()),
+            AnnotationSpecs.Place.PARAMETER,
+            mirror ->
+                needsExplicitName(mirror, parameter)
+                    ? named(AnnotationSpecs.copyOf(mirror), parameterName)
+                    : AnnotationSpecs.copyOf(mirror),
+            Set.of());
+    Set<TypeName> onParameter =
+        annotations.stream().map(AnnotationSpec::type).collect(Collectors.toSet());
     return ParameterSpec.builder(
             parameter.typeName(
                 copying.targetPackage(),
                 processingEnv.getElementUtils(),
-                processingEnv.getTypeUtils()),
+                processingEnv.getTypeUtils(),
+                onParameter),
             parameterName)
-        .addAnnotations(
-            copying.copiesOf(
-                Copying.Carried.by(
-                    method,
-                    parameter.element().getAnnotationMirrors().stream()
-                        .filter(
-                            mirror -> !writtenWithTheType(mirror, type, copying.targetPackage()))
-                        .toList()),
-                AnnotationSpecs.Place.PARAMETER,
-                mirror ->
-                    needsExplicitName(mirror, parameter)
-                        ? named(AnnotationSpecs.copyOf(mirror), parameterName)
-                        : AnnotationSpecs.copyOf(mirror),
-                Set.of()))
+        .addAnnotations(annotations)
         .build();
   }
 

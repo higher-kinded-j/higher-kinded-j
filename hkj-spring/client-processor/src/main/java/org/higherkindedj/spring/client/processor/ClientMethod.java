@@ -6,6 +6,7 @@ import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeVariableName;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.lang.model.element.ExecutableElement;
@@ -69,6 +70,17 @@ record ClientMethod(
     /** The type's name, keeping the annotations the declaration wrote on what it binds. */
     TypeName typeName(String targetPackage, Elements elements, Types types) {
       return TypeNames.typeNameOf(type, element.asType(), owner, targetPackage, elements, types);
+    }
+
+    /**
+     * The type's name for a parameter that already carries {@code onParameter} in front, omitting
+     * those annotation types from the part of the type that javac already annotates through the
+     * parameter's copy.
+     */
+    TypeName typeName(
+        String targetPackage, Elements elements, Types types, Set<TypeName> onParameter) {
+      return TypeNames.typeNameOf(
+          type, element.asType(), owner, targetPackage, elements, types, onParameter);
     }
   }
 
