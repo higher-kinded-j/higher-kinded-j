@@ -859,7 +859,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     CodeBlock exchange = CodeBlock.of("() -> this.http.$L($L)", name, args);
     CodeBlock call =
         Idempotency.of(clientMethod, typeLevel, elements, types)
-            ? CodeBlock.of("this.retry.repeating($L)", exchange)
+            ? decoderField == null
+                ? CodeBlock.of("this.retry.repeating($L)", exchange)
+                : CodeBlock.of("this.retry.repeating($L, this.$L)", exchange, decoderField)
             : exchange;
     facadeMethod.addStatement(
         switch (info.kind()) {

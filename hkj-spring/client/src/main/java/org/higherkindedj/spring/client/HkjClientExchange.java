@@ -87,6 +87,8 @@ public final class HkjClientExchange {
       Supplier<ResponseEntity<T>> call, ResponseErrorDecoder<E> decoder) {
     try {
       return Path.right(requireBody(call.get()));
+    } catch (ExchangeRetry.Decoded ex) {
+      return Path.left(ex.error());
     } catch (RestClientResponseException ex) {
       return Path.left(decoded(decoder, ex));
     }
@@ -106,6 +108,8 @@ public final class HkjClientExchange {
     try {
       call.get();
       return Path.right(Unit.INSTANCE);
+    } catch (ExchangeRetry.Decoded ex) {
+      return Path.left(ex.error());
     } catch (RestClientResponseException ex) {
       return Path.left(decoded(decoder, ex));
     }
@@ -138,6 +142,8 @@ public final class HkjClientExchange {
         () -> {
           try {
             return Either.right(requireBody(call.get()));
+          } catch (ExchangeRetry.Decoded ex) {
+            return Either.left(ex.error());
           } catch (RestClientResponseException ex) {
             return Either.left(decoded(decoder, ex));
           } catch (RuntimeException ex) {
@@ -169,6 +175,8 @@ public final class HkjClientExchange {
           try {
             call.get();
             return Either.right(Unit.INSTANCE);
+          } catch (ExchangeRetry.Decoded ex) {
+            return Either.left(ex.error());
           } catch (RestClientResponseException ex) {
             return Either.left(decoded(decoder, ex));
           } catch (RuntimeException ex) {
@@ -396,7 +404,7 @@ public final class HkjClientExchange {
   }
 
   /** Decodes a failed response, enforcing the {@link ResponseErrorDecoder} non-null contract. */
-  private static <E> E decoded(ResponseErrorDecoder<E> decoder, RestClientResponseException ex) {
+  static <E> E decoded(ResponseErrorDecoder<E> decoder, RestClientResponseException ex) {
     return Objects.requireNonNull(
         decoder.decode(toErrorResponse(ex)), "ResponseErrorDecoder returned null");
   }

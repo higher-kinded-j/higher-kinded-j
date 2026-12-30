@@ -798,9 +798,10 @@ Either<ApiError, UserDto> created = users.create(body).unsafeRun();
 - **The processor decides which methods are safe to repeat.** GET, HEAD, OPTIONS, TRACE, PUT and DELETE are. POST, PATCH, and a method whose HTTP method it cannot read are not: one naming none, taking `HttpMethod` (or an `Optional` of one), or redefining it in a composed annotation.
 - **An HTTP method changed on each call is invisible to the processor.** Your own `HttpServiceArgumentResolver` or `HttpRequestValues.Processor` can change it, and the copy still goes by the annotation, so mark such a method `@Idempotent(false)`.
 - **`@Idempotent` / `@Idempotent(false)` correct the HTTP method.** Use them on a POST that only reads, or a PUT that appends.
-- **`retryOn` decides an error response, before it is decoded.** Once the attempts run out, the last one is decoded as usual.
+- **A `retryOn` predicate decides an error response, before it is decoded.** Once the attempts run out, the last one is decoded as usual.
+- **A `RetryOn` decides it by the decoded error.** Write `RetryOn.error(PaymentError.class, PaymentError::isTransient).otherwise(response -> response.statusValue() == 503)` in place of the predicate. `otherwise` is asked only where there is no such error to read: an undecodable body, another error type, or a `MaybePath` method. Allow for null components in the error rule. What a rule throws reaches the caller after one request.
 - **The policy's predicate decides every failure the exchange throws.** With no `retryIf` it selects every one, a success body that is not valid JSON included; `HkjHttpClients::isTransportFailure` selects a failure to reach the server or read its answer. One that outlasts the attempts comes back in a `RetryExhaustedException`.
-- **An error response's body is decoded outside the retry.** A failure to decode it is thrown as it would be without the copy, and never repeated.
+- **A failure to decode an error response's body is thrown as it would be without the copy.** It is not itself a reason to repeat.
 - **A failure that reports an interrupt is never repeated**: an `InterruptedException` in its chain, or a bare `InterruptedIOException`, as Jetty reports one after clearing the interrupt status. A subclass reports a timeout and is a transport failure.
 - **The callbacks run on the thread that runs the exchange.** Make `retryOn` and the policy's predicate, listener and hint safe on many threads at once.
 - **Each attempt sends the same arguments.** A body readable once, such as an `InputStreamResource`, needs `@Idempotent(false)`.
@@ -817,7 +818,7 @@ Either<ApiError, UserDto> result =
         .unsafeRun();
 ```
 
-Write a retry by hand around one call only to decide on the decoded error, or to read a wait the body carries, and only around a call that is safe to repeat:
+Write a retry by hand around one call only to read a wait the body carries, and only around a call that is safe to repeat:
 
 - **A body that decodes** becomes a `Left` carrying what the server sent, such as `MfaThrottledError(int retryAfterSeconds)`. Read its wait with the typed retry: `EitherPath.withRetry(() -> userClientApi.getUser(id), retryOn, delayHint, policy)` for an `EitherPath` method, or `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)` for a `VTaskPath<Either<E, T>>` one.
 - **A body that leaves the wait out** needs a custom decoder copying `ClientErrorResponse.retryAfter()` into the error. A JSON object body usually decodes, so a gateway's JSON 429 needs one too. For a body that cannot be decoded, an `@OnUndecodable` method can copy it.

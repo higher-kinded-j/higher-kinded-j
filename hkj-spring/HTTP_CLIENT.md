@@ -233,12 +233,12 @@ public sealed interface AppError {
   `HkjHttpClients.withRetry` never repeats a failure to decode an error response. A breaker counts it
   too. As a `Left`, an empty 401 is no longer a thrown failure: the breaker counts a success, and a
   path's retry repeats it only if its `retryOn` selects that error. `HkjHttpClients.withRetry`
-  decides on the status before decoding, so it repeats a 401 only if its own `retryOn` selects one.
+  repeats a 401 only if its own `retryOn` selects one.
 - **An unreadable 429 is a 4xx too.** As a `Left` it no longer tells a path's own retry how long to
   wait. Return `Nothing` for it, and a policy given `delayFrom(RetryAfterHint::read)` reads the wait
   from the exception. Or copy `response.retryAfter()` into the error, and read it with the typed
-  `withRetry(retryOn, delayHint, policy)`. `HkjHttpClients.withRetry` reads the header before
-  decoding, so the same policy waits there either way.
+  `withRetry(retryOn, delayHint, policy)`. `HkjHttpClients.withRetry` reads the header from
+  the response itself, so the same policy waits there either way.
 - **It covers every decoder of the client's method.** That is the default one, each `@OnStatus` type's, one
   from `hkj.client.status-error-mappings`, and a custom decoder that throws
   `ResponseErrorDecodeException`. Any other exception propagates.
@@ -377,15 +377,15 @@ users.create(body);    // a POST: sent once
 - **An HTTP method changed on each call is invisible to the processor.** Your own
   `HttpServiceArgumentResolver` or `HttpRequestValues.Processor` can change it, and the copy still
   goes by the annotation. Mark such a method `@Idempotent(false)`.
-- **`retryOn` decides an error response, before it is decoded.** Once the attempts run out, the
-  last one is decoded as usual. A policy given `.delayFrom(RetryAfterHint::read)` waits as its
+- **A `retryOn` predicate decides an error response, before it is decoded.** Once the attempts run
+  out, the last one is decoded as usual. A policy given `.delayFrom(RetryAfterHint::read)` waits as its
   `Retry-After` asks, whatever its body.
 - **The policy's predicate decides every failure the exchange throws.** With no `retryIf` it
   selects every one, a success body that is not valid JSON included.
   `HkjHttpClients::isTransportFailure` selects a failure to reach the server or to read its answer,
   and passes over that body.
-- **An error response's body is decoded outside the retry.** A failure to decode it is thrown as it
-  would be without the copy, and never repeated.
+- **A failure to decode an error response's body is thrown as it would be without the copy.** It is
+  not itself a reason to repeat.
 - **A failure that reports an interrupt is never repeated.** That is one with an
   `InterruptedException` in its chain, or a bare `InterruptedIOException`, as Jetty reports one
   after clearing the interrupt status. A subclass reports a timeout, and is a transport failure.
@@ -408,6 +408,31 @@ users.create(body);    // a POST: sent once
   client, then decorate the copy. For a `@Lazy` injection point, inject an `ObjectProvider` of the
   client, and make the copy from its `getObject()` on first use.
 
+### Retrying by the Decoded Error
+
+Where the error type says which of its errors are transient, give `withRetry` a `RetryOn` in place of
+the predicate:
+
+```java
+PayApi payments =
+    HkjHttpClients.withRetry(
+        payApi,
+        RetryOn.error(PaymentError.class, PaymentError::isTransient)
+            .otherwise(response -> response.statusValue() == 503),
+        policy);
+```
+
+- **The error rule reads every error of its type**, one of a subtype included, whatever the status.
+- **The `otherwise` rule reads the raw response where there is no such error to read.** That is a body
+  that does not decode, a method with another error type, or a `MaybePath` method. With no
+  `otherwise`, such a response is never repeated.
+- **The error an `@OnUndecodable` method gives is read like any other.**
+- **Allow for null components.** JSON of another shape can bind to a record, with nulls for what it
+  lacks.
+- **What a rule throws reaches the caller, after one request.**
+- **Generate the client with this release's processor.** A client an earlier release generated gives
+  the copy no decoder, so every response is left to the `otherwise` rule.
+
 ## Resilience and Retry-After
 
 A `VTaskPath<Either<E, T>>` method is deferred, so you can compose resilience before running it. A
@@ -423,8 +448,8 @@ Either<ApiError, UserDto> result =
 
 A copy from `withRetry` whose policy is given `.delayFrom(RetryAfterHint::read)` waits as any
 response it repeats asks, whatever its body.
-Write a retry around one call yourself only to decide on the decoded error, or to read a wait the
-body carries, and only around a call that is safe to repeat:
+Write a retry around one call yourself only to read a wait the body carries, and only around a call
+that is safe to repeat:
 
 - **A decoded error carries whatever the server sent.** An error such as
   `MfaThrottledError(int retryAfterSeconds)` brings its wait back as a field. Read it with the typed

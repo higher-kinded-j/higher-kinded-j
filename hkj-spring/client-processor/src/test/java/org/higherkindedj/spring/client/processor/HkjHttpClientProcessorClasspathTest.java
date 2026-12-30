@@ -357,7 +357,7 @@ class HkjHttpClientProcessorClasspathTest {
 
     // The POST is repeated and the GET is not only if each @Idempotent survives the class file
     Assertions.assertThat(generatedSource(across, "com.downstream.ChildApiClient"))
-        .contains("this.retry.repeating(() -> this.http.search())")
+        .contains("this.retry.repeating(() -> this.http.search(), this.searchDecoder)")
         .contains("HkjClientExchange.either(() -> this.http.getUser(id)");
     for (String generated :
         List.of("com.downstream.ChildApiClient", "com.downstream.ChildApiHttpExchange")) {
@@ -553,7 +553,7 @@ class HkjHttpClientProcessorClasspathTest {
     assertThat(own).succeeded();
     assertThat(own).hadWarningCount(0);
     Assertions.assertThat(generatedSource(own, "com.downstream.ChildApiClient"))
-        .contains("this.retry.repeating(() -> this.http.getAll())");
+        .contains("this.retry.repeating(() -> this.http.getAll(), this.getAllDecoder)");
     // The control: the same classpath warns once Tagged is looked into, so the count above means
     // something. JDK 27's javac no longer warns of an unknown enum constant, so there the count
     // shows nothing, and the control is left out.
