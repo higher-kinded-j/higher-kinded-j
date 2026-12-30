@@ -219,6 +219,8 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **A bulkhead with `maxWait` set no longer turns callers away while permits are free** ([#2137](https://github.com/higher-kinded-j/higher-kinded-j/issues/2137)). It counted every arrival as a waiter, so more than `maxWait` at once met a `BulkheadFullException`. A caller now tries for a permit first. A fair bulkhead still keeps free permits for its queue, and can turn away a new caller while that is full.
 - **`VStreamReactive.toPublisher` gives one ending signal, even after a bad request** ([#2222](https://github.com/higher-kinded-j/higher-kinded-j/issues/2222)). A `request(0)` called `onError` after `onComplete` or a cancel, and in the middle of a running `onNext`. It now does nothing once the subscription has ended, and otherwise waits for `onNext` to return. See [What a running program can notice](#runtime-changes).
 
+- **`VTaskContext.run()` is now `runSafe()`** ([#1857](https://github.com/higher-kinded-j/higher-kinded-j/issues/1857)). It runs the task and gives its `Try`, where `run()` on every Effect Path hands back what the Path holds. `run()` still works, and goes in 0.8.0.
+
 ---
 
 ## Spring {#spring}
@@ -472,6 +474,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 | `GenerationContext(targetPackage, elements)` ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)) | `GenerationContext(targetPackage, elements, types)` | By hand |
 | `HKJInstallSkillsTask.getOutputDir()`, the Gradle task's single folder ([#1868](https://github.com/higher-kinded-j/higher-kinded-j/issues/1868)) | `skillsDirs` in the `hkj` block to choose the folders. To read the folders the task writes, with a dependency on the install, take its outputs, `files(tasks.named('hkjInstallSkills'))`, or read `getInstallDirs()` beside a `dependsOn`. Until 0.8.0, setting `outputDir` replaces the first folder. It is no longer one of the task's outputs, so a task that reads it depends on the install itself | By hand |
 | `IO.FlatMappedIO` ([#1739](https://github.com/higher-kinded-j/higher-kinded-j/issues/1739)) | Nothing: `IO.flatMap` no longer builds one, and only the library could | None needed |
+| `VTaskContext.run()` ([#1857](https://github.com/higher-kinded-j/higher-kinded-j/issues/1857)) | `runSafe()`, which does the same | By hand |
 
 ---
 

@@ -46,7 +46,7 @@ public class VTaskContextAssert<T> extends AbstractAssert<VTaskContextAssert<T>,
     if (!hasBeenExecuted) {
       long startNanos = System.nanoTime();
       boolean interruptedBefore = Thread.currentThread().isInterrupted();
-      Try<T> result = actual.run();
+      Try<T> result = actual.runSafe();
       if (result instanceof Try.Failure<T>(Throwable failure)) {
         Interrupts.clearAfterCancellation(interruptedBefore, failure);
       }
@@ -168,7 +168,7 @@ public class VTaskContextAssert<T> extends AbstractAssert<VTaskContextAssert<T>,
     ensureExecuted();
     Objects.requireNonNull(other, "other VTaskContext must not be null");
 
-    Try<T> otherResult = other.run();
+    Try<T> otherResult = other.runSafe();
     boolean otherSucceeded = otherResult.isSuccess();
 
     if (executedException != null) {

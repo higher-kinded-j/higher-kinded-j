@@ -453,7 +453,8 @@ class RecoveryLetsInterruptsThroughTest {
     @DisplayName("VTaskContext.recover")
     void vtaskContextRecover(Form form) {
       Throwable sent = form.make(interrupt);
-      Try<String> outcome = VTaskContext.<String>fail(sent).recover(recording("fallback")).run();
+      Try<String> outcome =
+          VTaskContext.<String>fail(sent).recover(recording("fallback")).runSafe();
 
       assertPassedOnAsThrown(failureOf(outcome), sent);
     }
@@ -466,7 +467,7 @@ class RecoveryLetsInterruptsThroughTest {
       Try<String> outcome =
           VTaskContext.<String>fail(sent)
               .recoverWith(recording(VTaskContext.of(() -> "fallback")))
-              .run();
+              .runSafe();
 
       assertPassedOnAsThrown(failureOf(outcome), sent);
     }
@@ -483,7 +484,7 @@ class RecoveryLetsInterruptsThroughTest {
                     functionRan.set(true);
                     return VTaskContext.of(() -> "fallback");
                   })
-              .run();
+              .runSafe();
 
       assertPassedOnAsThrown(failureOf(outcome), sent);
     }
