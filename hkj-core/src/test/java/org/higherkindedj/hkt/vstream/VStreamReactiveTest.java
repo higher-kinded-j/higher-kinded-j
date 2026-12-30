@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.vstream;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
@@ -1483,6 +1484,59 @@ class VStreamReactiveTest {
           .containsExactly("closed", "onError: request must be positive, got: 0");
     }
 
+    @Test
+    @DisplayName("no signal arrives before onSubscribe returns")
+    void noSignalArrivesBeforeOnSubscribeReturns() throws Exception {
+      record Case(String name, VStream<Integer> stream, long request, List<String> expected) {}
+
+      List<Case> cases =
+          List.of(
+              new Case(
+                  "single element",
+                  VStream.of(1),
+                  1,
+                  List.of("about to return", "onNext: 1", "onComplete")),
+              new Case(
+                  "empty stream", VStream.empty(), 1, List.of("about to return", "onComplete")),
+              new Case(
+                  "failed stream",
+                  VStream.fail(new IllegalStateException("boom")),
+                  1,
+                  List.of("about to return", "onError: boom")),
+              new Case(
+                  "bad request",
+                  VStream.of(1),
+                  0,
+                  List.of("about to return", "onError: request must be positive, got: 0")));
+
+      assertSoftly(
+          softly -> {
+            for (Case testCase : cases) {
+              SignalLog log =
+                  new SignalLog() {
+                    @Override
+                    public void onSubscribe(Flow.Subscription subscription) {
+                      super.onSubscribe(subscription);
+                      subscription.request(testCase.request());
+                      awaitEarlySignal(50);
+                      signals.add("about to return");
+                    }
+                  };
+              VStreamReactive.toPublisher(testCase.stream()).subscribe(log);
+              try {
+                log.awaitEnd();
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(e);
+              }
+              softly
+                  .assertThat(log.signals)
+                  .as(testCase.name())
+                  .containsExactlyElementsOf(testCase.expected());
+            }
+          });
+    }
+
     /** A subscriber that requests nothing itself and keeps every signal, in order. */
     private static class SignalLog implements Flow.Subscriber<Integer> {
 
@@ -1512,6 +1566,14 @@ class VStreamReactiveTest {
       public void onComplete() {
         signals.add("onComplete");
         ended.countDown();
+      }
+
+      void awaitEarlySignal(long millis) {
+        try {
+          ended.await(millis, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
       }
 
       void awaitEnd() throws InterruptedException {

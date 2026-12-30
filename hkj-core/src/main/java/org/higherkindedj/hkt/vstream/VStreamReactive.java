@@ -83,6 +83,10 @@ public final class VStreamReactive {
    * another thread and once a running {@code onNext} has returned. After the subscription has
    * ended, such a request does nothing.
    *
+   * <p>No signal is delivered until {@link Flow.Subscriber#onSubscribe(Flow.Subscription)} has
+   * returned, so a subscriber that blocks inside {@code onSubscribe} waiting for an element will
+   * wait forever.
+   *
    * @param stream the VStream to convert; must not be null
    * @param <A> the element type
    * @return a Flow.Publisher that publishes the stream's elements; never null
@@ -92,7 +96,7 @@ public final class VStreamReactive {
     Objects.requireNonNull(stream, "stream must not be null");
     return subscriber -> {
       Objects.requireNonNull(subscriber, "subscriber must not be null");
-      subscriber.onSubscribe(new VStreamSubscription<>(stream, subscriber));
+      new VStreamSubscription<>(stream, subscriber).start();
     };
   }
 
@@ -441,7 +445,8 @@ public final class VStreamReactive {
    *
    * <p>When the subscriber calls {@code request(n)}, n elements are pulled from the VStream on a
    * virtual thread and delivered to the subscriber. A drain holds the {@code reading} lock while it
-   * pulls, so the stream is closed only once no drain is reading it.
+   * pulls, and {@link #start()} holds it while {@code onSubscribe} runs, so no signal is delivered
+   * before {@code onSubscribe} returns and the stream is closed only once no drain is reading it.
    */
   private static final class VStreamSubscription<A> implements Flow.Subscription {
 
@@ -460,6 +465,15 @@ public final class VStreamReactive {
     VStreamSubscription(VStream<A> stream, Flow.Subscriber<? super A> subscriber) {
       this.current = stream;
       this.subscriber = subscriber;
+    }
+
+    void start() {
+      reading.lock();
+      try {
+        subscriber.onSubscribe(this);
+      } finally {
+        reading.unlock();
+      }
     }
 
     @Override
