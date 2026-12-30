@@ -222,10 +222,12 @@ An element with a time far ahead of the others moves the watermark there, which 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vstream/VStreamParBook.java:merged}}
 ```
 
-The order depends on which feed answers first, so the example sorts the names. When the consumer stops early, with `take(n)` or `headOption()` for example, the merge is closed. It interrupts any source still being read and waits for the sources' threads to stop. Then it closes each source that had not finished, so each source's finalisers run. A source failing stops the merge in the same way. A source finaliser that fails while the merge closes is dropped, since the merge has already stopped.
+The order depends on which feed answers first, so the example sorts the names. It gives each feed 16 slots, for up to 32 across the merge. An unread element or a pull in progress uses one slot. A feed with all its slots in use waits until the consumer takes one of its elements. Limits of 1 or 2 cost much more per element because the producers wait and resume more often.
 
-~~~admonish warning title="merge reads ahead without a limit"
-A merge of several streams reads each source as fast as the source gives elements, and holds the elements you have not pulled yet without a limit. While the consumer is slower than its sources, the backlog can grow to every element they give, so a fast endless source fills memory, and so can a large finite one. Bound an endless source with `take` or `takeWhile` before merging it, and merge finite sources only when all they give fits in memory. A merge of one stream is that stream, so it reads no further ahead than that stream does.
+When the consumer stops early, with `take(n)` or `headOption()` for example, the merge is closed. It interrupts each source still being read or waiting for room and waits for the sources' threads to stop. Then it closes each source that had not finished, so each source's finalisers run. A source failing stops the merge in the same way. A source finaliser that fails while the merge closes is dropped, since the merge has already stopped.
+
+~~~admonish warning title="Plain merge reads ahead without a limit"
+`merge(streams)` and `merge(first, second)` read each source as fast as it gives elements. A fast endless source or a large finite source can fill memory while the consumer is behind. Use `merge(streams, maxBufferedPerSource)` to bound the merge's buffer. A merge of one stream is that stream.
 ~~~
 
 ## How far each operation reads ahead {#how-far-each-operation-reads-ahead}
@@ -238,9 +240,10 @@ A `VStream` is read by pulling, so a consumer that stops pulling stops the readi
 | `parEvalMapUnordered` | Up to `concurrency` elements whose results are not yet pulled |
 | `chunk(size)`, `mapChunked(size, f)` | One batch of up to `size` elements |
 | `windowByTime(size, timeOf, watermark)` | Every element up to the next that is late or closes a window |
-| `merge` of several streams | Every element its sources give, without a limit |
+| `merge(streams, maxBufferedPerSource)` | Up to `maxBufferedPerSource` per source, including a pull in progress |
+| Plain `merge` of several streams | Every element its sources give, without a limit |
 
-Those bounds are why a `VStream` needs no backpressure protocol, the signal by which a consumer tells a producer how much it can take, of the kind Project Reactor's streams use. When the consumer is slow, the operation waits, and a waiting virtual thread holds no platform thread. There are two exceptions. A merge of several streams reads without waiting, as its warning says. What `windowByTime` holds depends on the elements' times, as [Choosing the lateness](#choosing-the-lateness) says.
+Those bounds are why a `VStream` needs no backpressure protocol, the signal by which a consumer tells a producer how much it can take, of the kind Project Reactor's streams use. When the consumer is slow, the operation waits, and a waiting virtual thread holds no platform thread. There are two exceptions. A plain merge of several streams reads without waiting, as its warning says. What `windowByTime` holds depends on the elements' times, as [Choosing the lateness](#choosing-the-lateness) says.
 
 ## On a `VStreamPath` {#on-a-vstreampath}
 
@@ -264,6 +267,7 @@ Those bounds are why a `VStream` needs no backpressure protocol, the signal by w
 | `VStreamPar.parEvalMapUnordered(stream, concurrency, f)` | Runs up to `concurrency` tasks at once, and gives each result as its task completes |
 | `VStreamPar.parEvalFlatMap(stream, concurrency, f)` | Builds up to `concurrency` of `f`'s streams at once, and reads them in order |
 | `VStreamPar.merge(streams)`, `VStreamPar.merge(first, second)` | Reads every stream at once, and gives each element as it arrives |
+| `VStreamPar.merge(streams, maxBufferedPerSource)` | Merges in arrival order with a read-ahead limit for each source |
 | `stream.chunk(size)`, `stream.chunkWhile(test)` | Batches of up to `size` elements, or of neighbours that pass the test |
 | `stream.mapChunked(size, f)` | Applies `f` to each batch, and flattens the lists it gives |
 | `stream.windowByTime(size, timeOf, watermark)` | Groups elements by their own time, and gives each window, and each late element, as a `Windowed` |

@@ -4,6 +4,7 @@ package org.higherkindedj.hkt.vstream;
 
 import java.util.*;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicReferenceArray;
@@ -19,8 +20,8 @@ import org.jspecify.annotations.Nullable;
  * Utility class providing parallel combinators for {@link VStream} computations.
  *
  * <p>{@code VStreamPar} provides operations for processing stream elements concurrently on virtual
- * threads in a structured scope. Every operation but {@link #merge(List)} bounds the number of
- * elements in flight, so a slow consumer slows the reading without an explicit backpressure
+ * threads in a structured scope. The operations with a concurrency or buffer limit bound the number
+ * of elements in flight, so a slow consumer slows the reading without an explicit backpressure
  * protocol.
  *
  * <p><b>Key operations:</b>
@@ -33,6 +34,7 @@ import org.jspecify.annotations.Nullable;
  *   <li>{@link #parEvalFlatMap(VStream, int, Function)} - Apply stream-producing function with
  *       bounded concurrency, reading the streams it gives one after another, in order
  *   <li>{@link #merge(List)} - Merge multiple streams concurrently
+ *   <li>{@link #merge(List, int)} - Merge multiple streams concurrently with bounded read-ahead
  * </ul>
  *
  * <p><b>Backpressure model:</b> VStream is pull-based; the consumer drives evaluation by requesting
@@ -40,8 +42,9 @@ import org.jspecify.annotations.Nullable;
  * model. {@link #parEvalMap}, and {@link #parEvalFlatMap}, which is built on it, read a batch of up
  * to {@code concurrency} elements when they are pulled, and {@link #parEvalMapUnordered} keeps no
  * more than {@code concurrency} tasks and results ahead of the consumer, so a slow consumer slows
- * the reading. {@link #merge} of several streams is the exception: it reads each source as fast as
- * the source gives elements, and holds those not yet pulled without a limit.
+ * the reading. {@link #merge(List, int)} gives each source its own read-ahead limit, including any
+ * pull in progress. {@link #merge(List)} reads each source as fast as it gives elements and holds
+ * those not yet pulled without a limit.
  *
  * <p><b>Error handling:</b> An element whose task fails is a failed element in its place, as one
  * whose {@link VStream#mapTask} task fails is, and the other tasks run on. A {@link
@@ -51,8 +54,8 @@ import org.jspecify.annotations.Nullable;
  * or a {@code parEvalMap} or {@code parEvalMapUnordered} function that fails, ends the stream, and
  * the other tasks in flight are cancelled by their scope. If reading the source fails, the elements
  * read before the failure are processed and handed on first, then the stream fails; an interrupt
- * stops the processing at once. {@link #merge} is the exception: it stops every source at a failed
- * element, as at any other failure.
+ * stops the processing at once. A merge of several streams stops every source at a failed element,
+ * as at any other failure.
  *
  * <p><b>Example:</b>
  *
@@ -88,6 +91,8 @@ public final class VStreamPar {
   /** A value of {@link #parEvalMap} holds no stream that the stream must close. */
   private static final Function<Object, VStream<?>> HOLDS_NOTHING = _ -> VStream.empty();
 
+  private static final int UNBOUNDED_MERGE = 0;
+
   private VStreamPar() {
     // Utility class - prevent instantiation
   }
@@ -102,6 +107,9 @@ public final class VStreamPar {
   private sealed interface MergeSignal<A> {
     /** An element produced by a source stream. */
     record Element<A>(A value) implements MergeSignal<A> {}
+
+    /** An element occupying one slot of its source's read-ahead capacity. */
+    record BufferedElement<A>(A value, Semaphore room) implements MergeSignal<A> {}
 
     /**
      * A source stream has ended, and its thread has put back the registered thread-locals. The
@@ -334,8 +342,45 @@ public final class VStreamPar {
    *     null.
    * @return A new {@code VStream} containing all elements from all source streams.
    * @throws NullPointerException if sources is null or contains null.
+   * @see #merge(List, int)
    */
   public static <A> VStream<A> merge(List<VStream<A>> sources) {
+    return mergeWithLimit(sources, UNBOUNDED_MERGE);
+  }
+
+  /**
+   * Merges multiple streams concurrently with a read-ahead limit for each source.
+   *
+   * <p>With more than one source, each source reserves one of its own slots before a pull. The slot
+   * is released when the consumer takes the element or when the pull produces no element. Across
+   * all sources, at most {@code maxBufferedPerSource * sources.size()} elements and in-progress
+   * pulls can occupy slots. A source waiting for an element occupies only its own slots and leaves
+   * other sources free to read. A merge of one stream returns that stream, with no read-ahead added
+   * by the merge.
+   *
+   * <p>Small limits such as 1 or 2 can cost substantially more per element. The producer and
+   * consumer may have to wake one another for each pull. The ordering, failure and closing
+   * behaviour are as in {@link #merge(List)}.
+   *
+   * @param <A> The type of elements in the streams.
+   * @param sources The list of streams to merge, which is copied. Must not be null, nor contain
+   *     null.
+   * @param maxBufferedPerSource The positive number of slots per source for elements read ahead,
+   *     including a pull in progress.
+   * @return A new {@code VStream} containing all elements from all source streams.
+   * @throws IllegalArgumentException if {@code maxBufferedPerSource} is not positive.
+   * @throws NullPointerException if sources is null or contains null.
+   * @since 0.7.0
+   */
+  public static <A> VStream<A> merge(List<VStream<A>> sources, int maxBufferedPerSource) {
+    if (maxBufferedPerSource <= 0) {
+      throw new IllegalArgumentException(
+          "maxBufferedPerSource must be positive, got: " + maxBufferedPerSource);
+    }
+    return mergeWithLimit(sources, maxBufferedPerSource);
+  }
+
+  private static <A> VStream<A> mergeWithLimit(List<VStream<A>> sources, int maxBufferedPerSource) {
     // A copy, so a list changed after this call cannot change what each run reads
     List<VStream<A>> streams =
         List.copyOf(Objects.requireNonNull(sources, "sources must not be null"));
@@ -353,24 +398,34 @@ public final class VStreamPar {
     // Each run of the pulled VTask starts its own producer, so producer threads are not started
     // until the first pull runs. Only the run's own tails reach its producer.
     return DeferredStream.opening(
-        VTask.delay(() -> new MergeTail<>(MergeRun.start(streams), sourceCount)),
+        VTask.delay(
+            () -> new MergeTail<>(MergeRun.start(streams, maxBufferedPerSource), sourceCount)),
         streams.toArray(VStream<?>[]::new));
   }
 
-  /**
-   * Opens a scope, forks one subtask per source stream (each running {@link #consumeSource}), and
-   * joins. Runs on a background virtual thread started by {@link #merge(List)}.
-   *
-   * <p>If the background thread is interrupted during {@code scope.join()}, the interrupt flag is
-   * restored and the scope is closed via try-with-resources, which stops every subtask. Only then
-   * are the sources that did not finish closed, so no subtask is still reading one.
-   */
   // Package-private for testing (allows direct invocation from same-package tests)
   static <A> void runMergeScope(
       ScopeEngine engine,
       List<VStream<A>> streams,
       LinkedBlockingQueue<MergeSignal<A>> queue,
       AtomicBoolean cancelled) {
+    runMergeScope(engine, streams, queue, cancelled, UNBOUNDED_MERGE);
+  }
+
+  /**
+   * Opens a scope, forks one subtask per source stream, and joins on the run's background virtual
+   * thread.
+   *
+   * <p>If the background thread is interrupted during {@code scope.join()}, the interrupt flag is
+   * restored and the scope is closed via try-with-resources, which stops every subtask. Only then
+   * are the sources that did not finish closed, so no subtask is still reading one.
+   */
+  private static <A> void runMergeScope(
+      ScopeEngine engine,
+      List<VStream<A>> streams,
+      LinkedBlockingQueue<MergeSignal<A>> queue,
+      AtomicBoolean cancelled,
+      int maxBufferedPerSource) {
     AtomicReferenceArray<@Nullable VStream<A>> positions =
         new AtomicReferenceArray<>(streams.size());
     // Every source is held from the start, so one the scope never forked is closed with the rest
@@ -408,7 +463,12 @@ public final class VStreamPar {
       try {
         for (int i = 0; i < streams.size(); i++) {
           int index = i;
-          scope.fork(() -> consumeSource(index, positions, queue, cancelled));
+          if (maxBufferedPerSource == UNBOUNDED_MERGE) {
+            scope.fork(() -> consumeSource(index, positions, queue, cancelled));
+          } else {
+            Semaphore room = new Semaphore(maxBufferedPerSource);
+            scope.fork(() -> consumeBufferedSource(index, positions, queue, cancelled, room));
+          }
         }
         scope.join();
       } catch (InterruptedException e) {
@@ -469,19 +529,62 @@ public final class VStreamPar {
       if (t instanceof InterruptedException) {
         Thread.currentThread().interrupt();
       }
-      if (!cancelled.getAndSet(true)) {
-        // offer() is non-blocking on an unbounded LinkedBlockingQueue, so it always succeeds
-        // and cannot throw InterruptedException (unlike put()).
-        queue.offer(new MergeSignal.SourceError<>(t));
-      }
+      failMerge(t, queue, cancelled);
       return false;
     }
   }
 
-  // Reports a failure the merge's sources do not report themselves: a subtask that failed because a
-  // registered thread-local could not be set or put back on its thread, or the engine's own failure
-  // to open, fork or join, which the scope throws, since the joiner's result never fails. The merge
-  // stops and fails with it, as with a source's, unless it has stopped.
+  /** Reads a source only when it has a slot to hold the next result. */
+  private static <A> boolean consumeBufferedSource(
+      int index,
+      AtomicReferenceArray<@Nullable VStream<A>> positions,
+      LinkedBlockingQueue<MergeSignal<A>> queue,
+      AtomicBoolean cancelled,
+      Semaphore room) {
+    try {
+      while (true) {
+        room.acquire();
+        boolean published = false;
+        try {
+          if (cancelled.get()) {
+            return false;
+          }
+          VStream<A> current = Objects.requireNonNull(positions.get(index));
+          switch (Executing.pulled(current)) {
+            case VStream.Step.Emit<A> e -> {
+              positions.set(index, e.tail());
+              queue.put(new MergeSignal.BufferedElement<>(e.value(), room));
+              published = true;
+            }
+            case VStream.Step.Skip<A> s -> positions.set(index, s.tail());
+            case VStream.Step.Fail<A> failed -> {
+              positions.set(index, failed.tail());
+              throw failed.error();
+            }
+            case VStream.Step.Done<A> _ -> {
+              positions.set(index, null);
+              return true;
+            }
+          }
+        } finally {
+          // Once enqueued, the element owns the slot until the consumer takes it.
+          if (!published) {
+            room.release();
+          }
+        }
+      }
+    } catch (Throwable t) {
+      if (t instanceof InterruptedException) {
+        Thread.currentThread().interrupt();
+      }
+      failMerge(t, queue, cancelled);
+      return false;
+    }
+  }
+
+  // Reports the first failure from a source, from setting or restoring a registered thread-local,
+  // or from opening, forking or joining the scope. The queue accepts the signal even if the
+  // reporting thread is interrupted or every source's buffer is full.
   private static <A> void failMerge(
       Throwable failure, LinkedBlockingQueue<MergeSignal<A>> queue, AtomicBoolean cancelled) {
     if (!cancelled.getAndSet(true)) {
@@ -545,14 +648,15 @@ public final class VStreamPar {
     }
 
     /** Starts a run over the sources, whose producer begins reading them at once. */
-    static <A> MergeRun<A> start(List<VStream<A>> streams) {
+    static <A> MergeRun<A> start(List<VStream<A>> streams, int maxBufferedPerSource) {
       LinkedBlockingQueue<MergeSignal<A>> queue = new LinkedBlockingQueue<>();
       AtomicBoolean cancelled = new AtomicBoolean();
       // Read on the caller's thread, so an engine that cannot load fails the pull that starts the
       // run, not a producer thread nobody is watching
       ScopeEngine engine = ScopeEngine.current();
       Thread producer =
-          Thread.ofVirtual().start(() -> runMergeScope(engine, streams, queue, cancelled));
+          Thread.ofVirtual()
+              .start(() -> runMergeScope(engine, streams, queue, cancelled, maxBufferedPerSource));
       return new MergeRun<>(queue, cancelled, producer);
     }
 
@@ -646,6 +750,10 @@ public final class VStreamPar {
           throw cause;
         }
         case MergeSignal.Closed<A> _ -> new VStream.Step.Done<>();
+        case MergeSignal.BufferedElement<A> e -> {
+          e.room().release();
+          yield new VStream.Step.Emit<>(e.value(), new MergeTail<>(run, remainingSources));
+        }
       };
     }
 
