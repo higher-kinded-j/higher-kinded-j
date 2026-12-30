@@ -34,6 +34,7 @@ Rows below and headings on the page say which, wherever it is not an error.
 | [`has the name of a class no HKJ generator wrote`](#generateisos-name-on-the-classpath) | A class HKJ did not write already has the generated class's name |
 | [`a generated class of that name already exists`](#generated-class-name-generated-twice) | Two declarations' generated classes take one name |
 | [`The generated companion is a top-level class`](#companion-cannot-be-reached) | A type the generated companion names is `private`, or hidden in another package |
+| [`where nothing declares that 'T'`](#names-an-enclosing-type-parameter) | A nested declaration names its enclosing class's type parameter, through an inner class |
 | [`has a wildcard type argument`, `has a raw Either`](#generatefocus-record-component-xy-has-a-wildcard-type-argument-in-set-extends-t) | A widened SPI container, such as `Either`, is raw or has a wildcard |
 | [`cannot navigate to`](#generatefocus-navigator-cannot-navigate) | A record that writes `generateNavigators = true` reaches a record with a field named like a no-argument path method |
 | [`has no navigator into`](#generatefocus-no-navigator-into) | **Note.** The same clash, on a record that leaves navigators to the default: the field keeps its plain path |
@@ -483,6 +484,36 @@ class Shop {
 
     @GenerateLenses
     record Item(Sku sku) {}
+}
+```
+~~~
+
+### "@GenerateLenses: type parameter 'X' of 'R' names the type parameter 'T' of 'Y', a class 'R' is nested in" {#names-an-enclosing-type-parameter}
+
+The declaration is nested in a generic class and names one of that class's inner classes without a type argument. Written alone, `Tag` means `Shop<T>.Tag`, and the generated class, which is outside `Shop`, has no `T`. The message names where it stands: a type parameter's bound, a permitted subtype's `implements` clause, an optic an `@ImportOptics` spec inherits, or a `@GeneratePathBridge` signature or bound. `@GenerateMapping` refuses a bound the same way.
+
+**Fix.** Write the type argument out, as `Shop<String>.Tag`, or as `Shop<S>.Tag` with a type parameter `S` of the declaration's own.
+
+```
+@GenerateLenses: type parameter 'X' of 'Stock' names the type parameter 'T' of 'Shop', a class
+'Stock' is nested in. An inner class written alone takes the type arguments of the class around
+it. The generated class is outside 'Shop', where nothing declares that 'T'. Write the inner class
+with a type argument for 'Shop' (e.g. 'Shop<User>'), either a concrete type or a type parameter
+of 'Stock'.
+```
+
+~~~admonish note title="Why" collapsible=true
+A `T` declared on the generated method would be another `T`, so `Stock` would refuse it: a value of `Stock` belongs to the `T` of one `Shop`, which only code inside `Shop` can name. javac itself cannot read such a type back from its class file, and reports `undeclared type variable: T`.
+~~~
+
+~~~admonish example title="A declaration that produces it" collapsible=true
+<!-- verify:rejects "names the type parameter 'T' of 'Shop'" -->
+```java
+class Shop<T> {
+    class Tag {}
+
+    @GenerateLenses
+    record Stock<X extends Tag>(X tag) {}
 }
 ```
 ~~~

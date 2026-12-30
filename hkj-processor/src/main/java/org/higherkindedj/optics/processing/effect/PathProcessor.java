@@ -863,7 +863,8 @@ public class PathProcessor extends AbstractProcessor {
         bridgeTarget(interfaceElement, packageName),
         Stream.of(
             Reachability.Crossing.member(
-                "on '" + interfaceElement.getSimpleName() + "', the " + position, type)));
+                    "on '" + interfaceElement.getSimpleName() + "', the " + position, type)
+                .inHeaderOf(interfaceElement)));
   }
 
   /**
@@ -888,12 +889,13 @@ public class PathProcessor extends AbstractProcessor {
             .map(
                 bound ->
                     Reachability.Crossing.member(
-                        "on '"
-                            + interfaceElement.getSimpleName()
-                            + "', the bound on '"
-                            + parameterName
-                            + "'",
-                        bound)));
+                            "on '"
+                                + interfaceElement.getSimpleName()
+                                + "', the bound on '"
+                                + parameterName
+                                + "'",
+                            bound)
+                        .inHeaderOf(interfaceElement)));
   }
 
   /**
