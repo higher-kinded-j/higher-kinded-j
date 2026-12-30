@@ -183,7 +183,7 @@ Effect handler documentation uses terms from functional programming that may be 
 |---|---|---|
 | **Effect algebra** | Sealed interface + records | A closed set of operations |
 | **Continuation (CPS)** | `Function` parameter on each record | Like `thenApply` on `CompletableFuture` |
-| **`mapK`** | Method on each record | Like `Stream.map` but for an instruction |
+| **`mapK`** | Optional method on each record | Like `Stream.map` but for an instruction |
 | **Natural transformation** | An interpreter | Converts DSL instructions to real actions |
 | **`EitherF`** | Union type for composing algebras | Like `Either` but for type constructors |
 | **Free monad** | The program tree | A data structure of sequenced instructions |
@@ -199,7 +199,7 @@ Each operation record includes a `Function` parameter (conventionally named `k`)
 
 ### `mapK`
 
-A method on each record that composes the continuation function with a new transformation. The generated Functor delegates to `mapK` rather than using unsafe casts. Think of it as `Stream.map` applied to a single instruction rather than a collection.
+An optional method on each record that maps a function over the operation's result, as `Stream.map` does over a collection. The generated Functor maps a continuation without it, so you write `mapK` only for a record that holds `A` in another type, such as `List<A>`.
 
 ### Natural Transformation (Interpreter)
 
