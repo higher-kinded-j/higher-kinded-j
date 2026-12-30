@@ -11,11 +11,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Monoids;
 import org.higherkindedj.hkt.TypeArity;
+import org.higherkindedj.hkt.Update;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.id.Id;
 import org.higherkindedj.hkt.id.IdKind;
@@ -569,6 +571,30 @@ class OpticCostTest {
       assertThat(OpticInterpreters.direct().run(OpticPrograms.exists(items, tracked, a -> a == 2)))
           .isTrue();
       assertThat(asFoldCalls[0]).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName(
+        "foldMap with Monoids.update() over 100,000 foci applies without overflowing on"
+            + " Traversal, IndexedTraversal and TraversalPath")
+    void updateOverManyFociDoesNotOverflow() {
+      List<Integer> items = IntStream.range(0, 100_000).boxed().toList();
+
+      Update<Integer> fromTraversal =
+          Traversals.<Integer>forList()
+              .asFold()
+              .foldMap(Monoids.<Integer>update(), i -> x -> x + 1, items);
+      Update<Integer> fromIndexed =
+          IndexedTraversals.<Integer>forList()
+              .asIndexedFold()
+              .ifoldMap(Monoids.<Integer>update(), (idx, i) -> x -> x + 1, items);
+      Update<Integer> fromPath =
+          TraversalPath.of(Traversals.<Integer>forList())
+              .foldMap(Monoids.<Integer>update(), i -> x -> x + 1, items);
+
+      assertThat(fromTraversal.apply(0)).isEqualTo(100_000);
+      assertThat(fromIndexed.apply(0)).isEqualTo(100_000);
+      assertThat(fromPath.apply(0)).isEqualTo(100_000);
     }
   }
 
