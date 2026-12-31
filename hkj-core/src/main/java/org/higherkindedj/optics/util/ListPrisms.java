@@ -460,13 +460,13 @@ public final class ListPrisms {
    *
    * <p>A list without {@link RandomAccess}, such as a {@code LinkedList}, walks from one end to
    * read an element by index, so reading every element by index costs time quadratic in the size of
-   * the list. Copying such a list once, by iteration, keeps each operation below linear.
+   * the list. Copying such a list once, by iteration, keeps each operation linear.
    *
    * @param list The list to read by index.
    * @param <A> The element type.
    * @return The list itself when it has random access, otherwise a copy of it.
    */
-  static <A> List<A> indexable(List<A> list) {
+  static <A extends @Nullable Object> List<A> indexable(List<A> list) {
     return list instanceof RandomAccess ? list : new ArrayList<>(list);
   }
 

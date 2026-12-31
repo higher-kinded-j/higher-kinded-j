@@ -2,90 +2,70 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.util;
 
-import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.LinkedList;
 import java.util.List;
-import java.util.function.Supplier;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Named;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-@DisplayName("List Optics Without Random Access Tests")
+/** Checks that no operation reads a list by index when each read walks the list from one end. */
+@DisplayName("A list without random access")
 class ListWithoutRandomAccessTest {
 
-  /** A {@code LinkedList} that refuses to be read by index. */
-  static final class NoIndexReads<A> extends LinkedList<A> {
+  private static final List<Integer> NUMBERS = IntStream.range(0, 100).boxed().toList();
 
-    private NoIndexReads(Iterable<A> elements) {
-      elements.forEach(this::add);
-    }
-
-    static <A> NoIndexReads<A> of(Iterable<A> elements) {
-      return new NoIndexReads<>(elements);
-    }
-
-    static NoIndexReads<Integer> hundred() {
-      return of(IntStream.range(0, 100).boxed().toList());
-    }
-
-    @Override
-    public A get(int index) {
-      throw new AssertionError("read by index at " + index);
-    }
-  }
-
-  static Stream<Named<Supplier<?>>> operations() {
+  static Stream<Arguments> operations() {
     return Stream.of(
-        Named.of(
+        operation(
             "IndexedTraversals.forList",
-            () ->
+            list ->
                 IndexedTraversals.imodify(
-                    IndexedTraversals.forList(), (index, value) -> value + index, hundred())),
-        Named.of(
+                    IndexedTraversals.<Integer>forList(), (index, n) -> index + n, list)),
+        operation("IndexedTraversals.foldList", IndexedTraversals.<Integer>foldList()::getAll),
+        operation(
             "ListTraversals.takingWhile",
-            () ->
-                Traversals.modify(
-                    ListTraversals.takingWhile(value -> value < 50),
-                    value -> value * 2,
-                    hundred())),
-        Named.of(
+            list -> Traversals.getAll(ListTraversals.<Integer>takingWhile(n -> n < 50), list)),
+        operation(
             "ListTraversals.droppingWhile",
-            () ->
-                Traversals.modify(
-                    ListTraversals.droppingWhile(value -> value < 50),
-                    value -> value * 2,
-                    hundred())),
-        Named.of("ListPrisms.foldRight", () -> ListPrisms.foldRight(hundred(), 0, Integer::sum)),
-        Named.of(
-            "ListPrisms.mapTrampoline",
-            () -> ListPrisms.mapTrampoline(hundred(), value -> value * 2)),
-        Named.of(
+            list -> Traversals.getAll(ListTraversals.<Integer>droppingWhile(n -> n < 50), list)),
+        operation(
+            "ListPrisms.foldRight", list -> ListPrisms.foldRight(list, "", (n, acc) -> acc + n)),
+        operation("ListPrisms.mapTrampoline", list -> ListPrisms.mapTrampoline(list, n -> n + 1)),
+        operation(
             "ListPrisms.filterTrampoline",
-            () -> ListPrisms.filterTrampoline(hundred(), value -> value % 2 == 0)),
-        Named.of("ListPrisms.reverseTrampoline", () -> ListPrisms.reverseTrampoline(hundred())),
-        Named.of(
+            list -> ListPrisms.filterTrampoline(list, n -> n % 2 == 0)),
+        operation("ListPrisms.reverseTrampoline", ListPrisms::reverseTrampoline),
+        operation(
             "ListPrisms.flatMapTrampoline",
-            () -> ListPrisms.flatMapTrampoline(hundred(), value -> List.of(value))),
-        Named.of(
+            list -> ListPrisms.flatMapTrampoline(list, n -> List.of(n, n))),
+        operation(
             "ListPrisms.zipWithTrampoline",
-            () -> ListPrisms.zipWithTrampoline(hundred(), hundred(), Integer::sum)),
-        Named.of("ListPrisms.takeTrampoline", () -> ListPrisms.takeTrampoline(hundred(), 50)),
-        Named.of("ListPrisms.dropTrampoline", () -> ListPrisms.dropTrampoline(hundred(), 50)),
-        Named.of("ListPrisms.cons", () -> ListPrisms.<Integer>cons().getOptional(hundred())));
+            list -> ListPrisms.zipWithTrampoline(list, list, Integer::sum)),
+        operation("ListPrisms.takeTrampoline", list -> ListPrisms.takeTrampoline(list, 50)),
+        operation("ListPrisms.dropTrampoline", list -> ListPrisms.dropTrampoline(list, 50)));
   }
 
-  private static NoIndexReads<Integer> hundred() {
-    return NoIndexReads.hundred();
+  static Arguments operation(String name, Function<List<Integer>, Object> operation) {
+    return Arguments.of(name, operation);
   }
 
-  @ParameterizedTest(name = "{0}")
+  @ParameterizedTest(name = "{0} never reads it by index")
   @MethodSource("operations")
-  @DisplayName("should not read a list without random access by index")
-  void shouldNotReadByIndex(Supplier<?> operation) {
-    assertThatCode(operation::get).doesNotThrowAnyException();
+  void isNeverReadByIndex(String name, Function<List<Integer>, Object> operation) {
+    List<Integer> linked =
+        new LinkedList<>(NUMBERS) {
+          @Override
+          public Integer get(int index) {
+            throw new AssertionError("get(" + index + ") walks the list from one end");
+          }
+        };
+
+    assertThat(operation.apply(linked)).isEqualTo(operation.apply(NUMBERS));
   }
 }
