@@ -14,7 +14,9 @@ import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Proxy;
+import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
 import org.higherkindedj.spring.client.ExchangeRetryTest.Exchange;
@@ -50,6 +52,19 @@ class HkjHttpClientsTest {
 
     assertThat(copy).isNotSameAs(client);
     assertThat(given.getFirst().repeating(exchange).get()).isEqualTo("answer");
+    assertThat(exchange.calls()).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName("given an unsentPolicy, gives a copy that repeats a POST whose request never left")
+  void copiesWithAnUnsentPolicy() {
+    List<ExchangeRetry> given = new ArrayList<>();
+    Exchange exchange =
+        new Exchange(new ResourceAccessException("I/O error", new ConnectException("refused")));
+
+    HkjHttpClients.withRetry(new Generated(given), UNAVAILABLE, THREE_TIMES, THREE_TIMES);
+
+    assertThat(given.getFirst().repeatingUnsent(exchange).get()).isEqualTo("answer");
     assertThat(exchange.calls()).isEqualTo(2);
   }
 
@@ -199,6 +214,40 @@ class HkjHttpClientsTest {
     }
   }
 
+  /** {@link NeverSentTest} has what each client throws. */
+  @Nested
+  @DisplayName("neverSent")
+  class NeverSent {
+
+    @Test
+    @DisplayName("selects a failure to connect, however deep")
+    void selectsAFailureToConnect() {
+      Throwable refused =
+          new ResourceAccessException(
+              "I/O error", new IOException(new IOException(new ConnectException("refused"))));
+
+      assertThat(HkjHttpClients.neverSent(refused)).isTrue();
+      assertThat(HkjHttpClients.neverSent(new UnknownHostException("orders.test"))).isTrue();
+    }
+
+    @Test
+    @DisplayName("passes over a transport failure that says nothing of the request")
+    void passesOverOtherFailures() {
+      assertThat(HkjHttpClients.neverSent(new ResourceAccessException("I/O error"))).isFalse();
+      assertThat(HkjHttpClients.neverSent(new SocketTimeoutException("timed out"))).isFalse();
+      assertThat(HkjHttpClients.neverSent(new IllegalArgumentException("null id"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("passes over a failure that reports an interrupt, though it never connected")
+    void passesOverAnInterrupt() {
+      ConnectException interrupted = new ConnectException("interrupted");
+      interrupted.initCause(new InterruptedException());
+
+      assertThat(HkjHttpClients.neverSent(interrupted)).isFalse();
+    }
+  }
+
   @Test
   @DisplayName("refuses a null argument, whatever the client")
   void refusesNull() {
@@ -213,5 +262,17 @@ class HkjHttpClientsTest {
     assertThatThrownBy(() -> HkjHttpClients.withRetry(client, UNAVAILABLE, null))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("policy must not be null");
+    assertThatThrownBy(() -> HkjHttpClients.withRetry(null, UNAVAILABLE, THREE_TIMES, THREE_TIMES))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("client must not be null");
+    assertThatThrownBy(() -> HkjHttpClients.withRetry(client, null, THREE_TIMES, THREE_TIMES))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("retryOn must not be null");
+    assertThatThrownBy(() -> HkjHttpClients.withRetry(client, UNAVAILABLE, null, THREE_TIMES))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("policy must not be null");
+    assertThatThrownBy(() -> HkjHttpClients.withRetry(client, UNAVAILABLE, THREE_TIMES, null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("unsentPolicy must not be null");
   }
 }

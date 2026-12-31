@@ -160,7 +160,7 @@ declared type.
 
 ## Resilience (the VTaskPath variant)
 
-`VTaskPath` defers the call onto a virtual thread, so the resilience combinators compose. To retry a client's GETs and send its POSTs once, give it to `HkjHttpClients.withRetry`, as "Resilience, Retry-After, SSE" in the skill's SKILL.md shows. A POST is not safe to repeat, so this one gets a breaker and a timeout:
+`VTaskPath` defers the call onto a virtual thread, so the resilience combinators compose. To retry a client's GETs, and its POSTs only when they were never sent, give it to `HkjHttpClients.withRetry`, as "Resilience, Retry-After, SSE" in the skill's SKILL.md shows. A POST is not safe to repeat, so this one gets a breaker and a timeout:
 
 <!-- verify -->
 ```java

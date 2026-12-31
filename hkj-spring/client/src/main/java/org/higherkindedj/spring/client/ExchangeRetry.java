@@ -13,14 +13,17 @@ import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.resilience.RetrySignal;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
  * How a generated client repeats the exchange of a method that is safe to repeat. Every generated
  * client holds one, which repeats nothing until {@link HkjHttpClients#withRetry} gives a copy of
- * the client another. The generated methods that are safe to repeat call {@link #repeating}; the
- * others never consult it.
+ * the client another. The generated methods that are safe to repeat call {@link #repeating}, and
+ * those marked {@code @Idempotent(false)} never consult it. The others call {@link
+ * #repeatingUnsent}, which repeats an exchange only when its request never left, and only for a
+ * copy given a policy for that.
  *
  * <p>An exchange is repeated before an error response is decoded. An error response is repeated
  * only when {@code retryOn} selects it, whatever the policy's predicate says. The policy sees it as
@@ -38,12 +41,17 @@ import org.springframework.web.client.RestClientResponseException;
  */
 public final class ExchangeRetry {
 
-  private static final ExchangeRetry NONE = new ExchangeRetry(_ -> false, RetryPolicy.noRetry());
+  private static final ExchangeRetry NONE =
+      new ExchangeRetry(_ -> false, RetryPolicy.noRetry(), null);
 
   private final Predicate<? super ClientErrorResponse> retryOn;
   private final RetryPolicy policy;
+  private final @Nullable RetryPolicy unsentPolicy;
 
-  private ExchangeRetry(Predicate<? super ClientErrorResponse> retryOn, RetryPolicy given) {
+  private ExchangeRetry(
+      Predicate<? super ClientErrorResponse> retryOn,
+      RetryPolicy given,
+      @Nullable RetryPolicy givenUnsent) {
     this.retryOn = retryOn;
     // A reported interrupt stops the retry, and retryOn alone decides any other error response, so
     // the policy's predicate sees neither
@@ -54,6 +62,12 @@ public final class ExchangeRetry {
                     && (failure instanceof SelectedResponse
                         || (!(failure instanceof RestClientResponseException)
                             && given.shouldRetry(failure))));
+    // The predicate given can narrow what was never sent, and never widen it
+    this.unsentPolicy =
+        givenUnsent == null
+            ? null
+            : givenUnsent.retryIf(
+                failure -> HkjHttpClients.neverSent(failure) && givenUnsent.shouldRetry(failure));
   }
 
   /**
@@ -72,7 +86,22 @@ public final class ExchangeRetry {
   static ExchangeRetry of(Predicate<? super ClientErrorResponse> retryOn, RetryPolicy policy) {
     return new ExchangeRetry(
         Objects.requireNonNull(retryOn, "retryOn must not be null"),
-        Objects.requireNonNull(policy, "policy must not be null"));
+        Objects.requireNonNull(policy, "policy must not be null"),
+        null);
+  }
+
+  /**
+   * A retry that repeats as {@link #of(Predicate, RetryPolicy)}'s does, and repeats an exchange
+   * that is not safe to repeat as {@code unsentPolicy} says, when its request never left.
+   */
+  static ExchangeRetry of(
+      Predicate<? super ClientErrorResponse> retryOn,
+      RetryPolicy policy,
+      RetryPolicy unsentPolicy) {
+    return new ExchangeRetry(
+        Objects.requireNonNull(retryOn, "retryOn must not be null"),
+        Objects.requireNonNull(policy, "policy must not be null"),
+        Objects.requireNonNull(unsentPolicy, "unsentPolicy must not be null"));
   }
 
   /**
@@ -88,6 +117,22 @@ public final class ExchangeRetry {
   public <T> Supplier<T> repeating(Supplier<T> exchange) {
     Objects.requireNonNull(exchange, "exchange must not be null");
     return this == NONE ? exchange : () -> repeat(exchange);
+  }
+
+  /**
+   * The exchange of a method that is not safe to repeat, repeated only when its request never left,
+   * as {@link HkjHttpClients#withRetry(Object, Predicate, RetryPolicy, RetryPolicy)} says. A retry
+   * given no policy for that gives the exchange back as it is.
+   *
+   * @param exchange makes the HTTP call; must not be null, and must not return null
+   * @param <T> what the exchange returns
+   * @return an exchange that repeats {@code exchange} when its request never left
+   * @throws NullPointerException if exchange is null
+   */
+  public <T> Supplier<T> repeatingUnsent(Supplier<T> exchange) {
+    Objects.requireNonNull(exchange, "exchange must not be null");
+    RetryPolicy unsent = unsentPolicy;
+    return unsent == null ? exchange : () -> Retry.execute(unsent, exchange);
   }
 
   private <T> T repeat(Supplier<T> exchange) {

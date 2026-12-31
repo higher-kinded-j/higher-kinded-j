@@ -13,6 +13,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -58,6 +60,9 @@ class UserClientApiWithRetryTest {
   private static final String NOT_FOUND =
       "{\"success\":false,\"error\":{\"userId\":\"1\",\"message\":\"no user 1\"}}";
 
+  private static final NewUser GRACE = new NewUser("grace@example.com", "Grace", "Hopper");
+  private static final Duration NO_WAIT = Duration.ZERO;
+
   /** Repeat a 503, and nothing else the server answers with. */
   private static final Predicate<ClientErrorResponse> UNAVAILABLE_ONLY =
       response -> response.statusValue() == 503;
@@ -90,6 +95,13 @@ class UserClientApiWithRetryTest {
         .andRespond(response);
   }
 
+  private void expectPost(ResponseCreator response) {
+    server
+        .expect(requestTo("http://users.test/api/users"))
+        .andExpect(method(HttpMethod.POST))
+        .andRespond(response);
+  }
+
   private static DefaultResponseCreator unavailable() {
     return withStatus(HttpStatus.SERVICE_UNAVAILABLE)
         .body(UNAVAILABLE)
@@ -114,17 +126,39 @@ class UserClientApiWithRetryTest {
   @Test
   @DisplayName("a POST from the same client is sent once, though its 503 is selected")
   void postIsSentOnce() {
-    server
-        .expect(requestTo("http://users.test/api/users"))
-        .andExpect(method(HttpMethod.POST))
-        .andRespond(unavailable());
+    expectPost(unavailable());
 
     UserClientApi retrying = HkjHttpClients.withRetry(client, UNAVAILABLE_ONLY, policy);
 
-    assertThatEither(
-            retrying.create(new NewUser("grace@example.com", "Grace", "Hopper")).unsafeRun())
+    assertThatEither(retrying.create(GRACE).unsafeRun())
         .isLeft()
         .hasLeftSatisfying(error -> assertThat(error.message()).isEqualTo("try again later"));
+    server.verify();
+  }
+
+  @Test
+  @DisplayName("given an unsentPolicy, a POST is repeated after a refused connection")
+  void refusedPostIsRepeated() {
+    expectPost(withException(new ConnectException("Connection refused")));
+    expectPost(withSuccess(USER, MediaType.APPLICATION_JSON));
+
+    UserClientApi retrying =
+        HkjHttpClients.withRetry(client, UNAVAILABLE_ONLY, policy, RetryPolicy.fixed(3, NO_WAIT));
+
+    assertThatEither(retrying.create(GRACE).unsafeRun()).isRight();
+    server.verify();
+  }
+
+  @Test
+  @DisplayName("given an unsentPolicy, a POST is still sent once after a read timeout")
+  void timedOutPostIsSentOnce() {
+    expectPost(withException(new SocketTimeoutException("Read timed out")));
+
+    UserClientApi retrying =
+        HkjHttpClients.withRetry(client, UNAVAILABLE_ONLY, policy, RetryPolicy.fixed(3, NO_WAIT));
+
+    assertThatThrownBy(() -> retrying.create(GRACE).unsafeRun())
+        .hasRootCauseInstanceOf(SocketTimeoutException.class);
     server.verify();
   }
 

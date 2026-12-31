@@ -152,6 +152,9 @@ webjars-locator-lite = { module = "org.webjars:webjars-locator-lite" }
 spring-web = { module = "org.springframework:spring-web" }
 spring-webmvc = { module = "org.springframework:spring-webmvc" }
 netty-handler = { module = "io.netty:netty-handler" }
+reactor-netty-http = { module = "io.projectreactor.netty:reactor-netty-http" }
+jetty-client = { module = "org.eclipse.jetty:jetty-client" }
+httpclient5 = { module = "org.apache.httpcomponents.client5:httpclient5" }
 
 # Spring Security
 spring-security-core = { module = "org.springframework.security:spring-security-core" }

@@ -14,8 +14,8 @@ package org.higherkindedj.spring.client;
 public interface GeneratedHttpClient<C> {
 
   /**
-   * A copy of this client whose methods that are safe to repeat repeat their exchange as {@code
-   * retry} says. This client is left as it is.
+   * A copy of this client whose methods repeat their exchange as {@code retry} says, each as it is
+   * safe to repeat. This client is left as it is.
    *
    * @param retry how the copy repeats an exchange; must not be null
    * @return the copy, of this client's own class
