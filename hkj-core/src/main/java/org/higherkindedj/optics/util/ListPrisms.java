@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.RandomAccess;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -451,7 +452,22 @@ public final class ListPrisms {
    */
   public static <A, B> B foldRight(List<A> list, B initial, BiFunction<A, B, B> f) {
     Objects.requireNonNull(initial, "initial must not be null");
-    return foldRightTrampoline(list, 0, initial, f).run();
+    return foldRightTrampoline(indexable(list), 0, initial, f).run();
+  }
+
+  /**
+   * Returns a list that reads by index in constant time, copying one that does not.
+   *
+   * <p>A list without {@link RandomAccess}, such as a {@code LinkedList}, walks from one end to
+   * read an element by index, so reading every element by index costs time quadratic in the size of
+   * the list. Copying such a list once, by iteration, keeps each operation linear.
+   *
+   * @param list The list to read by index.
+   * @param <A> The element type.
+   * @return The list itself when it has random access, otherwise a copy of it.
+   */
+  static <A extends @Nullable Object> List<A> indexable(List<A> list) {
+    return list instanceof RandomAccess ? list : new ArrayList<>(list);
   }
 
   private static <A, B> Trampoline<B> foldRightTrampoline(
@@ -487,7 +503,7 @@ public final class ListPrisms {
    * @return A new list with the function applied to each element.
    */
   public static <A, B> List<B> mapTrampoline(List<A> list, Function<A, B> f) {
-    return mapTrampolineHelper(list, 0, f, new ArrayList<>(list.size())).run();
+    return mapTrampolineHelper(indexable(list), 0, f, new ArrayList<>(list.size())).run();
   }
 
   private static <A, B> Trampoline<List<B>> mapTrampolineHelper(
@@ -520,7 +536,7 @@ public final class ListPrisms {
    * @return A new list containing only elements that satisfy the predicate.
    */
   public static <A> List<A> filterTrampoline(List<A> list, Predicate<A> predicate) {
-    return filterTrampolineHelper(list, 0, predicate, new ArrayList<>()).run();
+    return filterTrampolineHelper(indexable(list), 0, predicate, new ArrayList<>()).run();
   }
 
   private static <A> Trampoline<List<A>> filterTrampolineHelper(
@@ -551,7 +567,8 @@ public final class ListPrisms {
    * @return A new list with elements in reverse order.
    */
   public static <A> List<A> reverseTrampoline(List<A> list) {
-    return reverseTrampolineHelper(list, list.size() - 1, new ArrayList<>(list.size())).run();
+    return reverseTrampolineHelper(indexable(list), list.size() - 1, new ArrayList<>(list.size()))
+        .run();
   }
 
   private static <A> Trampoline<List<A>> reverseTrampolineHelper(
@@ -584,7 +601,7 @@ public final class ListPrisms {
    * @return A new list with all results concatenated.
    */
   public static <A, B> List<B> flatMapTrampoline(List<A> list, Function<A, List<B>> f) {
-    return flatMapTrampolineHelper(list, 0, f, new ArrayList<>()).run();
+    return flatMapTrampolineHelper(indexable(list), 0, f, new ArrayList<>()).run();
   }
 
   private static <A, B> Trampoline<List<B>> flatMapTrampolineHelper(
@@ -623,7 +640,9 @@ public final class ListPrisms {
   public static <A, B, C> List<C> zipWithTrampoline(
       List<A> list1, List<B> list2, BiFunction<A, B, C> f) {
     int minSize = Math.min(list1.size(), list2.size());
-    return zipWithTrampolineHelper(list1, list2, 0, minSize, f, new ArrayList<>(minSize)).run();
+    return zipWithTrampolineHelper(
+            indexable(list1), indexable(list2), 0, minSize, f, new ArrayList<>(minSize))
+        .run();
   }
 
   private static <A, B, C> Trampoline<List<C>> zipWithTrampolineHelper(
@@ -653,7 +672,7 @@ public final class ListPrisms {
    */
   public static <A> List<A> takeTrampoline(List<A> list, int n) {
     int limit = Math.min(n, list.size());
-    return takeTrampolineHelper(list, 0, limit, new ArrayList<>(limit)).run();
+    return takeTrampolineHelper(indexable(list), 0, limit, new ArrayList<>(limit)).run();
   }
 
   private static <A> Trampoline<List<A>> takeTrampolineHelper(
@@ -685,7 +704,7 @@ public final class ListPrisms {
     if (n >= list.size()) {
       return List.of();
     }
-    return dropTrampolineHelper(list, n, new ArrayList<>(list.size() - n)).run();
+    return dropTrampolineHelper(indexable(list), n, new ArrayList<>(list.size() - n)).run();
   }
 
   private static <A> Trampoline<List<A>> dropTrampolineHelper(
