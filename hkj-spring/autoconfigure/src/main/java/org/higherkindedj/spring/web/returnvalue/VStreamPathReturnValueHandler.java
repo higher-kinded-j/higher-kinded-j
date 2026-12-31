@@ -483,7 +483,9 @@ public class VStreamPathReturnValueHandler
     if (shuttingDown) {
       pulls.shutDown();
     }
-    Thread.ofVirtual().name("hkj-vstream-handler").start(starting);
+    // The response is the request's thread's until it has left the filters
+    RequestThreadFilter.leftBy(webRequest)
+        .whenComplete((_, _) -> Thread.ofVirtual().name("hkj-vstream-handler").start(starting));
   }
 
   /**

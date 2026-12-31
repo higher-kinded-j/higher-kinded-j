@@ -279,7 +279,9 @@ public class VTaskPathReturnValueHandler
     WebAsyncUtils.getAsyncManager(webRequest)
         .startDeferredResultProcessing(deferredResult, mavContainer);
 
-    future.whenComplete((_, _) -> writing.run());
+    // The response is the request's thread's until it has left the filters
+    CompletableFuture<?> left = RequestThreadFilter.leftBy(webRequest);
+    future.whenComplete((_, _) -> left.whenComplete((_, _) -> writing.run()));
   }
 
   /**

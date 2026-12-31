@@ -168,30 +168,35 @@ public class CompletableFuturePathReturnValueHandler
     int successStatus =
         SuccessStatusResolver.resolveSuccessStatus(returnType, HttpStatus.OK.value());
 
-    future.whenComplete(
-        (result, throwable) ->
-            claim.byCompletion(
-                () -> {
-                  try {
-                    if (throwable != null) {
-                      Throwable cause = JsonResponses.unwrapAsyncException(throwable);
-                      int status =
-                          FailureLog.failed(
-                              log, "CompletableFuturePath failed", cause, failureStatus);
-                      writeFailureResponse(cause, response, status);
-                    } else {
-                      writeSuccessResponse(result, response, successStatus);
-                    }
-                    deferredResult.setResult(null);
-                  } catch (Throwable e) {
-                    // An Error too: the future would swallow it, and nothing else settles the
-                    // request
-                    if (!SecurityRefusal.is(e)) {
-                      log.error("Failed to write async response", e);
-                    }
-                    deferredResult.setErrorResult(e);
-                  }
-                }));
+    Runnable settled =
+        () ->
+            future.whenComplete(
+                (result, throwable) ->
+                    claim.byCompletion(
+                        () -> {
+                          try {
+                            if (throwable != null) {
+                              Throwable cause = JsonResponses.unwrapAsyncException(throwable);
+                              int status =
+                                  FailureLog.failed(
+                                      log, "CompletableFuturePath failed", cause, failureStatus);
+                              writeFailureResponse(cause, response, status);
+                            } else {
+                              writeSuccessResponse(result, response, successStatus);
+                            }
+                            deferredResult.setResult(null);
+                          } catch (Throwable e) {
+                            // An Error too: the future would swallow it, and nothing else settles
+                            // the request
+                            if (!SecurityRefusal.is(e)) {
+                              log.error("Failed to write async response", e);
+                            }
+                            deferredResult.setErrorResult(e);
+                          }
+                        }));
+    // The response is the request's thread's until it has left the filters
+    CompletableFuture<?> left = RequestThreadFilter.leftBy(webRequest);
+    future.whenComplete((_, _) -> left.whenComplete((_, _) -> settled.run()));
 
     // Spring dispatches a settled request again, with this container. Marked handled, it takes the
     // null result as a response already written, and looks for no view to render. The mark comes

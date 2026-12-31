@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.autoconfigure;
 
+import jakarta.servlet.DispatcherType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -17,6 +18,7 @@ import org.higherkindedj.spring.web.returnvalue.ErrorStatusResolver;
 import org.higherkindedj.spring.web.returnvalue.FreePathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.IOPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.MaybePathReturnValueHandler;
+import org.higherkindedj.spring.web.returnvalue.RequestThreadFilter;
 import org.higherkindedj.spring.web.returnvalue.TryPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.VStreamPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.VTaskPathReturnValueHandler;
@@ -32,6 +34,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcRegistrations;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -39,6 +42,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.GenericApplicationListener;
+import org.springframework.core.Ordered;
 import org.springframework.core.PriorityOrdered;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
@@ -114,6 +118,25 @@ public class HkjWebMvcAutoConfiguration {
   @ConditionalOnMissingBean
   public ErrorStatusCodeStrategy hkjErrorStatusCodeStrategy(HkjProperties properties) {
     return new DefaultErrorStatusCodeStrategy(properties.getWeb().getErrorStatusMappings());
+  }
+
+  /**
+   * The outermost filter, which tells a handler that answers on a thread of its own when the
+   * request's thread has left the filters, and with them the response. A filter ordered at {@link
+   * Ordered#HIGHEST_PRECEDENCE} too may sit outside it, and is not waited for. Declare a bean named
+   * {@code hkjRequestThreadFilter} to register the filter another way, and this one steps aside.
+   *
+   * @return the filter's registration, for every dispatch a container starts
+   */
+  @Bean
+  @ConditionalOnMissingBean(name = "hkjRequestThreadFilter")
+  public FilterRegistrationBean<RequestThreadFilter> hkjRequestThreadFilter() {
+    FilterRegistrationBean<RequestThreadFilter> registration =
+        new FilterRegistrationBean<>(new RequestThreadFilter());
+    registration.setDispatcherTypes(
+        DispatcherType.REQUEST, DispatcherType.ASYNC, DispatcherType.ERROR);
+    registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+    return registration;
   }
 
   /**
