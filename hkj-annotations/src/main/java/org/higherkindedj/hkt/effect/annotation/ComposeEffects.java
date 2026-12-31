@@ -28,9 +28,10 @@ import java.lang.annotation.Target;
  * <ul>
  *   <li>An {@code injectX()} per field, returning {@code Inject<XKind.Witness, W>} where {@code W}
  *       is the composed, right-nested {@code EitherFKind.Witness}
- *   <li>A {@code BoundSet} record whose components are each algebra's {@code Bound} at {@code W}
- *   <li>A {@code functor(...)} method taking one {@code Functor} per effect and returning the
- *       composed {@code EitherFFunctor}
+ *   <li>A {@code BoundSet} record whose components are each algebra's {@code Bound} at {@code W},
+ *       and a {@code boundSet()} that builds it
+ *   <li>A {@code functor()} returning the composed {@code EitherFFunctor} over each algebra's
+ *       generated {@code Functor}, and a {@code functor(...)} taking one {@code Functor} per effect
  * </ul>
  *
  * <h2>Example</h2>

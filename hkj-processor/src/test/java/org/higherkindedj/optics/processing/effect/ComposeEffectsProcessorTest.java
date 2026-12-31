@@ -4,16 +4,23 @@ package org.higherkindedj.optics.processing.effect;
 
 import static com.google.testing.compile.Compiler.javac;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.CompilationSubject;
 import com.google.testing.compile.JavaFileObjects;
 import java.io.IOException;
+import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.tools.JavaFileObject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Tests for the {@link ComposeEffectsProcessor} including @ComposeEffects generation and @Handles
@@ -94,6 +101,16 @@ class ComposeEffectsProcessorTest {
       algebra("DbOp"),
       algebra("LoggingOp"),
       composition("TripleEffects", "console", "db", "logging")
+    };
+  }
+
+  private static JavaFileObject[] fourEffectComposition() {
+    return new JavaFileObject[] {
+      algebra("ConsoleOp"),
+      algebra("DbOp"),
+      algebra("LoggingOp"),
+      algebra("MetricsOp"),
+      composition("QuadEffects", "console", "db", "logging", "metrics")
     };
   }
 
@@ -252,6 +269,51 @@ class ComposeEffectsProcessorTest {
       assertThat(source).contains("Functor<DbOpKind.Witness> dbFunctor");
     }
 
+    static Stream<Arguments> compositions() {
+      return Stream.of(
+          arguments("AppEffects", twoEffectComposition(), List.of("Console", "Db")),
+          arguments("TripleEffects", threeEffectComposition(), List.of("Console", "Db", "Logging")),
+          arguments(
+              "QuadEffects",
+              fourEffectComposition(),
+              List.of("Console", "Db", "Logging", "Metrics")));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("compositions")
+    @DisplayName("functor() composes each algebra's generated Functor, in the record's order")
+    void functorComposesTheGeneratedFunctors(
+        String composition, JavaFileObject[] sources, List<String> effects) throws IOException {
+      Compilation compilation = compile(sources);
+      assertThat(compilation.errors()).isEmpty();
+
+      String functors =
+          effects.stream()
+              .map(effect -> effect + "OpFunctor.instance()")
+              .collect(Collectors.joining(", "));
+      assertThat(flattened(getGeneratedSource(compilation, "test.pkg." + composition + "Support")))
+          .contains(" { return functor(" + functors + "); }");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("compositions")
+    @DisplayName("boundSet() binds each algebra through its own Inject, in the record's order")
+    void boundSetWiresEveryBound(String composition, JavaFileObject[] sources, List<String> effects)
+        throws IOException {
+      Compilation compilation = compile(sources);
+      assertThat(compilation.errors()).isEmpty();
+
+      String bounds =
+          effects.stream()
+              .map(effect -> effect + "OpOps.boundTo(inject" + effect + "(), functor)")
+              .collect(Collectors.joining(", "));
+      assertThat(flattened(getGeneratedSource(compilation, "test.pkg." + composition + "Support")))
+          .contains(
+              "public static BoundSet boundSet() { var functor = functor(); return new BoundSet("
+                  + bounds
+                  + "); }");
+    }
+
     @Test
     @DisplayName("The generated support needs no blanket unchecked/rawtypes suppression")
     void noBlanketSuppression() throws IOException {
@@ -280,16 +342,7 @@ class ComposeEffectsProcessorTest {
     @Test
     @DisplayName("Should generate inject methods for 4-effect composition")
     void generatesInjectMethodsFor4Effects() throws IOException {
-      var source =
-          new JavaFileObject[] {
-            algebra("ConsoleOp"),
-            algebra("DbOp"),
-            algebra("LoggingOp"),
-            algebra("MetricsOp"),
-            composition("QuadEffects", "console", "db", "logging", "metrics")
-          };
-
-      Compilation compilation = compile(source);
+      Compilation compilation = compile(fourEffectComposition());
       assertThat(compilation.errors()).isEmpty();
 
       String generated = getGeneratedSource(compilation, "test.pkg.QuadEffectsSupport");
@@ -496,7 +549,7 @@ class ComposeEffectsProcessorTest {
     }
 
     @Test
-    @DisplayName("An algebra's targetPackage is where its Kind and Ops are looked for")
+    @DisplayName("An algebra's targetPackage is where its Kind, Ops and Functor are looked for")
     void algebraTargetPackageIsHonoured() throws IOException {
       var relocated =
           JavaFileObjects.forSourceString(
@@ -541,6 +594,7 @@ class ComposeEffectsProcessorTest {
       String generated = getGeneratedSource(compilation, "test.pkg.RelocatedEffectsSupport");
       assertThat(generated).contains("import test.gen.RelocatedOpKind;");
       assertThat(generated).contains("import test.gen.RelocatedOpOps;");
+      assertThat(generated).contains("import test.gen.RelocatedOpFunctor;");
     }
 
     @Test

@@ -91,8 +91,10 @@ public record AppEffects(
 | Generated Member | Purpose |
 |----------------|---------|
 | `{Effects}Support.injectXxx()` | An `Inject` per effect, routing it to its position in the `EitherF` nesting |
-| `{Effects}Support.functor(...)` | The composed `EitherFFunctor`, from one `Functor` per effect |
+| `{Effects}Support.functor()` | The composed `EitherFFunctor`, over each algebra's generated `Functor` |
+| `{Effects}Support.functor(...)` | The same, from one `Functor` per effect that you pass |
 | `{Effects}Support.BoundSet` | Record holding the `Bound` instances for all effect types |
+| `{Effects}Support.boundSet()` | The `BoundSet`, with every `Bound` wired to `functor()` |
 
 The processor takes the record name and appends `Support` (e.g., `AppEffects` -> `AppEffectsSupport`).
 
@@ -100,18 +102,11 @@ The processor takes the record name and appends `Support` (e.g., `AppEffects` ->
 
 ## Step 3: Write Programs
 
-Programs use the `Bound` instance of each effect, held by the `BoundSet`. `@ComposeEffects` generates the `BoundSet` record but no factory for it, so build one from the generated `inject` methods, the composed functor and each algebra's `{Op}Ops.boundTo(inject, functor)`. Pass `Function.identity()` as the continuation to get the natural result type. The composed witness type is long to spell, so use `var`:
+Programs use the `Bound` instance of each effect, held by the `BoundSet`. The generated `boundSet()` builds it. Pass `Function.identity()` as the continuation to get the natural result type. The composed witness type is long to spell, so use `var`:
 
 <!-- verify -->
 ```java
-var functor =
-    AppEffectsSupport.functor(
-        ConsoleOpFunctor.instance(), DbOpFunctor.instance(), LogOpFunctor.instance());
-var bounds =
-    new AppEffectsSupport.BoundSet(
-        ConsoleOpOps.boundTo(AppEffectsSupport.injectConsole(), functor),
-        DbOpOps.boundTo(AppEffectsSupport.injectDb(), functor),
-        LogOpOps.boundTo(AppEffectsSupport.injectLog(), functor));
+var bounds = AppEffectsSupport.boundSet();
 var console = bounds.console();
 var db = bounds.db();
 

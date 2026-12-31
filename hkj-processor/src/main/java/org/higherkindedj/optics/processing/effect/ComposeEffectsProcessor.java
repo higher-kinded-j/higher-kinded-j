@@ -95,8 +95,10 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
    * @param algebra the algebra's qualified name, for diagnostics
    * @param witness the algebra's {@code XKind.Witness}
    * @param ops the algebra's generated {@code XOps}, whose {@code Bound} types the BoundSet
+   * @param functor the algebra's generated {@code XFunctor}
    */
-  private record EffectBinding(String field, String algebra, ClassName witness, ClassName ops) {}
+  private record EffectBinding(
+      String field, String algebra, ClassName witness, ClassName ops, ClassName functor) {}
 
   /**
    * Resolves every record component to the algebra it names, or null when any component does not
@@ -130,7 +132,8 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
               component.getSimpleName().toString(),
               algebra.getQualifiedName().toString(),
               ClassName.get(packageName, algebraName + "Kind", "Witness"),
-              ClassName.get(packageName, algebraName + "Ops")));
+              ClassName.get(packageName, algebraName + "Ops"),
+              ClassName.get(packageName, algebraName + "Functor")));
     }
     return resolved ? bindings : null;
   }
@@ -492,16 +495,19 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
       supportBuilder.addMethod(generateInjectMethod(bindings, i));
     }
 
-    // Generate functor() method
+    // Generate functor(...), and functor() over the generated Functors
     supportBuilder.addMethod(generateFunctorMethod(bindings));
+    supportBuilder.addMethod(generateDefaultFunctorMethod(bindings));
 
-    // Generate BoundSet record
+    // Generate BoundSet record, and boundSet() to build it
     supportBuilder.addType(generateBoundSetRecord(bindings));
+    supportBuilder.addMethod(
+        generateBoundSetMethod(ClassName.get(packageName, supportName, "BoundSet"), bindings));
 
     supportBuilder.addJavadoc(
         "Support infrastructure for the {@link $L} effect composition.\n\n"
-            + "<p>Provides Inject instances, a composed Functor, and a BoundSet record\n"
-            + "for using the composed effects in Free monad programs.\n\n"
+            + "<p>Provides Inject instances, a composed Functor, and a BoundSet to write\n"
+            + "Free monad programs over the composed effects.\n\n"
             + "@see $L\n",
         baseName,
         baseName);
@@ -529,13 +535,11 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
   private MethodSpec generateInjectMethod(List<EffectBinding> bindings, int position) {
     EffectBinding binding = bindings.get(position);
     String effectName = binding.field();
-    String methodName =
-        "inject" + effectName.substring(0, 1).toUpperCase(Locale.ROOT) + effectName.substring(1);
 
     // Declaring the composed witness lets InjectInstances' type parameters infer from the
     // return type, so javac checks the nesting.
     MethodSpec.Builder builder =
-        MethodSpec.methodBuilder(methodName)
+        MethodSpec.methodBuilder(injectMethodName(binding))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(
                 ParameterizedTypeName.get(INJECT, binding.witness(), composedWitness(bindings, 0)))
@@ -550,6 +554,12 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
     builder.addCode("return $L;\n", injectExpr);
 
     return builder.build();
+  }
+
+  /** The name of an effect's inject factory, such as {@code injectConsole}. */
+  private static String injectMethodName(EffectBinding binding) {
+    String field = binding.field();
+    return "inject" + field.substring(0, 1).toUpperCase(Locale.ROOT) + field.substring(1);
   }
 
   /**
@@ -589,9 +599,7 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
     MethodSpec.Builder builder =
         MethodSpec.methodBuilder("functor")
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(
-                ParameterizedTypeName.get(
-                    EITHERF_FUNCTOR, bindings.getFirst().witness(), composedWitness(bindings, 1)))
+            .returns(composedFunctor(bindings))
             .addJavadoc("Returns a composed Functor for the combined effect type.\n\n");
     for (EffectBinding binding : bindings) {
       builder.addJavadoc(
@@ -635,6 +643,48 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
     }
 
     return builder.build();
+  }
+
+  /** The composed Functor's type, over the first effect and the nesting of the rest. */
+  private TypeName composedFunctor(List<EffectBinding> bindings) {
+    return ParameterizedTypeName.get(
+        EITHERF_FUNCTOR, bindings.getFirst().witness(), composedWitness(bindings, 1));
+  }
+
+  /** Generates {@code functor()}, which composes the Functor generated for each algebra. */
+  private MethodSpec generateDefaultFunctorMethod(List<EffectBinding> bindings) {
+    CodeBlock functors =
+        bindings.stream()
+            .map(binding -> CodeBlock.of("$T.instance()", binding.functor()))
+            .collect(CodeBlock.joining(", "));
+    return MethodSpec.methodBuilder("functor")
+        .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+        .returns(composedFunctor(bindings))
+        .addJavadoc(
+            "Returns the composed Functor over each algebra's generated Functor.\n\n"
+                + "@return The composed Functor over the full effect type\n")
+        .addStatement("return functor($L)", functors)
+        .build();
+  }
+
+  /** Generates {@code boundSet()}, which wires every algebra's Bound to {@code functor()}. */
+  private MethodSpec generateBoundSetMethod(ClassName boundSet, List<EffectBinding> bindings) {
+    CodeBlock bounds =
+        bindings.stream()
+            .map(
+                binding ->
+                    CodeBlock.of(
+                        "$T.boundTo($L(), functor)", binding.ops(), injectMethodName(binding)))
+            .collect(CodeBlock.joining(", "));
+    return MethodSpec.methodBuilder("boundSet")
+        .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+        .returns(boundSet)
+        .addJavadoc(
+            "Returns a BoundSet whose every Bound is wired to {@link #functor()}.\n\n"
+                + "@return The Bound of each composed effect\n")
+        .addStatement("var functor = functor()")
+        .addStatement("return new $T($L)", boundSet, bounds)
+        .build();
   }
 
   private TypeSpec generateBoundSetRecord(List<EffectBinding> bindings) {
