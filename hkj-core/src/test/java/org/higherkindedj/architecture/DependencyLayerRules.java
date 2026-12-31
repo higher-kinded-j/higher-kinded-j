@@ -119,15 +119,15 @@ class DependencyLayerRules {
    * Optics core should not depend on specific monad implementations.
    *
    * <p>Optics should work with any monad through the type class interfaces, not concrete types.
-   *
-   * <p>Exception: Traversals.java uses State monad internally for stateful traversal operations
-   * (like traverseListUntil), which is an implementation detail.
    */
   @Test
   @DisplayName("Optics should not depend on State monad implementation")
   void optics_should_not_depend_on_state_implementation() {
     noClasses()
-        .that(isOpticsClassExcludingTraversals())
+        .that()
+        .resideInAPackage("..optics..")
+        .and()
+        .haveSimpleNameNotContaining("Test")
         .should()
         .dependOnClassesThat()
         .resideInAPackage("..hkt.state..")
@@ -237,33 +237,6 @@ class DependencyLayerRules {
           String simpleName = javaClass.getSimpleName();
           return packageName.contains("hkt.maybe_t")
               && (simpleName.equals("MaybeT") || simpleName.equals("MaybeTMonad"));
-        });
-  }
-
-  /**
-   * Predicate matching optics classes excluding Traversals.
-   *
-   * <p>Matches classes that:
-   *
-   * <ul>
-   *   <li>Reside in the optics package
-   *   <li>Don't contain "Test" in their name
-   *   <li>Don't end with "package-info"
-   *   <li>Are not "Traversals" (which legitimately uses State monad)
-   * </ul>
-   *
-   * @return the described predicate
-   */
-  private static DescribedPredicate<JavaClass> isOpticsClassExcludingTraversals() {
-    return DescribedPredicate.describe(
-        "is an optics class (excluding Traversals)",
-        javaClass -> {
-          String packageName = javaClass.getPackageName();
-          String simpleName = javaClass.getSimpleName();
-          return packageName.contains("optics")
-              && !simpleName.contains("Test")
-              && !simpleName.endsWith("package-info")
-              && !simpleName.equals("Traversals");
         });
   }
 }
