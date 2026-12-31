@@ -82,11 +82,11 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * record components, which a navigator reads; so the element waits only until then. A hidden type
  * carrying an optics annotation is reached as a declaration in source is, so an element waits with
  * it where it waits. Such an element also waits for a declaration in source it reaches, which a
- * later round can still resolve, as a navigator into a record recompiled beside it must. A type
- * read from a class file is read through only where it carries an optics annotation, as each one
- * Gradle hands over does, so a chain of them reaches the declaration in source behind it; what such
- * a type, or a dependency's, names does not count where an element only reaches it, but for one of
- * the round's elements, which waits for what it names whichever element reaches it first.
+ * later round can still resolve, as a navigator into a record recompiled beside it must. A class
+ * file carrying an optics annotation is read for what generation needs. For a plain class file the
+ * wait follows only superclass and interface links to declarations in source, without reading the
+ * class file's members. A round's own element waits for what it names whichever element reaches it
+ * first.
  *
  * <p>An element javac hides is generated from what javac shows of it where that is all its
  * generator reads (see {@link HiddenTypes#unreadableAsRecord}), and refused otherwise. javac finds
@@ -786,8 +786,10 @@ final class WaitingOptics {
     private final boolean countsTypes;
     private final Set<String> names = new LinkedHashSet<>();
     private final Set<Element> next = new LinkedHashSet<>();
+    private final BinarySupertypes binary;
 
     private Scan(Elements elements, Exempt exempt, Element site, Site reading) {
+      binary = new BinarySupertypes(elements);
       this.elements = elements;
       this.exempt = exempt;
       this.site = site;
@@ -834,7 +836,8 @@ final class WaitingOptics {
     /**
      * A type as {@code member} of the site writes it: unresolved itself, or through any part of it
      * or any type-use annotation on it. A declared type in source is reached, and so is one read
-     * from a class file that carries an optics annotation.
+     * from a class file that carries an optics annotation. Through other class files only the
+     * supertypes declared in source are reached.
      */
     private void written(TypeMirror type, Element member) {
       WrittenType.partsOf(type).forEach(part -> part(part, member));
@@ -858,9 +861,14 @@ final class WaitingOptics {
         }
       } else if (part.getKind() == TypeKind.DECLARED) {
         Element element = ((DeclaredType) part).asElement();
-        if (ProcessorUtils.compiledFromSource(elements, element)
-            || ProcessorUtils.readFromClassFile(elements, element) && carriesOptics(element)) {
+        if (ProcessorUtils.compiledFromSource(elements, element)) {
           next.add(element);
+        } else if (ProcessorUtils.readFromClassFile(elements, element)) {
+          if (carriesOptics(element)) {
+            next.add(element);
+          } else {
+            binary.follow((TypeElement) element, next::add);
+          }
         }
       }
     }

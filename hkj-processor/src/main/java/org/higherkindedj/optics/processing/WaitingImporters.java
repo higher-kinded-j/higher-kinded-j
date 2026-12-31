@@ -65,10 +65,12 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  *
  * <p>A missing type named like a class this processor generates for an importer not yet processed
  * does not count: it is written once that importer is read, so waiting for it would never end.
- * Static members are not read, and only source declarations are asked: a type the compiler cannot
- * place in a source file is taken for a class file, which would wait for a type missing from the
- * classpath that never comes, and a source declaration that never resolves is javac's own error. A
- * class literal is the exception: one an importer read from a class file lists, or sets on a
+ * Static members are not read. To check the structure of a type the importer reads, the wait
+ * follows superclass and interface links through class files to declarations in source. A class
+ * file's own members do not hold the importer back. Types a spec only compares are not followed
+ * through class files. A source declaration that never resolves is javac's own error.
+ *
+ * <p>A class literal is the exception: one an importer read from a class file lists, or sets on a
  * member, that javac could not find waits for the round that brings it, as Gradle's incremental
  * build hands over an importer whose literal another processor writes. javac then hides the type
  * (see {@link HiddenTypes}), and it is read as javac shows it. One the classpath lacks waits to the
@@ -483,9 +485,34 @@ final class WaitingImporters {
    * declared in source, names a type that does not resolve.
    */
   private boolean structureUnresolved(TypeMirror type) {
-    return declaredInSource(type).stream()
+    return structuralDeclarations(type).stream()
         .anyMatch(
             declaration -> declaresUnresolved(declaration, WaitingImporters::readByGeneratedCode));
+  }
+
+  /**
+   * Only the structural wait crosses class files. A comparison still uses {@link
+   * #declaredInSource}.
+   */
+  private Set<TypeElement> structuralDeclarations(TypeMirror type) {
+    Set<TypeElement> seen = new LinkedHashSet<>();
+    Deque<TypeElement> pending = new ArrayDeque<>();
+    if (types.asElement(type) instanceof TypeElement start) {
+      pending.add(start);
+    }
+    var binary = new BinarySupertypes(elements);
+    while (!pending.isEmpty()) {
+      TypeElement declaration = pending.remove();
+      if (ProcessorUtils.compiledFromSource(elements, declaration)) {
+        if (seen.add(declaration)) {
+          supertypesOf(declaration)
+              .forEach(parent -> pending.add((TypeElement) parent.asElement()));
+        }
+      } else if (ProcessorUtils.readFromClassFile(elements, declaration)) {
+        binary.follow(declaration, pending::add);
+      }
+    }
+    return seen;
   }
 
   /**
@@ -494,8 +521,9 @@ final class WaitingImporters {
    * leaves an interface that does not resolve out of the supertypes of a class.
    */
   private Set<TypeElement> declaredInSource(TypeMirror type) {
-    if (!(types.asElement(type) instanceof TypeElement start)
-        || !ProcessorUtils.compiledFromSource(elements, start)) {
+    // comparedTypes supplies only declared types.
+    TypeElement start = (TypeElement) types.asElement(type);
+    if (!ProcessorUtils.compiledFromSource(elements, start)) {
       return Set.of();
     }
     Deque<TypeElement> pending = new ArrayDeque<>(List.of(start));
