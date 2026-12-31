@@ -49,6 +49,16 @@ final class Idempotency {
     // Utility class - prevent instantiation
   }
 
+  /** When a retrying client repeats a method. */
+  enum Repeated {
+    /** After any failure its retry selects, as the method is safe to repeat. */
+    WHEN_SELECTED,
+    /** Only when its request never left, as the method is not safe to repeat. */
+    WHEN_UNSENT,
+    /** Not at all, as {@code @Idempotent(false)} says. */
+    NEVER
+  }
+
   /** What reading an element's annotations gives for its HTTP method. */
   private sealed interface Reading permits Verb, Unread {}
 
@@ -64,28 +74,30 @@ final class Idempotency {
   }
 
   /**
-   * Whether a retrying client repeats {@code method}.
+   * When a retrying client repeats {@code method}.
    *
    * @param typeLevel the annotations the generated native interface carries, from which Spring
    *     reads the type-level {@code @HttpExchange}
    */
-  static boolean of(
+  static Repeated of(
       ClientMethod method,
       List<? extends AnnotationMirror> typeLevel,
       Elements elements,
       Types types) {
     Idempotent stated = method.element().getAnnotation(Idempotent.class);
     if (stated != null) {
-      return stated.value();
+      return stated.value() ? Repeated.WHEN_SELECTED : Repeated.NEVER;
     }
     if (takesItsHttpMethod(method, types)) {
-      return false;
+      return Repeated.WHEN_UNSENT;
     }
     Reading reading = readingOf(method.element().getAnnotationMirrors(), elements);
     if (reading == Unread.UNSET) {
       reading = readingOf(typeLevel, elements);
     }
-    return reading instanceof Verb(String name) && IDEMPOTENT.contains(name);
+    return reading instanceof Verb(String name) && IDEMPOTENT.contains(name)
+        ? Repeated.WHEN_SELECTED
+        : Repeated.WHEN_UNSENT;
   }
 
   /**

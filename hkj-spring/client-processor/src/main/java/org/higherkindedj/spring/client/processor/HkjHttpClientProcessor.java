@@ -856,14 +856,18 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     }
     facadeMethod.varargs(varargs);
 
-    // A method that is safe to repeat has its exchange repeated as the client's retry says
+    // The client's retry repeats the exchange of a method that is safe to repeat, and of any other
+    // only when its request never left, unless @Idempotent(false) rules that out
     CodeBlock exchange = CodeBlock.of("() -> this.http.$L($L)", name, args);
     CodeBlock call =
-        Idempotency.of(clientMethod, typeLevel, elements, types)
-            ? decoderField == null
-                ? CodeBlock.of("this.retry.repeating($L)", exchange)
-                : CodeBlock.of("this.retry.repeating($L, this.$L)", exchange, decoderField)
-            : exchange;
+        switch (Idempotency.of(clientMethod, typeLevel, elements, types)) {
+          case WHEN_SELECTED ->
+              decoderField == null
+                  ? CodeBlock.of("this.retry.repeating($L)", exchange)
+                  : CodeBlock.of("this.retry.repeating($L, this.$L)", exchange, decoderField);
+          case WHEN_UNSENT -> CodeBlock.of("this.retry.repeatingUnsent($L)", exchange);
+          case NEVER -> exchange;
+        };
     facadeMethod.addStatement(
         switch (info.kind()) {
           case EITHER ->

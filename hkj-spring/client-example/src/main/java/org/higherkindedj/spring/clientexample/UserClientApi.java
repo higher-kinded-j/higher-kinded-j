@@ -43,7 +43,7 @@ public interface UserClientApi {
   /**
    * Creates a user, deferred on a virtual thread so callers can layer {@code withCircuitBreaker} or
    * {@code timeout} on the result before running it. A POST is not safe to repeat, so a client from
-   * {@code HkjHttpClients.withRetry} sends it once.
+   * {@code HkjHttpClients.withRetry} sends it once, unless told to repeat one that was never sent.
    */
   @PostExchange
   VTaskPath<Either<ApiError, UserDto>> create(@RequestBody NewUser body);
