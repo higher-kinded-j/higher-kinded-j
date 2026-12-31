@@ -229,6 +229,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **A `VStreamReactive.toPublisher` subscriber gets no signal until its `onSubscribe` has returned** ([#2259](https://github.com/higher-kinded-j/higher-kinded-j/issues/2259)). An element could come while `onSubscribe` was still running, and find a subscriber that was not yet set up. See [What a running program can notice](#runtime-changes).
 - **An `@EffectAlgebra` operation can name a component `op`, `standalone`, `inject` or `functorG`** ([#2258](https://github.com/higher-kinded-j/higher-kinded-j/issues/2258)). Each clashed with a variable in the generated Ops class, which then did not compile.
 - **`VTaskContext.run()` is now `runSafe()`** ([#1857](https://github.com/higher-kinded-j/higher-kinded-j/issues/1857)). It runs the task and gives its `Try`, where `run()` on every Effect Path hands back what the Path holds. `run()` still works, and goes in 0.8.0.
+- **`@ComposeEffects` wires the `BoundSet` it generates** ([#1859](https://github.com/higher-kinded-j/higher-kinded-j/issues/1859)). `AppEffectsSupport.boundSet()` gives every algebra's `Bound` over the composed functor, and `functor()` gives that functor. Before, you built both by hand from each algebra's generated classes.
 
 ---
 

@@ -164,7 +164,7 @@ The four effect algebras are composed via `@ComposeEffects`. The composition use
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-`@ComposeEffects` generates `PaymentEffectsSupport` with the inject instances, the composed functor and the `BoundSet`, each typed to the composed witness. `PaymentEffectsWiring` is a thin facade over it, adding a `boundSet()` wired to each algebra's Functor and an `interpret()` that spells the witness once:
+`@ComposeEffects` generates `PaymentEffectsSupport` with the inject instances, the composed functor and the `BoundSet`, each typed to the composed witness. `PaymentEffectsWiring` is a thin facade over it, adding an `interpret()` that spells the witness once:
 
 <!-- verify -->
 ```java

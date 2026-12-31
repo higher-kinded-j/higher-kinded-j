@@ -115,16 +115,23 @@ class EitherFBookTest {
     }
 
     @Test
-    @DisplayName("a BoundSet holds each set's constructors as one value")
+    @DisplayName("boundSet() holds each set's constructors as one value, wired to the pair")
     void boundSetHoldsBothSetsOfConstructors() {
       // ANCHOR: bound_set
       // One value to pass to code that builds programs from both sets
-      var bounds = new OrderEffectsSupport.BoundSet(EitherFBook.ORDERS, EitherFBook.NOTICES);
+      var bounds = OrderEffectsSupport.boundSet();
 
       var price = bounds.orders().priceOf("LAMP", Function.identity());
       // ANCHOR_END: bound_set
-      assertThat(bounds.notices()).isSameAs(EitherFBook.NOTICES);
-      assertThat(price).isNotNull();
+      var outbox = new EitherFBook.Outbox();
+      var program =
+          price.flatMap(
+              cost -> bounds.notices().send(ORDER, "LAMP costs " + cost, Function.identity()));
+
+      program.foldMap(
+          Interpreters.combine(new EitherFBook.InMemoryOrders(), outbox), Instances.monad(id()));
+
+      assertThat(outbox.sent).containsExactly("LAMP costs 40.00");
     }
 
     @Test
