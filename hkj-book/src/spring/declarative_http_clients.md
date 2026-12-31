@@ -7,7 +7,7 @@
 - How to wire a client by configuration (base URL, timeouts) and autowire it by its own interface
 - How a response decodes back into a typed error, from its body or its status, and what becomes of one that does not decode
 - The three ways to override the mapping: `@OnStatus`, `hkj.client.status-error-mappings`, and a custom decoder
-- How to retry only the calls that are safe to repeat, and wait as long as a server's `Retry-After` asks
+- How to retry only the calls that are safe to repeat, by status or by the decoded error, and wait as long as a server's `Retry-After` asks
 - How to add a circuit breaker and a timeout to a deferred call
 - How to consume Server-Sent Events into a `VStreamPath`
 ~~~
@@ -374,7 +374,7 @@ A few rules shape the method:
 - **It takes one `ClientErrorResponse`.** That holds the status, the headers and the raw body.
 - **It belongs on the error type the client's method declares.** One on a supertype, on a subtype, or on the class an [`@OnStatus`](#1-per-method-onstatus) names, is not asked.
 - **It is asked only where the body does not bind.** A gateway's `{"message":"…"}` usually binds, to a record or to a type with a `defaultImpl`, with nulls for what it lacks. That is a `Left`, even on a 502. A stricter type, with a `@JsonProperty(required = true)` component that body lacks, does not bind it, so the method is asked.
-- **An unreadable 429 is a 4xx too.** As a `Left` it no longer tells a path's own retry how long to wait. Return `Nothing` for it, with a policy given `delayFrom(RetryAfterHint::read)`, or copy `response.retryAfter()` into the error and read it with the typed `withRetry(retryOn, delayHint, policy)`. [`HkjHttpClients.withRetry`](#retrying-what-is-safe-to-repeat) reads the header before decoding, so it waits either way.
+- **An unreadable 429 is a 4xx too.** As a `Left` it no longer tells a path's own retry how long to wait. Return `Nothing` for it, with a policy given `delayFrom(RetryAfterHint::read)`, or copy `response.retryAfter()` into the error and read it with the typed `withRetry(retryOn, delayHint, policy)`. [`HkjHttpClients.withRetry`](#retrying-what-is-safe-to-repeat) reads the header from the response itself, so it waits either way.
 - **The processor refuses any other shape.** It reports the method where it is declared, in a module with no client too, and names each rule it breaks. It also refuses a second marked method, and one that `is not visible to the generated client`.
 - **It can hide a mistake in the type's own annotations.** A sealed type with no `@JsonTypeInfo` decodes only a status that [picks a variant](#status-picks-the-variant), so the method answers for every other error. Test that each error the service sends still decodes.
 
@@ -514,7 +514,7 @@ interface UserSearchApi {
 }
 ```
 
-The copy repeats the exchange before an error response is decoded. What it repeats, and what the call gives once the attempts run out, depends on how an attempt failed:
+The copy repeats the exchange, not the path the method returns. What it repeats, and what the call gives once the attempts run out, depends on how an attempt failed:
 
 | An attempt | The copy repeats it when | Once the attempts run out, the call gives |
 |---|---|---|
@@ -522,7 +522,7 @@ The copy repeats the exchange before an error response is decoded. What it repea
 | Throws, such as a dropped connection | The policy's predicate selects it, unless the failure reports an interrupt | `RetryExhaustedException`, whose cause is the last failure |
 | Answers with a success that has no body | Never | What the client gives without the copy |
 
-The `retryOn` argument reads the status before the body is decoded. So it selects a 503 whether the body is your error type, a gateway's JSON or a proxy's HTML page. A policy given `delayFrom(RetryAfterHint::read)` waits as a selected response's `Retry-After` asks, capped by its `maxDelay`. The policy's own predicate decides every failure the exchange throws, and with no `retryIf` it selects every one, a success body that is not valid JSON included. `HkjHttpClients::isTransportFailure` selects a failure to reach the server or to read its answer, and passes over that body. An error response's body is decoded only once the copy is done with the response, so a failure to decode it is thrown as it would be without the copy, and never repeated. A failure that reports an interrupt is never repeated, since some clients clear the interrupt status as they report one.
+A `retryOn` predicate reads the raw response before the body is decoded. So it selects a 503 whether the body is your error type, a gateway's JSON or a proxy's HTML page. A policy given `delayFrom(RetryAfterHint::read)` waits as a selected response's `Retry-After` asks, capped by its `maxDelay`. The policy's own predicate decides every failure the exchange throws, and with no `retryIf` it selects every one, a success body that is not valid JSON included. `HkjHttpClients::isTransportFailure` selects a failure to reach the server or to read its answer, and passes over that body. A failure to decode an error response's body is thrown as it would be without the copy, and is not itself a reason to repeat. A failure that reports an interrupt is never repeated, since some clients clear the interrupt status as they report one.
 
 - **Make the copy once, where it is used.** It is as thread-safe as the client, and cheap to make. A second bean of the client's type makes every injection of that type ambiguous, unless you qualify it.
 - **An `EitherPath` or `MaybePath` method waits on the calling thread.** Cap the wait with `withMaxDelay`, or a server's `Retry-After` can hold a request thread for the policy's whole maximum, five minutes by default.
@@ -540,6 +540,34 @@ The `retryOn` argument reads the status before the body is decoded. So it select
 | A mock of the client's interface, or a fake | The double, so a test can hand it to code that makes the copy |
 | A hand-written decorator, or a proxy such as an aspect's | The client, with no retry. Give `withRetry` the generated client, then decorate the copy |
 | A proxy for a `@Lazy` injection point | The proxy, with no retry. Inject an `ObjectProvider` of the client instead, and make the copy from its `getObject()` on first use |
+| A client generated by 0.6.0 or earlier, as in a library's jar | The client, with no retry. Compile it again with this release's processor |
+
+### Retrying by the Decoded Error {#retrying-by-the-decoded-error}
+
+A status is a weaker rule than the one an error type may already hold. A 503 whose body says a payment was declined is repeated for nothing, and a 429 the rule forgot is not repeated at all. Where the error type says which of its errors are transient, give `withRetry` a `RetryOn` in place of the predicate:
+
+<!-- verify -->
+```java
+PayApi payments =
+    HkjHttpClients.withRetry(
+        payApi,
+        RetryOn.error(PaymentError.class, PaymentError::isTransient)
+            .otherwise(response -> response.statusValue() == 503),
+        policy);
+```
+
+The error rule reads every error of its type, one of a subtype included, whichever method gives it. The `otherwise` rule reads the raw response, and is asked only where there is no such error to read:
+
+| The error response | The copy repeats it when |
+|---|---|
+| Decodes into a `PaymentError` | The error rule selects the error, whatever the status |
+| Does not decode, such as a proxy's HTML page | The `otherwise` rule selects it. With no `otherwise`, never |
+| Does not decode, but the type has an [`@OnUndecodable`](#undecodable-bodies) method | The error rule selects the error that method gives |
+| Answers a method that declares another error type, or a `MaybePath` | The `otherwise` rule selects it. With no `otherwise`, never |
+
+- **Allow for null components in the error rule.** JSON of another shape can bind to a record, with nulls for what it lacks, and the rule then reads that record.
+- **What a rule throws reaches the caller, after one request.** That is so for the error rule and for the `otherwise` rule.
+- **Each error response is decoded once.** The call gives the error that the last one decoded into.
 
 ---
 
@@ -556,7 +584,7 @@ Either<ApiError, UserDto> result =
         .unsafeRun();
 ```
 
-A copy from [`withRetry`](#retrying-what-is-safe-to-repeat) whose policy is given `delayFrom(RetryAfterHint::read)` waits as any response it repeats asks, whatever its body. Write a retry around one call yourself only to decide on the decoded error, or to read a wait the body carries, and only around a call that is safe to repeat.
+A copy from [`withRetry`](#retrying-what-is-safe-to-repeat) whose policy is given `delayFrom(RetryAfterHint::read)` waits as any response it repeats asks, whatever its body. Write a retry around one call yourself only to read a wait the body carries, and only around a call that is safe to repeat.
 
 The wait usually comes back in the error itself. A server error such as [`MfaThrottledError(int retryAfterSeconds)`](spring_boot_integration.md#response-header-injection) sends it in the body, beside the header. The typed retry takes any function from the error to its wait, as [A Wait the Typed Error Carries](../resilience/retry.md#a-wait-the-typed-error-carries) shows:
 
