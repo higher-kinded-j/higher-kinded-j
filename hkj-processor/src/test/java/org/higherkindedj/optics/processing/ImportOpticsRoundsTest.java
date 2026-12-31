@@ -2570,6 +2570,7 @@ class ImportOpticsRoundsTest {
       "superclass,withName",
       "interface,withName",
       "two levels,withName",
+      "source type,withName",
       "simple name,withName",
       "simple name,getName",
       "class list,withName",
@@ -2604,7 +2605,8 @@ class ImportOpticsRoundsTest {
                   + " {}");
       var library = new ArrayList<>(List.of(base, source(name, text)));
       String parent = mixin ? "implements PersonBase" : "extends PersonBase";
-      if (path.equals("two levels")) {
+      boolean sourceType = path.equals("source type");
+      if (path.equals("two levels") || sourceType) {
         library.add(
             source("com.myapp.Mid", "package com.myapp; public class Mid extends PersonBase {}"));
         parent = "extends Mid";
@@ -2618,7 +2620,7 @@ class ImportOpticsRoundsTest {
         }
         parent = "implements Left<String>, Right<String>";
       }
-      library.add(
+      var person =
           source(
               "com.myapp.Person",
               "package com.myapp; public final class Person "
@@ -2630,7 +2632,8 @@ class ImportOpticsRoundsTest {
                   + (path.equals("static method")
                       ? "public static com.gen.PersonWith other() { return null; }"
                       : "")
-                  + "}"));
+                  + "}");
+      library.add(person);
       var upstream = javac().withOptions("-proc:none").compile(library);
       assertThat(upstream).succeeded();
       GeneratorTestHelper.classDirectoryWithout(
@@ -2640,6 +2643,9 @@ class ImportOpticsRoundsTest {
       var inputs = new ArrayList<JavaFileObject>();
       if (!binary) {
         inputs.add(base);
+      }
+      if (sourceType) {
+        inputs.add(person);
       }
       inputs.add(
           source(

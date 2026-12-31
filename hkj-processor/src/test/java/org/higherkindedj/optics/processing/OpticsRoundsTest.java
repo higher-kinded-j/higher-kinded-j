@@ -2313,7 +2313,15 @@ class OpticsRoundsTest {
 
     @ParameterizedTest
     @ValueSource(
-        strings = {"superclass", "interface", "static method", "binary base", "direct component"})
+        strings = {
+          "superclass",
+          "interface",
+          "nested class",
+          "type argument",
+          "static method",
+          "binary base",
+          "direct component"
+        })
     @DisplayName(
         "The fold visits each element when a declaration in source makes the generator wait")
     void foldsThroughParents(String path) throws IOException {
@@ -2340,6 +2348,20 @@ class OpticsRoundsTest {
                     public java.util.Iterator<String> iterator() { return java.util.Collections.emptyIterator(); }
                 }
                 """);
+      } else if (path.equals("nested class")) {
+        base =
+            source(
+                "com.myapp.BagBase",
+                "package com.myapp; public class BagBase { static class Nested extends com.gen.GenBag {} }");
+        bag =
+            source(
+                "com.myapp.Bag",
+                "package com.myapp; public final class Bag extends BagBase.Nested {}");
+      } else if (path.equals("type argument")) {
+        base =
+            source(
+                "com.myapp.BagBase",
+                "package com.myapp; public class BagBase extends java.util.ArrayList<com.gen.GenBag> {}");
       } else if (path.equals("static method")) {
         bag =
             source(
@@ -2355,6 +2377,13 @@ class OpticsRoundsTest {
       List<JavaFileObject> inputs = new ArrayList<>();
       if (!binary && !direct) {
         inputs.add(base);
+      }
+      if (direct) {
+        // Its parent is unresolved, so the class files are crossed, though none leads to it.
+        inputs.add(
+            source(
+                "com.myapp.Crate",
+                "package com.myapp; public class Crate extends com.gen.GenBag {}"));
       }
       inputs.add(
           direct
@@ -2374,7 +2403,11 @@ class OpticsRoundsTest {
         String actual = contents(written.generatedSourceFile(name).orElseThrow());
         if (suffix.equals("Folds")) {
           Assertions.assertThat(expected)
-              .contains("Fold<Basket, String> items()", "combineMapped(source.items(), f)");
+              .contains(
+                  path.equals("type argument")
+                      ? "Fold<Basket, GenBag> items()"
+                      : "Fold<Basket, String> items()",
+                  "combineMapped(source.items(), f)");
           if (direct) {
             Assertions.assertThat(actual).contains("combineMapped(source.other(), f)");
           }
@@ -2387,6 +2420,57 @@ class OpticsRoundsTest {
         }
         Assertions.assertThat(actual).as(name).isEqualTo(expected);
       }
+    }
+
+    @Test
+    @DisplayName("The fold keeps an annotation another processor writes, set inside a parent")
+    void foldsKeepAnAnnotationSetInsideAParent() throws IOException {
+      var tag =
+          new Source(
+              "com.gen.Tag",
+              """
+              package com.gen;
+              @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+              public @interface Tag {}
+              """);
+      var base =
+          source(
+              "com.myapp.BagBase",
+              "package com.myapp; public interface BagBase extends Iterable<@com.gen.Tag String> {}");
+      retain(
+          tag,
+          base,
+          source("com.myapp.Bag", "package com.myapp; public interface Bag extends BagBase {}"),
+          false);
+      var compilation =
+          generate(
+              new TypeWriter(List.of(tag)), List.of(base, basket("@GenerateFolds", "Bag items")));
+      assertThat(compilation).succeededWithoutWarnings();
+      Assertions.assertThat(
+              contents(compilation.generatedSourceFile("com.myapp.BasketFolds").orElseThrow()))
+          .contains("Fold<Basket, @Tag String> items()");
+    }
+
+    @Test
+    @DisplayName("The fold visits each element when a later round writes the parent")
+    void foldsThroughAParentALaterRoundWrites() throws IOException {
+      retain(GEN_BAG, BASE, BAG, false);
+      var plain =
+          source(
+              "com.myapp.Plain",
+              """
+              package com.myapp;
+              @org.higherkindedj.optics.annotations.GenerateLenses public record Plain(String id) {}
+              """);
+      // The first round writes PlainLenses, and the second the parent.
+      var compilation =
+          generate(
+              new TypeWriter(List.of(GEN_BAG), "com.myapp.PlainLenses"),
+              List.of(BASE, plain, basket("@GenerateFolds", "Bag items")));
+      assertThat(compilation).succeededWithoutWarnings();
+      Assertions.assertThat(
+              contents(compilation.generatedSourceFile("com.myapp.BasketFolds").orElseThrow()))
+          .contains("Fold<Basket, String> items()");
     }
 
     @Test
@@ -2413,6 +2497,89 @@ class OpticsRoundsTest {
       String name = "com.myapp.BasketLenses";
       Assertions.assertThat(contents(written.generatedSourceFile(name).orElseThrow()))
           .isEqualTo(contents(hand.generatedSourceFile(name).orElseThrow()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {"@GenerateLenses", "@GenerateFocus", "@GenerateGetters", "@GenerateSetters"})
+    @DisplayName(
+        "A library type's supertypes are left unread where no source type a class file may extend has an unresolved parent")
+    void leavesLibrarySupertypesUnread(String generator) throws IOException {
+      // javac warns of the annotation as it reads LibraryBase, and -Werror makes that an error.
+      var library =
+          javac()
+              .withOptions("-proc:none")
+              .compile(
+                  source(
+                      "com.gone.Status",
+                      "package com.gone; public @interface Status { Level value(); enum Level { STABLE } }"),
+                  source(
+                      "com.myapp.LibraryBase",
+                      "package com.myapp; @com.gone.Status(com.gone.Status.Level.STABLE) public class LibraryBase {}"),
+                  source(
+                      "com.myapp.Bag",
+                      "package com.myapp; public final class Bag extends LibraryBase {}"));
+      assertThat(library).succeeded();
+      GeneratorTestHelper.classDirectoryWithout(
+          library, classes, "com.gone.Status", "com.gone.Status$Level");
+      // Each names the type written, but not as the parent of a type a class file may extend.
+      var naming =
+          source(
+              "com.myapp.Shape",
+              """
+              package com.myapp;
+              sealed interface Shape permits Circle {}
+              record Circle(com.gen.GenBag bag) implements Shape {}
+              final class Crate extends com.gen.GenBag {}
+              class Rack<T extends com.gen.GenBag> {}
+              """);
+      assertThat(
+              generate(
+                  new TypeWriter(List.of(GEN_BAG)),
+                  List.of(basket(generator, "Bag items"), naming)))
+          .succeededWithoutWarnings();
+    }
+
+    @Test
+    @DisplayName(
+        "A nested type another processor writes, which only a class file implements, is folded as in a clean build")
+    void aNestedTypeOnlyAClassFileImplementsFoldsAsFromSource(@TempDir Path temp)
+        throws IOException {
+      var shelves =
+          new Source(
+              "com.gen.Shelves",
+              "package com.gen; public class Shelves { public interface Shelf extends Iterable<String> {} }");
+      var order =
+          source(
+              "com.myapp.Order",
+              """
+              package com.myapp;
+              @org.higherkindedj.optics.annotations.GenerateLenses
+              public record Order(String id) {
+                  abstract static class Lines implements com.gen.Shelves.Shelf {}
+              }
+              """);
+      var basket = basket("@GenerateFolds", "com.gen.Shelves.Shelf items");
+      var sources = List.of(order, basket);
+
+      Reprocessing.Run fromSource =
+          Reprocessing.fromSource(
+              temp.resolve("source"),
+              sources,
+              List.of(),
+              () -> List.of(new TypeWriter(List.of(shelves))));
+      Reprocessing.Run recompiled =
+          Reprocessing.fromClassNames(
+              temp.resolve("recompiled"),
+              sources,
+              List.of(basket),
+              List.of(),
+              () -> List.of(new TypeWriter(List.of(shelves))));
+
+      Assertions.assertThat(fromSource.succeeded()).isTrue();
+      Assertions.assertThat(fromSource.generated().get("com/myapp/BasketFolds.java"))
+          .contains("Fold<Basket, String> items()");
+      Assertions.assertThat(recompiled).isEqualTo(fromSource);
     }
 
     @Test
