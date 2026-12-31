@@ -428,6 +428,14 @@ EitherPath<DomainError, UserDto> getUser(@PathVariable String id);
 
 An `@OnStatus` on a method your client inherits from a base interface applies as well, whether the base is compiled alongside the client or comes from a dependency jar. A problem with an inherited override is reported on your client interface, naming the method and the interface it came from.
 
+The processor also checks the status itself, since one that no error response has would leave the override unused:
+
+| The status | The processor |
+|---|---|
+| Outside 100 to 999, such as `4004` for `404` | Refuses it: `@OnStatus(4004) can never match` |
+| 100 to 399, or 600 to 999 | Warns. Spring's `RestClient` treats only 400 to 599 as errors, so the override has no effect unless your application adds its own status handler |
+| 400 to 599 | Accepts it |
+
 javac refuses a repeated `@OnStatus` whose status is a constant another annotation processor writes, saying `expression not allowed as annotation value`. It also reports the constant missing, though that processor ran. Write the repeats inside `@OnStatuses({...})` instead, which javac accepts.
 
 #### 2. Global: `hkj.client.status-error-mappings`
@@ -445,6 +453,8 @@ hkj:
 ```
 
 For each method, a configured status whose type is **assignable** to that method's declared error type decodes into the subtype; a non-assignable or unmapped status decodes as it would with no mapping. An unresolvable class name, `java.lang.Void` or a primitive such as `int` fails fast at startup.
+
+A key follows the same rule as an [`@OnStatus`](#1-per-method-onstatus) status. One outside 100 to 999 fails the context, with a message naming the key, and one from 100 to 399 or from 600 to 999 is logged as a warning.
 
 #### 3. Wholesale: a custom decoder bean
 

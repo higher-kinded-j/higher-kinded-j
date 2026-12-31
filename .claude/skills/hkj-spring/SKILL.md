@@ -771,6 +771,8 @@ hkj:                                       # the client analogue of hkj.web.erro
       429: com.example.RateLimitError       # applies to a method only if assignable to its declared E
 ```
 
+A status outside 100 to 999 is refused, by the processor in an `@OnStatus` and at startup in the configuration: `@OnStatus(4004) can never match`. One from 100 to 399 or from 600 to 999 draws a warning, since Spring's `RestClient` treats only 400 to 599 as errors: it has no effect unless the application adds its own status handler. Use a status from 400 to 599.
+
 Wholesale: define a `ResponseErrorDecoder` / `ResponseErrorDecoderFactory` bean (e.g. for a non-HKJ server that does not emit the envelope). Without one, an undecodable body raises `ResponseErrorDecodeException`, unless the error type is `Unit`, whose body the default decoder never reads, or its `@OnUndecodable` method gives an error for it. A custom decoder decides for itself; the method is asked only where it throws `ResponseErrorDecodeException`.
 
 ### Resilience, Retry-After, SSE

@@ -10,13 +10,17 @@ import org.higherkindedj.spring.client.ResponseErrorDecoder;
 import org.higherkindedj.spring.client.ResponseErrorDecoderFactory;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 
+@ExtendWith(OutputCaptureExtension.class)
 @DisplayName("HkjClientAutoConfiguration")
 class HkjClientAutoConfigurationTest {
 
@@ -122,5 +126,54 @@ class HkjClientAutoConfigurationTest {
                             + className
                             + "' for status 404 is a primitive, which no error can be. Map the"
                             + " status to an error class, or remove the mapping."));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(ints = {-404, 0, 99, 1000, 4004})
+  @DisplayName("fails fast when a configured status is outside 100 to 999, naming the key")
+  void failsFastOnAStatusNoResponseCarries(int status) {
+    runner
+        .withPropertyValues(
+            "hkj.client.status-error-mappings[" + status + "]=" + NotFound.class.getName())
+        .run(
+            context ->
+                assertThat(context)
+                    .getFailure()
+                    .rootCause()
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage(
+                        "hkj.client.status-error-mappings."
+                            + status
+                            + " can never match: a status code is a three-digit number from 100 to"
+                            + " 999"));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(ints = {100, 200, 399, 600, 999})
+  @DisplayName("warns of a configured status RestClient does not treat as an error, and starts")
+  void warnsOfAStatusThatIsNoError(int status, CapturedOutput output) {
+    runner
+        .withPropertyValues(
+            "hkj.client.status-error-mappings." + status + "=" + NotFound.class.getName())
+        .run(context -> assertThat(context).hasNotFailed());
+
+    assertThat(output)
+        .containsOnlyOnce(
+            "hkj.client.status-error-mappings."
+                + status
+                + " has no effect unless the application adds its own status handler: Spring's"
+                + " RestClient treats only 400 to 599 as errors.");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(ints = {400, 404, 599})
+  @DisplayName("says nothing of a configured status from 400 to 599")
+  void acceptsAnErrorStatus(int status, CapturedOutput output) {
+    runner
+        .withPropertyValues(
+            "hkj.client.status-error-mappings." + status + "=" + NotFound.class.getName())
+        .run(context -> assertThat(context).hasNotFailed());
+
+    assertThat(output).doesNotContain("hkj.client.status-error-mappings");
   }
 }

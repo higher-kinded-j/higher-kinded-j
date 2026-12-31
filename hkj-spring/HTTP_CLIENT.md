@@ -315,6 +315,10 @@ EitherPath<DomainError, UserDto> getUser(@PathVariable String id);
 A method's `@OnStatus` is built with the factory's `plain(...)` path, so it bypasses the global
 configuration map below and a variant's `@ErrorStatus`, and always wins.
 
+A status outside 100 to 999 is a compile error, since no response carries it. One from 100 to 399 or
+from 600 to 999 is a warning: Spring's `RestClient` treats only 400 to 599 as errors, so the override
+has no effect unless the application adds its own status handler.
+
 ## Global Status Mapping (config)
 
 The client-side analogue of the server's `hkj.web.error-status-mappings`: map a status to an error
@@ -330,8 +334,9 @@ hkj:
 
 For each method, a configured status whose type is **assignable** to that method's declared error
 type decodes into the subtype; a non-assignable mapping or an unmapped status decodes as it would
-with no mapping. A class that cannot be resolved, `java.lang.Void` or a primitive such as `int` fails fast at startup. Full key
-reference:
+with no mapping. A class that cannot be resolved, `java.lang.Void` or a primitive such as `int` fails fast at startup, as does
+a status outside 100 to 999. A status from 100 to 399 or from 600 to 999 is logged as a warning, by the
+rule for `@OnStatus`. Full key reference:
 [CONFIGURATION.md](CONFIGURATION.md#hkjclientstatus-error-mappings).
 
 **Precedence (highest first):** `@OnStatus` (per-method) → `hkj.client.status-error-mappings`
