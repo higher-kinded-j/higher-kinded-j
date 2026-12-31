@@ -11,6 +11,7 @@ import jakarta.servlet.DispatcherType;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.EnumSet;
+import java.util.concurrent.CompletableFuture;
 import org.higherkindedj.hkt.effect.CompletableFuturePath;
 import org.higherkindedj.hkt.effect.IOPath;
 import org.higherkindedj.hkt.effect.Path;
@@ -38,6 +39,7 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.concurrent.DelegatingSecurityContextSupplier;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
@@ -130,7 +132,8 @@ class SecurityRefusalTest {
 
     @GetMapping("/future")
     CompletableFuturePath<String> future() {
-      return Path.futureAsync(secured::call);
+      return Path.future(
+          CompletableFuture.supplyAsync(new DelegatingSecurityContextSupplier<>(secured::call)));
     }
 
     @GetMapping("/vtask")
