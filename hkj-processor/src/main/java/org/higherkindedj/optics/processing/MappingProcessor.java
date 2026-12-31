@@ -10842,7 +10842,7 @@ public class MappingProcessor extends AbstractProcessor {
     RecordComponentElement component = componentNamed(member.domain(), member.name());
     Written value =
         new Written(
-            component.getAccessor().getReturnType(),
+            ProcessorUtils.accessorOf(component).getReturnType(),
             domainType,
             List.of(component),
             writtenScopes(member.spec(), arguments));
@@ -11171,7 +11171,7 @@ public class MappingProcessor extends AbstractProcessor {
     }
     Written written =
         new Written(
-            component.getAccessor().getReturnType(),
+            ProcessorUtils.accessorOf(component).getReturnType(),
             domainType,
             List.of(component),
             List.of(arguments));
@@ -11791,7 +11791,7 @@ public class MappingProcessor extends AbstractProcessor {
     RecordComponentElement component = componentNamed(member.domain(), member.name());
     Written domainSide =
         new Written(
-            component.getAccessor().getReturnType(),
+            ProcessorUtils.accessorOf(component).getReturnType(),
             domainType,
             List.of(component),
             writtenScopes(member.spec(), arguments));
@@ -15111,7 +15111,10 @@ public class MappingProcessor extends AbstractProcessor {
         new Written(from.asType(), wireType, List.of(from), writtenScopes(spec, spec));
     Written readSide =
         new Written(
-            from.getAccessor().getReturnType(), wireType, List.of(from), writtenScopes(spec, spec));
+            ProcessorUtils.accessorOf(from).getReturnType(),
+            wireType,
+            List.of(from),
+            writtenScopes(spec, spec));
     Written domainSide =
         new Written(to.asType(), domainType, List.of(to), writtenScopes(spec, arguments));
     // The domain's component is read where its canonical constructor takes it, unless its

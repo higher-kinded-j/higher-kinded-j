@@ -23,6 +23,7 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
+import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
  * Utility class for reading what a declaration says about {@code null}.
@@ -266,7 +267,7 @@ public final class NullableAnnotations {
             Stream.of(
                     component.getAnnotationMirrors(),
                     component.asType().getAnnotationMirrors(),
-                    component.getAccessor().getAnnotationMirrors())
+                    ProcessorUtils.accessorOf(component).getAnnotationMirrors())
                 .<AnnotationMirror>flatMap(List::stream),
             field)
         .toList();
@@ -435,7 +436,10 @@ public final class NullableAnnotations {
     return hasNullable(
         Stream.concat(
                 declaredOn(component).stream(),
-                component.getAccessor().getReturnType().getAnnotationMirrors().stream())
+                ProcessorUtils.accessorOf(component)
+                    .getReturnType()
+                    .getAnnotationMirrors()
+                    .stream())
             .toList());
   }
 

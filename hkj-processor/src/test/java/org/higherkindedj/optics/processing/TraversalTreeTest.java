@@ -306,6 +306,26 @@ class TraversalTreeTest {
   }
 
   @Test
+  void skipsOverloadedMethodNamedAfterComponent() throws Exception {
+    var compilation =
+        compiler()
+            .compile(
+                node(
+                    """
+                    (String name, List<Node> children) {
+                      public List<Node> children(int depth) {
+                        return children;
+                      }
+
+                      public List<@Nullable Node> children() {
+                        return children;
+                      }
+                    }"""));
+    checkFactories(compilation, "children");
+    assertThat(compilation).hadNoteContaining("The list may hold a null node.");
+  }
+
+  @Test
   void leavesAnAccessorOfAnotherTypeToJavac() {
     // A raw List has no element type to read, and an int is no List: javac reports both
     assertThat(
