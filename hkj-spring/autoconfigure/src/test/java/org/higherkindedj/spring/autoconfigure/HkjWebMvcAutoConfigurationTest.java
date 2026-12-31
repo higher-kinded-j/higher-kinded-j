@@ -361,7 +361,7 @@ class HkjWebMvcAutoConfigurationTest {
   class RequestThreadFilterTests {
 
     @Test
-    @DisplayName("is registered outermost, for each dispatch a container starts")
+    @DisplayName("is registered outermost, for the request, async and error dispatches")
     void isRegisteredOutermost() {
       contextRunner.run(
           context -> {

@@ -997,10 +997,11 @@ For full-fidelity tests (all auto-configs, properties, filters, etc.), use
 lives at `hkj-spring/example/src/test/java/.../UserControllerWebMvcSliceTest.java`.
 
 The starter registers `RequestThreadFilter` as the outermost servlet filter (bean
-`hkjRequestThreadFilter`), so a `CompletableFuturePath`, `VTaskPath` or `VStreamPath` is
-answered only once the request's thread has left the filters, Spring Security's included.
-`@WebMvcTest` and `@AutoConfigureMockMvc` add it; a `MockMvc` built by hand needs
-`.addFilters(new RequestThreadFilter())` first.
+`hkjRequestThreadFilter`), so a `VTaskPath`, a `VStreamPath`, or a `CompletableFuturePath` still
+running when the controller returns is answered only once the request's thread has left the
+filters, Spring Security's included. `@WebMvcTest` and `@AutoConfigureMockMvc` add it; a
+`MockMvc` built by hand has none, so put `.addFilters(new RequestThreadFilter())` first when the
+test has filters that set headers.
 
 ---
 

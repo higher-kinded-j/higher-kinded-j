@@ -59,8 +59,11 @@ import tools.jackson.databind.json.JsonMapper;
  * }
  * }</pre>
  *
- * <p>A future that settles later is answered once the request's thread has left {@link
- * RequestThreadFilter}. Without that filter, it may be answered while filters still set headers.
+ * <p>A future already settled when the controller returns is answered at once, by the request's
+ * thread. One that settles later is answered once the request's thread has left {@link
+ * RequestThreadFilter}, by that thread or by the one that settles the future, whichever is later,
+ * and no thread-local of the request is carried to it. Without that filter, it may be answered
+ * while filters still set headers.
  *
  * @see CompletableFuturePath
  * @see DeferredResult

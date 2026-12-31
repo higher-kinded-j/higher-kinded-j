@@ -58,6 +58,7 @@ class WebMvcTestSliceTest {
       return (request, response, chain) -> {
         chain.doFilter(request, response);
         if (request.getAttribute(SETTLED_ON_THE_WAY_OUT) instanceof CompletableFuture<?> future) {
+          request.removeAttribute(SETTLED_ON_THE_WAY_OUT);
           future.complete(null);
           request.setAttribute(WRITTEN_ON_THE_WAY_OUT, response.isCommitted());
         }

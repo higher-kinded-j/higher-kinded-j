@@ -87,8 +87,8 @@ import tools.jackson.databind.json.JsonMapper;
  * bean of the application or another library, or {@code @EnableWebMvc}. Each has an {@code
  * hkj.web.*-path-enabled} switch.
  *
- * <p>Registers {@link RequestThreadFilter} as the outermost servlet filter, which the three
- * handlers that answer on another thread wait for.
+ * <p>Registers {@link RequestThreadFilter} as the outermost servlet filter. The three handlers that
+ * can answer on another thread wait for the request's thread to leave it.
  *
  * <p>When Jakarta Bean Validation is on the classpath, also registers {@link
  * BeanValidationExceptionResolver}, which writes a failed {@code @Valid} parameter as the {@code
