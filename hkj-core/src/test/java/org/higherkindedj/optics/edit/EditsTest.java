@@ -19,6 +19,7 @@ import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Setter;
 import org.higherkindedj.optics.focus.FocusPath;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -737,6 +738,100 @@ class EditsTest {
       assertThatNullPointerException()
           .isThrownBy(() -> Edits.accumulate(ENDS, Edit.set(LO, 1)).apply(null))
           .withMessage("source must not be null");
+    }
+  }
+
+  @Nested
+  @DisplayName("Edit over a Lens, and Edit.clear")
+  class LensAndClearTests {
+
+    record Line(String sku, @Nullable String note, int quantity) {}
+
+    private static final Lens<Line, String> LINE_SKU =
+        Lens.of(Line::sku, (l, s) -> new Line(s, l.note(), l.quantity()));
+    private static final Lens<Line, @Nullable String> NOTE =
+        Lens.of(Line::note, (l, n) -> new Line(l.sku(), n, l.quantity()));
+    private static final Lens<Line, Integer> LINE_QUANTITY =
+        Lens.of(Line::quantity, (l, q) -> new Line(l.sku(), l.note(), q));
+
+    private static final Line LINE = new Line("ab-1", "gift", 5);
+
+    private static Validated<NonEmptyList<FieldError>, String> parseSku(String raw) {
+      return raw.startsWith("ab-")
+          ? Validated.validNel(raw)
+          : Validated.invalidNel(FieldError.of("unknown SKU"));
+    }
+
+    @Test
+    @DisplayName("should write over a lens what the factories write over a path")
+    void shouldMatchThePathFactories() {
+      assertThat(Edit.set(LINE_SKU, "ab-2").toUpdate().apply(LINE))
+          .isEqualTo(Edit.set(FocusPath.of(LINE_SKU), "ab-2").toUpdate().apply(LINE))
+          .isEqualTo(new Line("ab-2", "gift", 5));
+      assertThat(Edit.modify(LINE_QUANTITY, q -> q + 1).toUpdate().apply(LINE))
+          .isEqualTo(new Line("ab-1", "gift", 6));
+      assertThat(Edit.setIfPresent(LINE_SKU, "ab-3").toUpdate().apply(LINE))
+          .isEqualTo(new Line("ab-3", "gift", 5));
+      assertThat(Edit.setIfPresent(LINE_SKU, null).toUpdate().apply(LINE)).isSameAs(LINE);
+      assertThat(
+              Edit.modifyIfPresent(LINE_QUANTITY, 2, (delta, q) -> q + delta)
+                  .toUpdate()
+                  .apply(LINE))
+          .isEqualTo(new Line("ab-1", "gift", 7));
+      assertThat(
+              Edit.modifyIfPresent(LINE_QUANTITY, (Integer) null, (delta, q) -> q + delta)
+                  .toUpdate()
+                  .apply(LINE))
+          .isSameAs(LINE);
+      assertThatValidated(
+              Edits.accumulate(Edit.parseIfPresent(LINE_SKU, "ab-4", LensAndClearTests::parseSku))
+                  .apply(LINE))
+          .isValid()
+          .hasValue(new Line("ab-4", "gift", 5));
+    }
+
+    @Test
+    @DisplayName("should leave a failed parse over a lens unlocated until at names it")
+    void shouldLocateAParseFailureOnlyWithAt() {
+      FallibleEdit<Line> edit = Edit.parseIfPresent(LINE_SKU, "nope", LensAndClearTests::parseSku);
+
+      assertThat(Edits.accumulate(edit).apply(LINE).getError().toJavaList())
+          .singleElement()
+          .hasToString(FieldError.of("unknown SKU").toString());
+      assertThat(Edits.accumulate(edit.at("sku")).apply(LINE).getError().toJavaList())
+          .singleElement()
+          .hasToString("sku: unknown SKU");
+    }
+
+    @Test
+    @DisplayName("clear should write null and leave the rest as it was")
+    void clearShouldWriteNull() {
+      Line cleared = new Line("ab-1", null, 5);
+
+      assertThat(Edit.clear(FocusPath.of(NOTE)).toUpdate().apply(LINE)).isEqualTo(cleared);
+      assertThat(Edit.clear(NOTE).toUpdate().apply(LINE)).isEqualTo(cleared);
+    }
+
+    @Test
+    @DisplayName("should refuse a null argument when the edit is made")
+    void shouldRefuseNullsEagerly() {
+      Lens<Line, String> noLens = null;
+      FocusPath<Line, @Nullable String> noPath = null;
+
+      assertThatNullPointerException().isThrownBy(() -> Edit.set(noLens, "x"));
+      assertThatNullPointerException().isThrownBy(() -> Edit.modify(noLens, s -> s));
+      assertThatNullPointerException().isThrownBy(() -> Edit.setIfPresent(noLens, null));
+      assertThatNullPointerException()
+          .isThrownBy(() -> Edit.modifyIfPresent(noLens, "x", (in, s) -> s));
+      assertThatNullPointerException()
+          .isThrownBy(() -> Edit.parseIfPresent(noLens, "x", LensAndClearTests::parseSku));
+      assertThatNullPointerException().isThrownBy(() -> Edit.clear(noPath));
+      assertThatNullPointerException()
+          .isThrownBy(() -> Edit.clear((Lens<Line, @Nullable String>) null));
+      assertThatNullPointerException().isThrownBy(() -> Edit.set(LINE_SKU, null));
+      assertThatNullPointerException().isThrownBy(() -> Edit.modify(LINE_SKU, null));
+      assertThatNullPointerException().isThrownBy(() -> Edit.modifyIfPresent(LINE_SKU, "x", null));
+      assertThatNullPointerException().isThrownBy(() -> Edit.parseIfPresent(LINE_SKU, "x", null));
     }
   }
 }

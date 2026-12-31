@@ -43,7 +43,7 @@ Those are the whole API for a request, with one more form of `accumulate` for [f
 
 ## Edits that cannot fail: `Edits.combine` {#pure-multi-edit-editscombine}
 
-Each `Edit` factory pairs an optic (a `FocusPath` or a `Setter`) with a value or function. `combine` joins them, in order, into one `Update<LineItem>`: a function from line to line that you can name and reuse. The factories are static imports from `org.higherkindedj.optics.edit.Edit`:
+Each `Edit` factory pairs an optic (a `FocusPath`, a `Setter` or a `Lens`) with a value or function. A generated lens fits every component, including a `@Nullable`, `Optional` or collection one taken whole. `combine` joins them, in order, into one `Update<LineItem>`: a function from line to line that you can name and reuse. The factories are static imports from `org.higherkindedj.optics.edit.Edit`:
 
 <!-- verify -->
 ```java
@@ -87,7 +87,7 @@ flowchart TD
 ```
 
 ~~~admonish warning title="Absent and null are deliberately the same"
-A sparse edit cannot *clear* a field: `setIfPresent(path, null)` means "no change requested", not "set to null". This suits non-null domain models; if a field must be clearable, model the cleared state explicitly (e.g. `Maybe`) and `set` it. The functions given to `modifyIfPresent`/`parseIfPresent` are never invoked with `null`.
+A sparse edit cannot *clear* a field: `setIfPresent(path, null)` means "no change requested", not "set to null". This suits non-null domain models. Clearing is asked for by name: where a component is declared `@Nullable`, `Edit.clear` writes `null`. The functions given to `modifyIfPresent`/`parseIfPresent` are never invoked with `null`.
 ~~~
 
 ---

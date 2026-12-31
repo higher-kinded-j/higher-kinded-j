@@ -8,7 +8,8 @@
  *
  * <ul>
  *   <li>{@link org.higherkindedj.optics.edit.Edit} — a single <em>pure</em> edit at one path,
- *       created via {@code set}, {@code modify}, {@code setIfPresent}, {@code modifyIfPresent};
+ *       created via {@code set}, {@code clear}, {@code modify}, {@code setIfPresent}, {@code
+ *       modifyIfPresent};
  *   <li>{@link org.higherkindedj.optics.edit.FallibleEdit} — an edit whose incoming value must
  *       first be parsed ({@code parseIfPresent}); failures are located {@link
  *       org.higherkindedj.hkt.validated.FieldError}s, labelled via {@code at};
