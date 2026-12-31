@@ -90,6 +90,9 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
     sb.append("  Spring integration: ")
         .append(config.spring() ? "enabled" : "disabled")
         .append("\n");
+    sb.append("  Test assertions:    ")
+        .append(config.testAssertions() ? "enabled" : "disabled")
+        .append("\n");
     sb.append("  HKJ skills:         ")
         .append(
             config.skills()

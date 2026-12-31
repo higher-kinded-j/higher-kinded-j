@@ -52,6 +52,13 @@
                     <description>Whether to add the Spring Boot starter and the @HkjHttpClient processor (default: false)</description>
                 </parameter>
                 <parameter>
+                    <name>testAssertions</name>
+                    <type>java.lang.Boolean</type>
+                    <required>false</required>
+                    <editable>true</editable>
+                    <description>Whether to add hkj-test, the AssertJ assertions for HKJ types, in test scope (default: false)</description>
+                </parameter>
+                <parameter>
                     <name>skills</name>
                     <type>java.lang.Boolean</type>
                     <required>false</required>
@@ -125,6 +132,13 @@
                     <required>false</required>
                     <editable>true</editable>
                     <description>Whether to add the Spring Boot starter and the @HkjHttpClient processor (default: false)</description>
+                </parameter>
+                <parameter>
+                    <name>testAssertions</name>
+                    <type>java.lang.Boolean</type>
+                    <required>false</required>
+                    <editable>true</editable>
+                    <description>Whether to add hkj-test, the AssertJ assertions for HKJ types, in test scope (default: false)</description>
                 </parameter>
                 <parameter>
                     <name>skills</name>

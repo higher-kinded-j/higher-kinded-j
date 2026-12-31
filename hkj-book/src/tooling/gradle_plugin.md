@@ -249,6 +249,7 @@ The plugin automatically adds `hkj-core`, annotation processors and compile-time
     <version>LATEST_VERSION</version>   <!-- HKJ library version (default: plugin version) -->
     <preview>false</preview>             <!-- run Par and Scope on JDK 25's preview StructuredTaskScope (default: false) -->
     <spring>false</spring>               <!-- add hkj-spring-boot-starter and the @HkjHttpClient processor (default: false) -->
+    <testAssertions>false</testAssertions>  <!-- add hkj-test in test scope (default: false) -->
     <skills>false</skills>               <!-- install the HKJ skills at the root of the build (default: false) -->
     <skillsDirs>                         <!-- the folders the skills go into (default: .claude/skills) -->
         <skillsDir>.claude/skills</skillsDir>

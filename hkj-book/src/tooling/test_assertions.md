@@ -35,6 +35,16 @@ dependencies {
 
 ### Maven
 
+With the [HKJ Maven plugin](gradle_plugin.md#with-the-hkj-maven-plugin), one setting adds it in `test` scope at the plugin's version:
+
+```xml
+<configuration>
+    <testAssertions>true</testAssertions>
+</configuration>
+```
+
+Without the plugin, add the dependency by hand:
+
 ```xml
 <dependency>
     <groupId>io.github.higher-kinded-j</groupId>

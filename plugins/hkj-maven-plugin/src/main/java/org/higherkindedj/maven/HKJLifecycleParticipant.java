@@ -346,6 +346,10 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
     if (config.spring()) {
       addDependency(project, "hkj-spring-boot-starter", config.version(), "compile");
     }
+
+    if (config.testAssertions()) {
+      addDependency(project, "hkj-test", config.version(), "test");
+    }
   }
 
   /**
