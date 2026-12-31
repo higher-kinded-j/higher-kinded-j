@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import java.io.BufferedInputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -15,6 +16,7 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient.Redirect;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -503,9 +505,38 @@ class NeverSentTest {
     }
   }
 
+  /** Reading one resolves its host, so an answer that names an unknown one cannot be decoded. */
+  record Printer(InetAddress address) {
+
+    @JsonCreator
+    static Printer of(String host) throws UnknownHostException {
+      return new Printer(InetAddress.getByName(host));
+    }
+  }
+
   @Nested
   @DisplayName("A server read the request, so its failure is not selected")
   class ReadByAServer {
+
+    @ParameterizedTest
+    @EnumSource
+    @DisplayName("an answer that names a host that does not resolve, so decoding it fails")
+    void undecodableAnswer(Factory factory) throws Exception {
+      String answer =
+          "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 17\r\n\r\n"
+              + "\"printer.invalid\"";
+      Server server = server((_, connection, _) -> send(connection, answer));
+      RestClient client = client(factory);
+
+      Throwable failure =
+          catchThrowable(
+              () ->
+                  client.post().uri(server.url("http")).body("{}").retrieve().body(Printer.class));
+
+      assertThat(failure).hasRootCauseInstanceOf(UnknownHostException.class);
+      assertThat(HkjHttpClients.neverSent(failure)).as("%s", failure).isFalse();
+      assertThat(server.read).hasValue(1);
+    }
 
     private void assertReadOnceAndNotSelected(Server server, RestClient client) {
       Throwable failure = failureOf(client, server.url("http"));

@@ -268,6 +268,16 @@ class HkjHttpClientsTest {
     }
 
     @Test
+    @DisplayName("passes over a failure to decode an answer, though it holds an unknown host")
+    void passesOverAnUndecodableAnswer() {
+      assertThat(
+              HkjHttpClients.neverSent(
+                  new RestClientException(
+                      "extracting the response", new UnknownHostException("printer.test"))))
+          .isFalse();
+    }
+
+    @Test
     @DisplayName("passes over a failure that reports an interrupt, though it never connected")
     void passesOverAnInterrupt() {
       ConnectException interrupted = new ConnectException("interrupted");
