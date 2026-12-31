@@ -2969,6 +2969,137 @@ class HkjHttpClientProcessorTest {
       Assertions.assertThat(run.generated()).doesNotContainKey("com/example/UserClientClient.java");
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          "default EitherPath<UserError, UserDto> make(B b) { return make(new A()); }",
+          "private EitherPath<UserError, UserDto> make(B b) { return make(new A()); }"
+        })
+    @DisplayName("a client waits for the parameter type of an overload it does not implement")
+    void aClientWaitsForAnOverloadItDoesNotImplement(String overload, @TempDir Path dir)
+        throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(
+                  userClient(
+                      "UserClient",
+                      """
+                      @PostExchange("/a")
+                      EitherPath<UserError, UserDto> make(@RequestBody A a);
+                      """
+                          + overload),
+                  A,
+                  USER_DTO,
+                  USER_ERROR),
+              List.of(B_WRITTEN));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)")
+          .doesNotContain("make(B b)");
+    }
+
+    @Test
+    @DisplayName("a client waits for the parameter type of a base's overload its own hides")
+    void aClientWaitsForABasesOverload(@TempDir Path dir) throws IOException {
+      JavaFileObject base =
+          JavaFileObjects.forSourceString(
+              "com.example.Base",
+              """
+              package com.example;
+
+              import org.higherkindedj.hkt.effect.EitherPath;
+              import org.springframework.web.bind.annotation.RequestBody;
+              import org.springframework.web.service.annotation.PostExchange;
+
+              public interface Base {
+                @PostExchange("/b")
+                EitherPath<UserError, UserDto> make(@RequestBody B b);
+              }
+              """);
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(
+                  userClient(
+                      "UserClient extends Base",
+                      """
+                      @PostExchange("/a")
+                      EitherPath<UserError, UserDto> make(@RequestBody A a);
+                      """),
+                  base,
+                  A,
+                  USER_DTO,
+                  USER_ERROR),
+              List.of(B_WRITTEN));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)", "make(B b)");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          "static UserClientClient make(UserClientHttpExchange x) { return null; }",
+          "default UserClientClient self() { return null; }",
+          "default boolean make(UserClientClient client, int times) { return client == this; }",
+          "default UserClientClient make(String name) { return null; }"
+        })
+    @DisplayName(
+        "a client does not wait for its own class where a method hides nothing by naming it")
+    void aClientDoesNotWaitForItsOwnClassInAMethodThatHidesNothing(String method, @TempDir Path dir)
+        throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(
+                  userClient(
+                      "UserClient",
+                      """
+                      @PostExchange("/a")
+                      EitherPath<UserError, UserDto> make(@RequestBody A a);
+                      """
+                          + method),
+                  A,
+                  USER_DTO,
+                  USER_ERROR),
+              List.of());
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)");
+    }
+
+    private static final JavaFileObject A =
+        JavaFileObjects.forSourceString(
+            "com.example.A", "package com.example; public record A() {}");
+
+    private static final Rebuilding.Written B_WRITTEN =
+        new Rebuilding.Written("com.example.B", "package com.example; public record B() {}");
+
+    private static JavaFileObject userClient(String declared, String methods) {
+      return JavaFileObjects.forSourceString(
+          "com.example.UserClient",
+          """
+          package com.example;
+
+          import org.higherkindedj.hkt.effect.EitherPath;
+          import org.higherkindedj.spring.client.HkjHttpClient;
+          import org.springframework.web.bind.annotation.RequestBody;
+          import org.springframework.web.service.annotation.HttpExchange;
+          import org.springframework.web.service.annotation.PostExchange;
+
+          @HttpExchange("/users")
+          @HkjHttpClient
+          public interface %s {
+          %s
+          }
+          """
+              .formatted(declared, methods));
+    }
+
     private static JavaFileObject overloadedUserClient() {
       return JavaFileObjects.forSourceString(
           "com.example.UserClient",

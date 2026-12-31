@@ -17,8 +17,10 @@ import java.util.stream.Stream;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.ModuleElement;
+import javax.lang.model.element.Name;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
@@ -575,9 +577,44 @@ final class WaitingClients {
                       type ->
                           ElementFilter.methodsIn(type.getEnclosedElements()).stream()
                               .filter(method -> method.getModifiers().contains(Modifier.ABSTRACT))
-                              .flatMap(method -> ClientMethods.restatedBy(method, type))))
+                              .flatMap(method -> ClientMethods.restatedBy(method, type))),
+              hidingIn(hierarchy))
           .flatMap(written -> written)
           .flatMap(this::foundAt);
+    }
+
+    /**
+     * The parameter types of each {@code default} or private method in {@code hierarchy} with the
+     * name and parameter count of an abstract one, as written. The client restates none of them,
+     * but while one is unresolved its method hides the abstract one from {@code getAllMembers}, as
+     * an overload the client implements does. No other type such a method names is read, nor any a
+     * {@code static} one does, as {@code static} hides nothing: either may name a class generated
+     * from the client itself, which never arrives while the client waits.
+     */
+    private static Stream<ClientMethods.Written> hidingIn(List<TypeElement> hierarchy) {
+      record Shape(Name name, int parameters) {
+        static Shape of(ExecutableElement method) {
+          return new Shape(method.getSimpleName(), method.getParameters().size());
+        }
+      }
+      Set<Shape> implemented =
+          hierarchy.stream()
+              .flatMap(type -> ElementFilter.methodsIn(type.getEnclosedElements()).stream())
+              .filter(method -> method.getModifiers().contains(Modifier.ABSTRACT))
+              .map(Shape::of)
+              .collect(Collectors.toSet());
+      return hierarchy.stream()
+          .flatMap(
+              type ->
+                  ElementFilter.methodsIn(type.getEnclosedElements()).stream()
+                      .filter(method -> !method.getModifiers().contains(Modifier.ABSTRACT))
+                      .filter(method -> !method.getModifiers().contains(Modifier.STATIC))
+                      .filter(method -> implemented.contains(Shape.of(method)))
+                      .flatMap(method -> method.getParameters().stream())
+                      .flatMap(
+                          parameter ->
+                              ClientMethods.withinAsWritten(
+                                  new ClientMethods.Written(parameter.asType(), type))));
     }
 
     /**
