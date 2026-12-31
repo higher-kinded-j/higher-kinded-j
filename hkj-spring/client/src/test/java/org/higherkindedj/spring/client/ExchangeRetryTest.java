@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -96,6 +98,98 @@ class ExchangeRetryTest {
       assertThatThrownBy(() -> ExchangeRetry.none().repeating(null))
           .isInstanceOf(NullPointerException.class)
           .hasMessage("exchange must not be null");
+      assertThatThrownBy(() -> ExchangeRetry.none().repeatingUnsent(null))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("exchange must not be null");
+    }
+  }
+
+  @Nested
+  @DisplayName("An exchange that is not safe to repeat")
+  class UnsentExchanges {
+
+    private static final RetryPolicy NO_RETRY = RetryPolicy.noRetry();
+
+    private static ResourceAccessException refused() {
+      return new ResourceAccessException("I/O error", new ConnectException("refused"));
+    }
+
+    private static ExchangeRetry unsent(RetryPolicy unsentPolicy) {
+      return ExchangeRetry.of(UNAVAILABLE, NO_RETRY).whenUnsent(unsentPolicy);
+    }
+
+    @Test
+    @DisplayName("is given back as it is with no unsentPolicy, whatever the policy repeats")
+    void withoutAnUnsentPolicyIsGivenBack() {
+      Supplier<String> exchange = () -> "answer";
+
+      assertThat(ExchangeRetry.none().repeatingUnsent(exchange)).isSameAs(exchange);
+      assertThat(retry(THREE_TIMES).repeatingUnsent(exchange)).isSameAs(exchange);
+    }
+
+    @Test
+    @DisplayName("is repeated while its request never leaves, as unsentPolicy alone says")
+    void neverSentIsRepeated() {
+      Exchange exchange = new Exchange(refused(), refused());
+
+      assertThat(unsent(THREE_TIMES).repeatingUnsent(exchange).get()).isEqualTo("answer");
+      assertThat(exchange.calls()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("is not repeated once a server may have read it, though unsentPolicy selects all")
+    void possiblySentIsNotRepeated() {
+      ResourceAccessException timedOut =
+          new ResourceAccessException("I/O error", new SocketTimeoutException("Read timed out"));
+      Exchange exchange = new Exchange(refused(), timedOut);
+
+      assertThatThrownBy(() -> unsent(THREE_TIMES).repeatingUnsent(exchange).get())
+          .isSameAs(timedOut);
+      assertThat(exchange.calls()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("is not repeated after an error response, though retryOn selects it")
+    void errorResponseIsNotRepeated() {
+      RestClientResponseException unavailable = response(HttpStatus.SERVICE_UNAVAILABLE, "");
+      Exchange exchange = new Exchange(unavailable);
+
+      assertThatThrownBy(() -> unsent(THREE_TIMES).repeatingUnsent(exchange).get())
+          .isSameAs(unavailable);
+      assertThat(exchange.calls()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("is not repeated where unsentPolicy's own predicate passes over the failure")
+    void unsentPolicyCanNarrow() {
+      ResourceAccessException refused = refused();
+      Exchange exchange = new Exchange(refused);
+
+      assertThatThrownBy(
+              () -> unsent(THREE_TIMES.retryIf(_ -> false)).repeatingUnsent(exchange).get())
+          .isSameAs(refused);
+      assertThat(exchange.calls()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("that outlasts the attempts is thrown in a RetryExhaustedException")
+    void outlastingTheAttemptsIsExhausted() {
+      ResourceAccessException last = refused();
+      Exchange exchange = new Exchange(refused(), refused(), last);
+
+      assertThatThrownBy(() -> unsent(THREE_TIMES).repeatingUnsent(exchange).get())
+          .isInstanceOf(RetryExhaustedException.class)
+          .hasCause(last);
+    }
+
+    @Test
+    @DisplayName("leaves an exchange that is safe to repeat to policy alone")
+    void safeExchangeGoesByPolicy() {
+      ResourceAccessException refused = refused();
+      Exchange exchange = new Exchange(refused);
+
+      assertThatThrownBy(() -> unsent(THREE_TIMES).repeating(exchange).get()).isSameAs(refused);
+      assertThat(exchange.calls()).isEqualTo(1);
     }
   }
 

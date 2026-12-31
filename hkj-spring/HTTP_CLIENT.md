@@ -374,7 +374,8 @@ users.create(body);    // a POST: sent once
 
 - **The processor reads each method's HTTP method.** It reads the method's mapping annotation, or
   else the type-level `@HttpExchange`. GET, HEAD, OPTIONS, TRACE, PUT and DELETE, idempotent by
-  RFC 9110, are repeated; any other method is sent once.
+  RFC 9110, are repeated; any other method is sent once, unless
+  [it was never sent](#repeating-a-post-that-was-never-sent) and you ask for that.
 - **`@Idempotent` and `@Idempotent(false)` correct the HTTP method.** Use them for a POST that only
   reads, or a PUT that appends.
 - **A method whose HTTP method the processor cannot read is sent once.** It may name none, take
@@ -436,6 +437,37 @@ PayApi payments =
 - **Allow for null components.** JSON of another shape can bind to a record, with nulls for what it
   lacks.
 - **What a rule throws reaches the caller, after one request.**
+
+### Repeating a POST that was never sent
+
+Some failures show that no server read the request, such as a refused connection. Give `withRetry` a
+fourth argument, `unsentPolicy`, to repeat a call that is not safe to repeat after those alone:
+
+```java
+UserClientApi users =
+    HkjHttpClients.withRetry(
+        userClientApi,
+        response -> response.statusValue() == 503,
+        RetryPolicy.fixed(3, Duration.ofMillis(100)),   // the GET
+        RetryPolicy.fixed(3, Duration.ofMillis(100)));  // the POST, when it was never sent
+```
+
+- **It repeats a call whose connection never opened.** The connection was refused, the host did not
+  resolve, the connect timed out, or no pooled connection came free in time. A connect timeout from
+  Jetty or Spring's simple request factory, and Jetty's wait for a connection, look like a read
+  timeout, so they are not repeated.
+- **Any other failure, and any error response, still sends it once.** `unsentPolicy`'s own predicate
+  can narrow what is repeated, and never widen it.
+- **One call must send one request.** Anything that sends a second request inside one call can hide
+  that a server read the first, and the copy then sends an order twice.
+  - Set `spring.http.clients.redirects=dont-follow`, since Spring Boot's clients follow redirects by
+    default.
+  - Build HttpClient 5 with `disableAutomaticRetries()`, or it sends a POST again by itself after a
+    503.
+  - Add no interceptor that sends again, such as one that refreshes a token.
+- **A method that is safe to repeat goes by `retryOn` and `policy` alone.** `retryOn` can be a
+  `RetryOn` here too.
+- **`@Idempotent(false)` always means once.** Mark a POST with it when its body can be read only once.
 
 ## Resilience and Retry-After
 

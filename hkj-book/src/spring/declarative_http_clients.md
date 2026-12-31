@@ -488,7 +488,7 @@ One client then serves both kinds of call, and the client you autowired is left 
 | The method | The copy |
 |---|---|
 | Sends `GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT` or `DELETE` | Repeats it |
-| Sends `POST`, `PATCH`, or any other | Sends it once |
+| Sends `POST`, `PATCH`, or any other | Sends it once, unless [it was never sent](#repeating-a-call-never-sent) and you ask for that |
 | Names no HTTP method, at either level | Sends it once |
 | Takes Spring's `HttpMethod` as a parameter, or an `Optional` of one, which picks the method on each call | Sends it once |
 | Carries an annotation of your own that declares an attribute for the HTTP method | Sends it once, as only Spring can read that attribute |
@@ -568,6 +568,44 @@ The error rule reads every error of its type, one of a subtype included, whichev
 - **Allow for null components in the error rule.** JSON of another shape can bind to a record, with nulls for what it lacks, and the rule then reads that record.
 - **What a rule throws reaches the caller, after one request.** That is so for the error rule and for the `otherwise` rule.
 - **Each error response is decoded once.** The call gives the error that the last one decoded into.
+
+### Repeating a POST that was never sent {#repeating-a-call-never-sent}
+
+Some failures show that no server read the request, such as a refused connection. After one, a POST is as safe to send again as a GET. Give `withRetry` a fourth argument, `unsentPolicy`, to repeat a call that is not safe to repeat after those failures alone:
+
+<!-- verify -->
+```java
+UserClientApi users =
+    HkjHttpClients.withRetry(
+        userClientApi,
+        response -> response.statusValue() == 503,
+        RetryPolicy.fixed(3, Duration.ofMillis(100)),   // the GET
+        RetryPolicy.fixed(3, Duration.ofMillis(100)));  // the POST, when it was never sent
+
+VTaskPath<Either<ApiError, UserDto>> created = users.create(body);
+```
+
+| A POST's attempt | The copy |
+|---|---|
+| Is refused a connection, or cannot resolve the host | Repeats it |
+| Times out as it connects | Repeats it, except with Jetty or Spring's simple request factory |
+| Gets no pooled connection in time | Repeats it, except with Jetty |
+| Fails in any other way, such as a read timeout | Sends it once |
+| Answers with an error response | Sends it once, whatever `retryOn` selects |
+
+The exceptions are failures the client reports just as it reports a read timeout, so the copy cannot tell that the request never left.
+
+~~~admonish warning title="One call must send one request"
+Anything that sends a second request inside one call can hide that a server read the first. The first server takes the order and redirects, the second refuses the connection, and the failure looks like that of an order never sent. The copy then sends the order again. Before you pass an `unsentPolicy`:
+
+- **Turn redirects off.** Set `spring.http.clients.redirects=dont-follow`, since Spring Boot's clients follow them by default.
+- **Turn off HttpClient 5's own retries.** Build it with `disableAutomaticRetries()`, or it sends a POST again by itself after a 503.
+- **Add no interceptor that sends again.** One that refreshes a token and repeats the request is an example.
+~~~
+
+- **`unsentPolicy`'s own predicate can narrow this, never widen it.** A `retryIf` that selects every failure still leaves a read timeout alone.
+- **A method that is safe to repeat goes by `retryOn` and `policy` alone.** The `unsentPolicy` is never asked about it, and `retryOn` can be a [`RetryOn`](#retrying-by-the-decoded-error) here too.
+- **`@Idempotent(false)` always means once.** Mark a POST with it when its body can be read only once, as a client can open the body before it connects.
 
 ---
 

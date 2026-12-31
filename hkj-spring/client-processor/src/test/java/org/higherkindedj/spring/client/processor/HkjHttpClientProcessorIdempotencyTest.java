@@ -22,7 +22,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 /**
  * Which methods of a generated client a retrying copy repeats: each whose HTTP method RFC 9110
  * defines as idempotent, unless {@code @Idempotent} says otherwise, and none the processor cannot
- * read the HTTP method of.
+ * read the HTTP method of. Any other is repeated only when its request never left, unless
+ * {@code @Idempotent(false)} keeps it out of that too.
  */
 @DisplayName("HkjHttpClientProcessor - which methods a retrying client repeats")
 class HkjHttpClientProcessorIdempotencyTest {
@@ -102,6 +103,11 @@ class HkjHttpClientProcessorIdempotencyTest {
     return facade.contains("this.retry.repeating(() -> this.http." + method + "(");
   }
 
+  /** Whether the facade has {@code method}'s exchange repeated only when its request never left. */
+  private static boolean repeatsUnsent(String facade, String method) {
+    return facade.contains("this.retry.repeatingUnsent(() -> this.http." + method + "(");
+  }
+
   @Nested
   @DisplayName("By the HTTP method")
   class ByHttpMethod {
@@ -131,6 +137,7 @@ class HkjHttpClientProcessorIdempotencyTest {
                       "  EitherPath<UserError, UserDto> call(@PathVariable String id);")));
 
       Assertions.assertThat(repeats(facade, "call")).isEqualTo(repeated);
+      Assertions.assertThat(repeatsUnsent(facade, "call")).isEqualTo(!repeated);
     }
 
     @Test
@@ -225,7 +232,7 @@ class HkjHttpClientProcessorIdempotencyTest {
     }
 
     @Test
-    @DisplayName("not at all where none is written, at either level")
+    @DisplayName("only when it was never sent where none is written, at either level")
     void noneWritten() {
       String facade =
           facade(
@@ -236,10 +243,12 @@ class HkjHttpClientProcessorIdempotencyTest {
                       "  EitherPath<UserError, UserDto> unset(@PathVariable String id);")));
 
       Assertions.assertThat(repeats(facade, "unset")).isFalse();
+      Assertions.assertThat(repeatsUnsent(facade, "unset")).isTrue();
     }
 
     @Test
-    @DisplayName("not at all for a method that takes its HTTP method, as Spring reads a parameter")
+    @DisplayName(
+        "only when it was never sent for one that takes its HTTP method, as Spring reads a parameter")
     void chosenAtRunTime() {
       String facade =
           facade(
@@ -266,6 +275,7 @@ class HkjHttpClientProcessorIdempotencyTest {
       Assertions.assertThat(repeats(facade, "optional")).isFalse();
       Assertions.assertThat(repeats(facade, "bounded")).isFalse();
       Assertions.assertThat(repeats(facade, "variable")).isFalse();
+      Assertions.assertThat(repeatsUnsent(facade, "bare")).isTrue();
       Assertions.assertThat(repeats(facade, "unrelated")).isTrue();
     }
 
@@ -386,6 +396,7 @@ class HkjHttpClientProcessorIdempotencyTest {
 
       Assertions.assertThat(repeats(facade, "search")).isTrue();
       Assertions.assertThat(repeats(facade, "append")).isFalse();
+      Assertions.assertThat(repeatsUnsent(facade, "append")).isFalse();
       Assertions.assertThat(repeats(facade, "dynamic")).isTrue();
     }
 
@@ -436,6 +447,37 @@ class HkjHttpClientProcessorIdempotencyTest {
           .hadErrorContaining(
               "which the generated client would write differently: whether a retrying client"
                   + " repeats the method differs.")
+          .inFile(client);
+    }
+
+    @Test
+    @DisplayName("on one of two POSTs, ruling out a repeat when it was never sent, is refused")
+    void divergentUnsafeDeclarationsAreRefused() {
+      JavaFileObject client =
+          source(
+              "UserApi",
+              "@HttpExchange(\"/users\")",
+              "@HkjHttpClient",
+              "public interface UserApi extends AApi, BApi {}");
+      Compilation compilation =
+          compile(
+              source(
+                  "AApi",
+                  "public interface AApi {",
+                  "  @PostExchange",
+                  "  EitherPath<UserError, UserDto> add();",
+                  "}"),
+              source(
+                  "BApi",
+                  "public interface BApi {",
+                  "  @PostExchange",
+                  "  @Idempotent(false)",
+                  "  EitherPath<UserError, UserDto> add();",
+                  "}"),
+              client);
+
+      assertThat(compilation)
+          .hadErrorContaining("whether a retrying client repeats the method differs.")
           .inFile(client);
     }
 
