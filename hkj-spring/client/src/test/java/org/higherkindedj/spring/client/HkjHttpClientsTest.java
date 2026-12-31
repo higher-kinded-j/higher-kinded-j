@@ -57,16 +57,19 @@ class HkjHttpClientsTest {
   }
 
   @Test
-  @DisplayName("given an unsentPolicy, gives a copy that repeats a POST whose request never left")
+  @DisplayName("given an unsentPolicy beside a predicate, gives a copy that repeats by both")
   void copiesWithAnUnsentPolicy() {
     List<ExchangeRetry> given = new ArrayList<>();
-    Exchange exchange =
+    Exchange refused =
         new Exchange(new ResourceAccessException("I/O error", new ConnectException("refused")));
+    Exchange busy = new Exchange(response(HttpStatus.SERVICE_UNAVAILABLE, ""));
 
     HkjHttpClients.withRetry(new Generated(given), UNAVAILABLE, THREE_TIMES, THREE_TIMES);
 
-    assertThat(given.getFirst().repeatingUnsent(exchange).get()).isEqualTo("answer");
-    assertThat(exchange.calls()).isEqualTo(2);
+    assertThat(given.getFirst().repeatingUnsent(refused).get()).isEqualTo("answer");
+    assertThat(refused.calls()).isEqualTo(2);
+    assertThat(given.getFirst().repeating(busy).get()).isEqualTo("answer");
+    assertThat(busy.calls()).isEqualTo(2);
   }
 
   @Test
