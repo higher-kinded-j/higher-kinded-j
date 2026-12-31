@@ -498,7 +498,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 | `GenerationContext(targetPackage, elements)` ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)) | `GenerationContext(targetPackage, elements, types)` | By hand |
 | `HKJInstallSkillsTask.getOutputDir()`, the Gradle task's single folder ([#1868](https://github.com/higher-kinded-j/higher-kinded-j/issues/1868)) | `skillsDirs` in the `hkj` block to choose the folders. To read the folders the task writes, with a dependency on the install, take its outputs, `files(tasks.named('hkjInstallSkills'))`, or read `getInstallDirs()` beside a `dependsOn`. Until 0.8.0, setting `outputDir` replaces the first folder. It is no longer one of the task's outputs, so a task that reads it depends on the install itself | By hand |
 | `IO.FlatMappedIO` ([#1739](https://github.com/higher-kinded-j/higher-kinded-j/issues/1739)) | Nothing: `IO.flatMap` no longer builds one, and only the library could | None needed |
-| `VTaskContext.run()` ([#1857](https://github.com/higher-kinded-j/higher-kinded-j/issues/1857)) | `runSafe()`, which does the same | By hand |
+| `VTaskContext.run()` ([#1857](https://github.com/higher-kinded-j/higher-kinded-j/issues/1857)) | `runSafe()`, which does the same | `RenameVTaskContextRunToRunSafe`, in [`MigrateDeprecationsTo0_8_0`](../tooling/openrewrite.md#080-deprecation-migration) |
 
 ---
 
