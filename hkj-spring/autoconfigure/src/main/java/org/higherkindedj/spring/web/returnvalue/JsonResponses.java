@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.web.returnvalue;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -11,8 +13,14 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.springframework.core.GenericTypeResolver;
+import org.springframework.core.MethodParameter;
+import org.springframework.core.ResolvableType;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectWriter;
 
 /** Shared response-writing helpers for the Path return value handlers. */
 final class JsonResponses {
@@ -104,5 +112,47 @@ final class JsonResponses {
     List<Object> list = new ArrayList<>();
     iterable.forEach(list::add);
     return list;
+  }
+
+  /** Holds an error under its declared type, so Jackson adds any type id that type asks for. */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  private record Typed<E>(@JsonProperty("error") E error) {}
+
+  /**
+   * Writes an error payload to a tree under the type the controller declared for it: the first
+   * type argument of the return type. A sealed error type with {@code @JsonTypeInfo} then keeps
+   * the property that tells one error from another, which writing the value from a map loses,
+   * since a map's values declare no type. An error type without the annotation is written as its
+   * own fields, as before, because the error is a property of the wrapper rather than the root
+   * value.
+   *
+   * <p>When the declared type is missing, is {@code Object}, or is a type the value is not an
+   * instance of, the error's own class is used instead: a single error still keeps its type id,
+   * since its class inherits the annotation, and a list is written as it is today.
+   *
+   * @param writer the writer whose mapper writes the tree
+   * @param returnType the handler method's return type
+   * @param errors the materialised error payload
+   * @return the error as a JSON tree
+   */
+  static JsonNode errorTree(ObjectWriter writer, MethodParameter returnType, Object errors) {
+    var genericType = returnType.getGenericParameterType();
+    var declared =
+        genericType == null
+            ? ResolvableType.NONE
+            : ResolvableType.forType(
+                    GenericTypeResolver.resolveType(genericType, returnType.getContainingClass()))
+                .getGeneric(0);
+    JavaType errorType =
+        declared.getType() == null
+            ? null
+            : writer.typeFactory().constructType(declared.getType());
+    if (errorType == null
+        || errorType.hasRawClass(Object.class)
+        || !errorType.getRawClass().isInstance(errors)) {
+      errorType = writer.typeFactory().constructType(errors.getClass());
+    }
+    JavaType wrapperType = writer.typeFactory().constructParametricType(Typed.class, errorType);
+    return writer.forType(wrapperType).valueToTree(new Typed<>(errors)).get("error");
   }
 }
