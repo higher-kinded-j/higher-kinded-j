@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.Filter;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.concurrent.CompletableFuture;
 import org.higherkindedj.hkt.effect.CompletableFuturePath;
 import org.higherkindedj.hkt.effect.EitherPath;
@@ -48,16 +49,23 @@ class WebMvcTestSliceTest {
   @Import(UserController.class)
   static class SliceConfiguration {
 
-    /** Says, on the way out of the chain, whether the response has been written already. */
+    /**
+     * Settles the controller's future on the way out of the chain, then says whether that wrote the
+     * response.
+     */
     @Bean
-    Filter writtenOnTheWayOut() {
+    Filter settlingOnTheWayOut() {
       return (request, response, chain) -> {
         chain.doFilter(request, response);
-        request.setAttribute(WRITTEN_ON_THE_WAY_OUT, response.isCommitted());
+        if (request.getAttribute(SETTLED_ON_THE_WAY_OUT) instanceof CompletableFuture<?> future) {
+          future.complete(null);
+          request.setAttribute(WRITTEN_ON_THE_WAY_OUT, response.isCommitted());
+        }
       };
     }
   }
 
+  private static final String SETTLED_ON_THE_WAY_OUT = "settledOnTheWayOut";
   private static final String WRITTEN_ON_THE_WAY_OUT = "writtenOnTheWayOut";
 
   record UserNotFoundError(String userId) {}
@@ -72,9 +80,11 @@ class WebMvcTestSliceTest {
       return Path.left(new UserNotFoundError(id));
     }
 
-    @GetMapping("/settled")
-    CompletableFuturePath<String> settled() {
-      return Path.future(CompletableFuture.completedFuture("done"));
+    @GetMapping("/settled-on-the-way-out")
+    CompletableFuturePath<String> settledOnTheWayOut(HttpServletRequest request) {
+      CompletableFuture<String> future = new CompletableFuture<>();
+      request.setAttribute(SETTLED_ON_THE_WAY_OUT, future);
+      return Path.future(future.thenApply(_ -> "done"));
     }
 
     @GetMapping("/lookup")
@@ -106,11 +116,11 @@ class WebMvcTestSliceTest {
   }
 
   @Test
-  @DisplayName("a path that has finished already is written once the filters have been left")
-  void settledPathWaitsForTheFilters() throws Exception {
+  @DisplayName("a path that finishes inside the filters is written once they have been left")
+  void aPathWaitsForTheFilters() throws Exception {
     MvcResult started =
         mockMvc
-            .perform(get("/settled"))
+            .perform(get("/settled-on-the-way-out"))
             .andExpect(request().attribute(WRITTEN_ON_THE_WAY_OUT, false))
             .andReturn();
 

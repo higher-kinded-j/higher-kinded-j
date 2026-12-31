@@ -59,6 +59,9 @@ import tools.jackson.databind.json.JsonMapper;
  * }
  * }</pre>
  *
+ * <p>A future that settles later is answered once the request's thread has left {@link
+ * RequestThreadFilter}. Without that filter, it may be answered while filters still set headers.
+ *
  * @see CompletableFuturePath
  * @see DeferredResult
  */
@@ -194,9 +197,14 @@ public class CompletableFuturePathReturnValueHandler
                             deferredResult.setErrorResult(e);
                           }
                         }));
-    // The response is the request's thread's until it has left the filters
-    CompletableFuture<?> left = RequestThreadFilter.leftBy(webRequest);
-    future.whenComplete((_, _) -> left.whenComplete((_, _) -> settled.run()));
+    if (future.isDone()) {
+      // Answered here, by the request's thread, with its thread-locals, as a plain handler is
+      settled.run();
+    } else {
+      // The response is the request's thread's until it has left the filters
+      CompletableFuture<?> left = RequestThreadFilter.leftBy(webRequest);
+      future.whenComplete((_, _) -> left.whenComplete((_, _) -> settled.run()));
+    }
 
     // Spring dispatches a settled request again, with this container. Marked handled, it takes the
     // null result as a response already written, and looks for no view to render. The mark comes

@@ -87,6 +87,9 @@ import tools.jackson.databind.json.JsonMapper;
  * bean of the application or another library, or {@code @EnableWebMvc}. Each has an {@code
  * hkj.web.*-path-enabled} switch.
  *
+ * <p>Registers {@link RequestThreadFilter} as the outermost servlet filter, which the three
+ * handlers that answer on another thread wait for.
+ *
  * <p>When Jakarta Bean Validation is on the classpath, also registers {@link
  * BeanValidationExceptionResolver}, which writes a failed {@code @Valid} parameter as the {@code
  * FieldError} 422 ({@code hkj.web.bean-validation-bridge-enabled}).
@@ -123,10 +126,14 @@ public class HkjWebMvcAutoConfiguration {
   /**
    * The outermost filter, which tells a handler that answers on a thread of its own when the
    * request's thread has left the filters, and with them the response. A filter ordered at {@link
-   * Ordered#HIGHEST_PRECEDENCE} too may sit outside it, and is not waited for. Declare a bean named
-   * {@code hkjRequestThreadFilter} to register the filter another way, and this one steps aside.
+   * Ordered#HIGHEST_PRECEDENCE} too may sit outside it, and is not waited for.
    *
-   * @return the filter's registration, for every dispatch a container starts
+   * <p>Declare a {@link FilterRegistrationBean} named {@code hkjRequestThreadFilter} to register
+   * the filter another way, and this one steps aside. Give it the three dispatches set here, since
+   * a registration takes the request dispatch alone by default, and a handler that runs in a later
+   * dispatch would then not wait. Its {@code setEnabled(false)} takes the filter out.
+   *
+   * @return the filter's registration, for the request, async and error dispatches
    */
   @Bean
   @ConditionalOnMissingBean(name = "hkjRequestThreadFilter")

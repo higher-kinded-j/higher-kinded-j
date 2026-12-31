@@ -306,6 +306,7 @@ hkj-spring/
 │   │   ├── VTaskPathReturnValueHandler     # Virtual thread async
 │   │   ├── VStreamPathReturnValueHandler   # Virtual thread SSE streaming
 │   │   ├── FreePathReturnValueHandler      # Effect boundary interpretation
+│   │   ├── RequestThreadFilter             # Outermost filter: a deferred path's answer waits for it
 │   │   ├── ErrorStatusResolver             # Partial rule bean: places the errors it knows
 │   │   ├── ErrorStatusCodeStrategy         # Pluggable error -> HTTP status fallback
 │   │   ├── DefaultErrorStatusCodeStrategy  # Mappings + heuristics, registered as default bean

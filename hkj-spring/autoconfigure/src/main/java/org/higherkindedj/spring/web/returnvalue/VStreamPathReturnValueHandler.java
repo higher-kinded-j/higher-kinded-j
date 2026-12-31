@@ -117,6 +117,9 @@ import tools.jackson.databind.json.JsonMapper;
  * detected. Once stopped, queued frames are discarded and a pull in progress is interrupted. A
  * write already in progress is never interrupted.
  *
+ * <p>The stream starts once the request's thread has left {@link RequestThreadFilter}. Without that
+ * filter, its first event may be written while filters still set headers.
+ *
  * @see VStreamPath
  * @see org.higherkindedj.hkt.vstream.VStream
  */

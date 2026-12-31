@@ -8,10 +8,12 @@ import static org.awaitility.Awaitility.await;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
+import org.awaitility.core.ConditionFactory;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.junit.jupiter.api.DisplayName;
@@ -40,22 +42,33 @@ class RequestThreadFilterTest {
 
   static Stream<Arguments> handlers() {
     JsonMapper json = JsonMapper.builder().build();
+    // A future settled already is answered at once, so this one settles once it has been returned
+    CompletableFuture<String> later = new CompletableFuture<>();
+    Runnable nothing = () -> {};
     return Stream.of(
         Arguments.of(
+            "VTaskPath",
             new VTaskPathReturnValueHandler(json, 500, false, 30000, null),
-            Path.vtask(() -> "done")),
+            Path.vtask(() -> "done"),
+            nothing),
         Arguments.of(
+            "CompletableFuturePath",
             new CompletableFuturePathReturnValueHandler(json, 500, false, 30000),
-            Path.future(CompletableFuture.completedFuture("done"))),
+            Path.future(later),
+            (Runnable) () -> later.complete("done")),
         Arguments.of(
+            "VStreamPath",
             new VStreamPathReturnValueHandler(json, 500, false, 30000, null),
-            Path.vstream(VStream.of("done"))));
+            Path.vstream(VStream.of("done")),
+            nothing));
   }
 
-  @ParameterizedTest
+  @ParameterizedTest(name = "{0}")
   @MethodSource("handlers")
   @DisplayName("a handler writes nothing before then, and all of it after")
-  void theHandlerWaits(HandlerMethodReturnValueHandler handler, Object path) throws Exception {
+  void theHandlerWaits(
+      String name, HandlerMethodReturnValueHandler handler, Object path, Runnable settling)
+      throws Exception {
     request.setAsyncSupported(true);
     WebAsyncUtils.getAsyncManager(webRequest)
         .setAsyncWebRequest(new StandardServletAsyncWebRequest(request, response));
@@ -70,14 +83,46 @@ class RequestThreadFilterTest {
           } catch (Exception e) {
             throw new ServletException(e);
           }
+          settling.run();
           // Once the answer is waiting for this thread, it cannot have been written
-          await().until(() -> RequestThreadFilter.leftBy(webRequest).getNumberOfDependents() > 0);
+          soon().until(() -> RequestThreadFilter.leftBy(webRequest).getNumberOfDependents() > 0);
           assertThat(response.isCommitted()).isFalse();
           assertThat(response.getContentAsString()).isEmpty();
         });
 
-    await().until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+    soon().until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
     assertThat(response.getContentAsString()).contains("\"done\"");
+  }
+
+  private static ConditionFactory soon() {
+    return await().atMost(Duration.ofSeconds(2)).pollInterval(Duration.ofMillis(10));
+  }
+
+  @Test
+  @DisplayName("a future settled already is answered at once, by the request's thread")
+  void aSettledFutureIsAnsweredAtOnce() throws Exception {
+    request.setAsyncSupported(true);
+    WebAsyncUtils.getAsyncManager(webRequest)
+        .setAsyncWebRequest(new StandardServletAsyncWebRequest(request, response));
+    CompletableFuturePathReturnValueHandler handler =
+        new CompletableFuturePathReturnValueHandler(
+            JsonMapper.builder().build(), 500, false, 30000);
+
+    filter.doFilter(
+        request,
+        response,
+        (_, _) -> {
+          try {
+            handler.handleReturnValue(
+                Path.future(CompletableFuture.completedFuture("done")),
+                Mockito.mock(MethodParameter.class),
+                new ModelAndViewContainer(),
+                webRequest);
+          } catch (Exception e) {
+            throw new ServletException(e);
+          }
+          assertThat(response.getContentAsString()).contains("\"done\"");
+        });
   }
 
   @Test
@@ -99,8 +144,8 @@ class RequestThreadFilterTest {
   }
 
   @Test
-  @DisplayName("a forward inside the request leaves with the request")
-  void aForwardLeavesWithTheRequest() throws Exception {
+  @DisplayName("a dispatch inside the request leaves with the request")
+  void aDispatchInsideLeavesWithTheRequest() throws Exception {
     filter.doFilter(
         request,
         response,

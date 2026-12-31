@@ -21,6 +21,10 @@ import org.springframework.web.context.request.RequestAttributes;
  * a deferred path starts, and a filter may set headers on the way out, as Spring Security's do. So
  * nothing else may touch the response until that thread has left, which is what this filter, the
  * outermost, sees.
+ *
+ * <p>{@code HkjWebMvcAutoConfiguration} registers it first in the chain, for the request, async and
+ * error dispatches. Registered elsewhere, it covers only the filters inside it. Where it is not
+ * installed, the handlers do not wait.
  */
 @NullMarked
 public final class RequestThreadFilter implements Filter {
@@ -35,7 +39,8 @@ public final class RequestThreadFilter implements Filter {
   public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
       throws IOException, ServletException {
     if (request.getAttribute(LEFT) instanceof CompletableFuture<?> outer && !outer.isDone()) {
-      // A dispatch inside another, such as a forward: the outer one has the last word
+      // Inside another dispatch, as when registered twice or for a forward: the outer one has the
+      // last word
       chain.doFilter(request, response);
       return;
     }
@@ -51,7 +56,8 @@ public final class RequestThreadFilter implements Filter {
 
   /**
    * Completes once the request's thread has left the filters, or is complete already where this
-   * filter is not installed.
+   * filter is not installed. Call this on the request's thread: a later dispatch has a future of
+   * its own.
    */
   static CompletableFuture<?> leftBy(NativeWebRequest request) {
     return request.getAttribute(LEFT, RequestAttributes.SCOPE_REQUEST)

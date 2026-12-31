@@ -89,6 +89,9 @@ import tools.jackson.databind.json.JsonMapper;
  * }
  * }</pre>
  *
+ * <p>The task starts at once, and is answered once the request's thread has left {@link
+ * RequestThreadFilter}. Without that filter, it may be answered while filters still set headers.
+ *
  * @see VTaskPath
  * @see org.higherkindedj.hkt.vtask.VTask
  * @see org.higherkindedj.hkt.vtask.Scope
@@ -257,10 +260,10 @@ public class VTaskPathReturnValueHandler
                     deferredResult.setErrorResult(e);
                   }
                 });
-    // The thread that settles the future writes the response, and a serialiser or a declared status
-    // may read a key or a thread-local. The future has settled by then, so write runs at once, with
-    // the request's context, or with its keys alone should a registered thread-local fail to be
-    // set.
+    // The response is written by the thread that settles the future, or by the request's thread as
+    // it leaves the filters, whichever is later, and a serialiser or a declared status may read a
+    // key or a thread-local. The future has settled by then, so write runs at once, with the
+    // request's context, or with its keys alone should a registered thread-local fail to be set.
     Runnable writing =
         RequestKeys.answering(() -> Objects.requireNonNull(started.get()).whenComplete(write));
 
