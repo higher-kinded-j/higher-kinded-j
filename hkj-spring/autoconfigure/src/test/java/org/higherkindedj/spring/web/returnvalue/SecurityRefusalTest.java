@@ -39,7 +39,8 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.concurrent.DelegatingSecurityContextSupplier;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
@@ -132,8 +133,17 @@ class SecurityRefusalTest {
 
     @GetMapping("/future")
     CompletableFuturePath<String> future() {
+      SecurityContext context = SecurityContextHolder.getContext();
       return Path.future(
-          CompletableFuture.supplyAsync(new DelegatingSecurityContextSupplier<>(secured::call)));
+          CompletableFuture.supplyAsync(
+              () -> {
+                SecurityContextHolder.setContext(context);
+                try {
+                  return secured.call();
+                } finally {
+                  SecurityContextHolder.clearContext();
+                }
+              }));
     }
 
     @GetMapping("/vtask")
