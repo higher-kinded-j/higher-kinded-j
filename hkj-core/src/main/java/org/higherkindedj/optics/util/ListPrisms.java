@@ -459,8 +459,8 @@ public final class ListPrisms {
    * Returns a list that reads by index in constant time, copying one that does not.
    *
    * <p>A list without {@link RandomAccess}, such as a {@code LinkedList}, walks from one end to
-   * read an element by index, so reading every element by index costs time quadratic in the size
-   * of the list. Copying such a list once, by iteration, keeps each operation below linear.
+   * read an element by index, so reading every element by index costs time quadratic in the size of
+   * the list. Copying such a list once, by iteration, keeps each operation below linear.
    *
    * @param list The list to read by index.
    * @param <A> The element type.
