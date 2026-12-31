@@ -552,12 +552,11 @@ public final class ListTraversals {
   private static <A extends @Nullable Object> int findSplitPoint(
       final List<A> source, final Predicate<? super A> predicate) {
     int splitPoint = 0;
-    for (int i = 0; i < source.size(); i++) {
-      if (predicate.test(source.get(i))) {
-        splitPoint = i + 1;
-      } else {
+    for (A element : source) {
+      if (!predicate.test(element)) {
         break; // Stop at first failure
       }
+      splitPoint++;
     }
     return splitPoint;
   }

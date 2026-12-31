@@ -79,8 +79,9 @@ public final class IndexedTraversals {
         }
 
         // Traverse the indices, applying f to each with its element
-        List<Integer> indices = IntStream.range(0, source.size()).boxed().toList();
-        return Traversals.traverseList(indices, i -> f.apply(i, source.get(i)), app);
+        List<A> elements = ListPrisms.indexable(source);
+        List<Integer> indices = IntStream.range(0, elements.size()).boxed().toList();
+        return Traversals.traverseList(indices, i -> f.apply(i, elements.get(i)), app);
       }
     };
   }
