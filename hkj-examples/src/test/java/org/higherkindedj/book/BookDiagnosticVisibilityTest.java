@@ -55,10 +55,10 @@ class BookDiagnosticVisibilityTest {
    * Markers the book must not fall below, so deleting the gated snippets cannot pass for
    * compliance.
    */
-  private static final int MINIMUM_MARKERS = 280;
+  private static final int MINIMUM_MARKERS = 284;
 
   private static final Pattern MARKER =
-      Pattern.compile("<!--\\s*verify:(?:rejects|reports)\\s+\"([^\"]+)\"\\s*-->");
+      Pattern.compile("<!--\\s*verify:(?:rejects|reports)(?:@\\d+)?\\s+\"([^\"]+)\"\\s*-->");
 
   /** One marker whose message the page never shows. */
   record Unquoted(Path page, String fragment) {
