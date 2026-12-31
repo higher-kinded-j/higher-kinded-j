@@ -249,6 +249,9 @@ mapping. Precedence is **`@OnStatus` (per-method) → global config → a varian
 explicit `@OnStatus` always wins. A configured class that can't be resolved, `java.lang.Void` or a
 primitive such as `int` fails fast at startup.
 
+A status outside 100 to 999 is refused, by the processor in an `@OnStatus` and at startup in the
+configuration. One outside 400 to 599 draws a warning, since `RestClient` does not treat it as an error.
+
 **Generics.** A generic `@HkjHttpClient` interface is supported codegen-only — the native interface
 and facade carry the type parameters, but the `@ImportHttpServices`/`@Bean` wiring is skipped (a
 generic client can't be a singleton bean), so you instantiate the facade for a concrete type. A
@@ -257,8 +260,8 @@ bean; see [Generic Clients](HTTP_CLIENT.md#generic-clients).
 
 **Retrying what is safe to repeat.** `HkjHttpClients.withRetry(client, retryOn, policy)` gives a copy of a
 generated client that repeats its GET, HEAD, OPTIONS, TRACE, PUT and DELETE methods and sends the rest once;
-`@Idempotent` corrects a method whose HTTP method gives the wrong answer. A fourth argument, `unsentPolicy`,
-also repeats a POST whose request never left. See
+`@Idempotent` corrects a method whose HTTP method gives the wrong answer. `retryOn` reads the status, or, as a
+`RetryOn`, the decoded error. A fourth argument, `unsentPolicy`, also repeats a POST whose request never left. See
 [Retrying What Is Safe to Repeat](HTTP_CLIENT.md#retrying-what-is-safe-to-repeat).
 
 **Retry-After.** A retry can wait as long as a server's `Retry-After` asks, up to its `maxDelay`. The copy from

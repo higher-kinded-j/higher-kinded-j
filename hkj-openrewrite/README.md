@@ -4,7 +4,7 @@ Automated refactoring recipes for [Higher-Kinded-J](https://higher-kinded-j.gith
 to perform version migrations and to surface code that should adopt newer, safer APIs — without
 hand-editing every call site.
 
-The module ships six recipe groups:
+The module ships seven recipe groups:
 
 | Group | Composite recipe | What it does |
 |-------|------------------|--------------|
@@ -14,6 +14,7 @@ The module ships six recipe groups:
 | 0.6.0 deprecations | `org.higherkindedj.openrewrite.MigrateDeprecationsTo0_6_0` | Migrates APIs deprecated in 0.5.0 for removal in 0.6.0 |
 | 0.6.0 Path family | `org.higherkindedj.openrewrite.AddPathFamily` | Adds the Path family to code that names a capability interface, such as `Chainable<A>` |
 | 0.7.0 deprecations | `org.higherkindedj.openrewrite.MigrateDeprecationsTo0_7_0` | Migrates APIs deprecated in 0.6.0 for removal in 0.7.0 |
+| 0.8.0 deprecations | `org.higherkindedj.openrewrite.MigrateDeprecationsTo0_8_0` | Migrates APIs deprecated in 0.7.0 for removal in 0.8.0 |
 
 ## Quick Start
 
@@ -336,6 +337,22 @@ Run the group with `hkj-openrewrite` 0.6.x while the project is on 0.6.x, before
 ```kotlin
 rewrite {
     activeRecipe("org.higherkindedj.openrewrite.MigrateDeprecationsTo0_7_0")
+}
+```
+
+### 0.8.0 deprecation migration
+
+`VTaskContext.run()` becomes `runSafe()`, which does the same. Run the group while the project is
+on 0.7.x, before it moves to 0.8.0, which removes `run()`.
+
+| Recipe | Change |
+|--------|--------|
+| `org.higherkindedj.openrewrite.MigrateDeprecationsTo0_8_0` | **Composite** — runs the recipe below |
+| `org.higherkindedj.openrewrite.RenameVTaskContextRunToRunSafe` | `VTaskContext.run()` → `runSafe()`, a pure rename; a method reference such as `context::run` becomes `context::runSafe` |
+
+```kotlin
+rewrite {
+    activeRecipe("org.higherkindedj.openrewrite.MigrateDeprecationsTo0_8_0")
 }
 ```
 

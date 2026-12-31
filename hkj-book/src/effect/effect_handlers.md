@@ -106,7 +106,7 @@ A program is built from each set's generated constructors, bound to its side of 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/eitherf/EitherFBook.java:wiring}}
 ```
 
-`@ComposeEffects` also generates a `BoundSet` record to hold the `Bound`s as one value, and no factory for it, so construct it from the two:
+The generated `boundSet()` does this wiring for you, over the algebras' generated Functors. It gives a `BoundSet`, which holds the `Bound`s as one value:
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/foundations/eitherf/EitherFBookTest.java:bound_set}}

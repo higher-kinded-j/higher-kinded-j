@@ -167,7 +167,7 @@ class HkjHttpClientProcessorIdempotencyTest {
     }
 
     @Test
-    @DisplayName("for every kind of path a method returns")
+    @DisplayName("for every kind of path a method returns, with its decoder where it has one")
     void everyPathKind() {
       String facade =
           facade(
@@ -184,11 +184,13 @@ class HkjHttpClientProcessorIdempotencyTest {
                       "  VTaskPath<Either<UserError, Unit>> remove(@PathVariable String id);")));
 
       Assertions.assertThat(facade)
-          .contains("HkjClientExchange.either(this.retry.repeating(() -> this.http.either(id))")
-          .contains("HkjClientExchange.eitherVTask(this.retry.repeating(() -> this.http.task(id))")
+          .contains(
+              "HkjClientExchange.either(this.retry.repeating(() -> this.http.either(id), this.eitherDecoder)")
+          .contains(
+              "HkjClientExchange.eitherVTask(this.retry.repeating(() -> this.http.task(id), this.taskDecoder)")
           .contains("HkjClientExchange.maybe(this.retry.repeating(() -> this.http.maybe(id))")
           .contains(
-              "HkjClientExchange.eitherVTaskUnit(this.retry.repeating(() -> this.http.remove(id))");
+              "HkjClientExchange.eitherVTaskUnit(this.retry.repeating(() -> this.http.remove(id), this.removeDecoder)");
     }
 
     @Test

@@ -106,17 +106,24 @@ class OpticsRoundsTest {
           "package com.example; public record Circle(double radius) implements Shape {}");
 
   /**
-   * Writes, in its first round, the types a row names. It runs ahead of the optics processors,
-   * which claim their own annotations, so javac offers it the round whatever the row declares.
+   * Writes the types a row names in its first round or once the type it needs exists. It runs ahead
+   * of the optics processors, which claim their own annotations, so javac offers it the round
+   * whatever the row declares.
    */
   @SupportedAnnotationTypes("*")
   private static final class TypeWriter extends AbstractProcessor {
 
     private final List<Source> sources;
+    private final String prerequisite;
     private boolean written;
 
     TypeWriter(List<Source> sources) {
+      this(sources, "");
+    }
+
+    TypeWriter(List<Source> sources, String prerequisite) {
       this.sources = sources;
+      this.prerequisite = prerequisite;
     }
 
     @Override
@@ -126,7 +133,10 @@ class OpticsRoundsTest {
 
     @Override
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-      if (!written) {
+      if (!written
+          && !roundEnv.processingOver()
+          && (prerequisite.isEmpty()
+              || processingEnv.getElementUtils().getTypeElement(prerequisite) != null)) {
         written = true;
         sources.forEach(this::write);
       }
@@ -2238,6 +2248,207 @@ class OpticsRoundsTest {
           .generatedSourceFile("com.example.PersonLenses")
           .contentsAsUtf8String()
           .contains("import com.gen.Profile;");
+    }
+  }
+
+  @Nested
+  @DisplayName("A component whose class file leads back to source")
+  class BinaryParents {
+    @TempDir Path classes;
+    private static final String GENERATORS =
+        "@GenerateLenses @GenerateFocus @GenerateFolds @GenerateGetters @GenerateSetters @GenerateTraversals";
+    private static final Source GEN_BAG =
+        new Source(
+            "com.gen.GenBag",
+            """
+            package com.gen;
+            public class GenBag implements Iterable<String> {
+                public java.util.Iterator<String> iterator() { return java.util.Collections.emptyIterator(); }
+            }
+            """);
+    private static final JavaFileObject BASE =
+        source(
+            "com.myapp.BagBase",
+            "package com.myapp; public class BagBase extends com.gen.GenBag {}");
+    private static final JavaFileObject BAG =
+        source("com.myapp.Bag", "package com.myapp; public final class Bag extends BagBase {}");
+
+    private JavaFileObject basket(String annotations, String items) {
+      return source(
+          "com.myapp.Basket",
+          """
+          package com.myapp;
+          import org.higherkindedj.optics.annotations.*;
+          %s public record Basket(String id, %s) {}
+          """
+              .formatted(annotations, items));
+    }
+
+    private void retain(Source generated, JavaFileObject base, JavaFileObject bag, boolean keepBase)
+        throws IOException {
+      var library = javac().withOptions("-proc:none").compile(generated.byHand(), base, bag);
+      assertThat(library).succeeded();
+      GeneratorTestHelper.classDirectoryWithout(
+          library,
+          classes,
+          keepBase
+              ? new String[] {generated.name()}
+              : new String[] {generated.name(), "com.myapp.BagBase"});
+    }
+
+    private Compilation generate(TypeWriter writer, List<JavaFileObject> inputs) {
+      return javac()
+          .withClasspath(GeneratorTestHelper.classpathWith(classes))
+          .withProcessors(
+              writer,
+              new LensProcessor(),
+              new FocusProcessor(),
+              new FoldProcessor(),
+              new GetterProcessor(),
+              new SetterProcessor(),
+              new TraversalProcessor())
+          .withOptions("-Xlint:unchecked,rawtypes", "-Werror")
+          .compile(inputs);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {"superclass", "interface", "static method", "binary base", "direct component"})
+    @DisplayName(
+        "The fold visits each element when a declaration in source makes the generator wait")
+    void foldsThroughParents(String path) throws IOException {
+      boolean binary = path.equals("binary base");
+      boolean direct = path.equals("direct component");
+      Source generated = GEN_BAG;
+      JavaFileObject base = BASE;
+      JavaFileObject bag = BAG;
+      if (path.equals("interface")) {
+        generated =
+            new Source(
+                "com.gen.GenBag",
+                "package com.gen; public interface GenBag extends Iterable<String> {}");
+        base =
+            source(
+                "com.myapp.BagBase",
+                "package com.myapp; public interface BagBase extends com.gen.GenBag {}");
+        bag =
+            source(
+                "com.myapp.Bag",
+                """
+                package com.myapp;
+                public final class Bag implements BagBase {
+                    public java.util.Iterator<String> iterator() { return java.util.Collections.emptyIterator(); }
+                }
+                """);
+      } else if (path.equals("static method")) {
+        bag =
+            source(
+                "com.myapp.Bag",
+                """
+                package com.myapp;
+                public final class Bag extends BagBase {
+                    public static com.gen.GenBag other() { return null; }
+                }
+                """);
+      }
+      retain(generated, base, bag, binary || direct);
+      List<JavaFileObject> inputs = new ArrayList<>();
+      if (!binary && !direct) {
+        inputs.add(base);
+      }
+      inputs.add(
+          direct
+              ? basket("@GenerateFolds", "com.gen.GenBag items, Bag other")
+              : basket(GENERATORS, "Bag items"));
+      var written = generate(new TypeWriter(List.of(generated)), inputs);
+      inputs.add(generated.byHand());
+      var hand = generate(new TypeWriter(List.of()), inputs);
+      assertThat(hand).succeededWithoutWarnings();
+      assertThat(written).succeededWithoutWarnings();
+      for (var suffix :
+          direct
+              ? List.of("Folds")
+              : List.of("Lenses", "Focus", "Folds", "Getters", "Setters", "Traversals")) {
+        String name = "com.myapp.Basket" + suffix;
+        String expected = contents(hand.generatedSourceFile(name).orElseThrow());
+        String actual = contents(written.generatedSourceFile(name).orElseThrow());
+        if (suffix.equals("Folds")) {
+          Assertions.assertThat(expected)
+              .contains("Fold<Basket, String> items()", "combineMapped(source.items(), f)");
+          if (direct) {
+            Assertions.assertThat(actual).contains("combineMapped(source.other(), f)");
+          }
+          if (binary) {
+            // With no declaration in source to wait for, javac still remembers its first answer
+            // (#2056).
+            Assertions.assertThat(actual).contains("Fold<Basket, Bag> items()");
+            continue;
+          }
+        }
+        Assertions.assertThat(actual).as(name).isEqualTo(expected);
+      }
+    }
+
+    @Test
+    @DisplayName(
+        "A component in an annotated class file does not hold back the lenses its writer needs")
+    void reachedRecordDoesNotWaitForItsOwnComponent() throws IOException {
+      var bag =
+          source(
+              "com.myapp.Bag",
+              """
+          package com.myapp;
+          import org.higherkindedj.optics.annotations.GenerateLenses;
+          @GenerateLenses public record Bag(com.gen.GenBag value) {}
+          """);
+      var library = javac().withOptions("-proc:none").compile(GEN_BAG.byHand(), bag);
+      assertThat(library).succeeded();
+      GeneratorTestHelper.classDirectoryWithout(library, classes, GEN_BAG.name());
+      var record = basket("@GenerateLenses", "Bag items");
+      var hand = generate(new TypeWriter(List.of()), List.of(record, GEN_BAG.byHand()));
+      var written =
+          generate(new TypeWriter(List.of(GEN_BAG), "com.myapp.BasketLenses"), List.of(record));
+      assertThat(hand).succeededWithoutWarnings();
+      assertThat(written).succeededWithoutWarnings();
+      String name = "com.myapp.BasketLenses";
+      Assertions.assertThat(contents(written.generatedSourceFile(name).orElseThrow()))
+          .isEqualTo(contents(hand.generatedSourceFile(name).orElseThrow()));
+    }
+
+    @Test
+    @DisplayName("No round brings the superclass named in source behind a class file")
+    void missingSuperclass() throws IOException {
+      retain(GEN_BAG, BASE, BAG, false);
+      var compilation =
+          generate(new TypeWriter(List.of()), List.of(BASE, basket(GENERATORS, "Bag items")));
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorContaining("package com.gen does not exist");
+      assertThat(compilation).hadErrorCount(7);
+      for (String annotation : GENERATORS.split(" ")) {
+        assertThat(compilation)
+            .hadErrorContaining(
+                annotation
+                    + ": generated nothing for 'Basket', as no round of this compilation resolved what it names: com.gen.GenBag in BagBase");
+      }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("A writer waiting for BasketLenses cannot bring the type those lenses wait for")
+    void lensesAndWriterWaitForEachOther(boolean fromSource) throws IOException {
+      var record = basket("@GenerateLenses", "Bag items");
+      if (!fromSource) {
+        retain(GEN_BAG, BASE, BAG, false);
+      }
+      var inputs = fromSource ? List.of(BASE, BAG, record) : List.of(BASE, record);
+      var compilation =
+          generate(new TypeWriter(List.of(GEN_BAG), "com.myapp.BasketLenses"), inputs);
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(2);
+      assertThat(compilation).hadErrorContaining("package com.gen does not exist");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@GenerateLenses: generated nothing for 'Basket', as no round of this compilation resolved what it names: com.gen.GenBag in BagBase");
     }
   }
 }

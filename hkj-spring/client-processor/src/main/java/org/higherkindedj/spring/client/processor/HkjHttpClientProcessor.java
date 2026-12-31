@@ -18,6 +18,7 @@ import com.palantir.javapoet.TypeVariableName;
 import com.palantir.javapoet.WildcardTypeName;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -860,7 +861,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     CodeBlock exchange = CodeBlock.of("() -> this.http.$L($L)", name, args);
     CodeBlock call =
         switch (Idempotency.of(clientMethod, typeLevel, elements, types)) {
-          case WHEN_SELECTED -> CodeBlock.of("this.retry.repeating($L)", exchange);
+          case WHEN_SELECTED ->
+              decoderField == null
+                  ? CodeBlock.of("this.retry.repeating($L)", exchange)
+                  : CodeBlock.of("this.retry.repeating($L, this.$L)", exchange, decoderField);
           case WHEN_UNSENT -> CodeBlock.of("this.retry.repeatingUnsent($L)", exchange);
           case NEVER -> exchange;
         };
@@ -934,6 +938,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     if (info == null || info.kind() == PathKind.MAYBE) {
       return List.of();
     }
+    reportUnmatchedStatuses(iface, method);
     TypeMirror methodError = Objects.requireNonNull(info.error());
     List<StatusOverride> result = new ArrayList<>();
     Set<Integer> seen = new HashSet<>();
@@ -984,9 +989,47 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
             iface,
             method);
       }
-      result.add(new StatusOverride(annotation.value(), errorType));
+      if (isStatusCode(annotation.value())) {
+        result.add(new StatusOverride(annotation.value(), errorType));
+      }
     }
     return List.copyOf(result);
+  }
+
+  /**
+   * Reports each status an {@code @OnStatus} of the method names, once, that no error response has:
+   * one outside 100 to 999 is refused, since no response carries it, and one outside 400 to 599 is
+   * warned of, since only a status handler of the application's own makes an error of it.
+   */
+  private void reportUnmatchedStatuses(TypeElement iface, ExecutableElement method) {
+    Arrays.stream(method.getAnnotationsByType(OnStatus.class))
+        .mapToInt(OnStatus::value)
+        .distinct()
+        .forEach(
+            status -> {
+              if (!isStatusCode(status)) {
+                error(
+                    "@OnStatus("
+                        + status
+                        + ") can never match: a status code is a three-digit number from 100 to"
+                        + " 999.",
+                    iface,
+                    method);
+              } else if (status < 400 || status > 599) {
+                warn(
+                    "@OnStatus("
+                        + status
+                        + ") has no effect unless the application adds its own status handler:"
+                        + " Spring's RestClient treats only 400 to 599 as errors.",
+                    iface,
+                    method);
+              }
+            });
+  }
+
+  /** Whether a response can carry the status: a three-digit number from 100 to 999. */
+  private static boolean isStatusCode(int status) {
+    return status >= 100 && status <= 999;
   }
 
   /**

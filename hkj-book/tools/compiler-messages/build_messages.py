@@ -140,6 +140,7 @@ SHORT = {
     "jsonnullable-value-no-source": "Nothing converts a `JsonNullable`'s value to the component",
     "generic-bean-or-patch": "A bean, PATCH or sealed mapping is generic",
     "type-parameter-not-in-the-pair": "A spec declares a type parameter its pair never names",
+    "type-parameter-of-the-enclosing-class": "A nested spec names its enclosing class's type parameter",
     "abstract-leaf-needs-a-generic-spec": "A concrete spec declares a leaf with no body",
     "merge-component-ambiguous": "Several merge sources carry one component",
     "merge-element-mapped": "Nothing maps the elements of a generic pair",

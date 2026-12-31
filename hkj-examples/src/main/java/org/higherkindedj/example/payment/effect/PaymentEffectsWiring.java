@@ -18,8 +18,8 @@ import org.jspecify.annotations.NullMarked;
  *
  * <p>{@code @ComposeEffects} on {@link PaymentEffects} generates {@link PaymentEffectsSupport},
  * which carries the Inject instances, the composed Functor and the {@code BoundSet}. This class
- * adds only what a composition cannot derive: a {@link #boundSet()} wired to each algebra's own
- * Functor, and an {@link #interpret} that spells the composed witness once so callers need not.
+ * hands those on, and adds an {@link #interpret} that spells the composed witness once so callers
+ * need not.
  *
  * <p>The composed type is right-nested EitherF:
  *
@@ -49,11 +49,7 @@ public final class PaymentEffectsWiring {
               FraudCheckOpKind.Witness,
               EitherFKind.Witness<LedgerOpKind.Witness, NotificationOpKind.Witness>>>
       functor() {
-    return PaymentEffectsSupport.functor(
-        PaymentGatewayOpFunctor.instance(),
-        FraudCheckOpFunctor.instance(),
-        LedgerOpFunctor.instance(),
-        NotificationOpFunctor.instance());
+    return PaymentEffectsSupport.functor();
   }
 
   /**
@@ -126,12 +122,7 @@ public final class PaymentEffectsWiring {
    * @return a BoundSet wired to the composed PaymentEffects type
    */
   public static PaymentEffectsSupport.BoundSet boundSet() {
-    var f = functor();
-    return new PaymentEffectsSupport.BoundSet(
-        PaymentGatewayOpOps.boundTo(injectGateway(), f),
-        FraudCheckOpOps.boundTo(injectFraud(), f),
-        LedgerOpOps.boundTo(injectLedger(), f),
-        NotificationOpOps.boundTo(injectNotification(), f));
+    return PaymentEffectsSupport.boundSet();
   }
 
   /**

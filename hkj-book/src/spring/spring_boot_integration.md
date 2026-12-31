@@ -932,6 +932,8 @@ Each handler logs a failure once, at a level that matches the status it writes. 
 
 A `VStreamPath` keeps ERROR and its stack trace for a failure after its first element: the status was sent with that first event, so the response can no longer change.
 
+An exception that Spring Security refuses a caller with, such as the one a `@PreAuthorize` method throws, is not written by the handler. It logs one WARN line and hands the exception back, so Spring Security answers as it does for a plain controller method. The client gets a 403, or a 401 or your login page when the caller has not signed in. Your own `AccessDeniedHandler`, `AuthenticationEntryPoint` and `@ExceptionHandler` methods apply. An exception that declares its own status is still written with it.
+
 #### Response header injection {#response-header-injection}
 
 Error payloads can surface response headers (`Retry-After`, `WWW-Authenticate`, and similar) by implementing `HttpHeaderCarrier`:

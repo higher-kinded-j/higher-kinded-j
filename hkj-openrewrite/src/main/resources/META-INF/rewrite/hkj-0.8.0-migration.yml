@@ -1,0 +1,45 @@
+# Higher-Kinded-J 0.8.0 Migration Recipes
+# MigrateDeprecationsTo0_8_0 rewrites usages of APIs deprecated in 0.7.0 for
+# removal in 0.8.0 to their replacements: VTaskContext.run() becomes
+# runSafe().
+#
+# Run it while the project is on 0.7.x, because 0.8.0 removes the method it
+# looks for.
+#
+# Usage:
+#   rewrite {
+#     activeRecipe("org.higherkindedj.openrewrite.MigrateDeprecationsTo0_8_0")
+#   }
+
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: org.higherkindedj.openrewrite.MigrateDeprecationsTo0_8_0
+displayName: Migrate Higher-Kinded-J APIs deprecated for removal in 0.8.0
+description: >-
+  Rewrites call sites of Higher-Kinded-J methods deprecated in 0.7.0 for
+  removal in 0.8.0 to their replacements. VTaskContext.run() becomes
+  runSafe().
+tags:
+  - higher-kinded-j
+  - migration
+  - deprecation
+recipeList:
+  - org.higherkindedj.openrewrite.RenameVTaskContextRunToRunSafe
+
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: org.higherkindedj.openrewrite.RenameVTaskContextRunToRunSafe
+displayName: VTaskContext.run() -> runSafe()
+description: >-
+  VTaskContext.run(), deprecated in 0.7.0 for removal in 0.8.0, does what
+  runSafe() does. This is a pure rename, of a method reference as well as a
+  call. run() on any other type is left alone. Run it while the project is on
+  0.7.x, where both names exist.
+tags:
+  - higher-kinded-j
+  - deprecation
+recipeList:
+  - org.openrewrite.java.ChangeMethodName:
+      methodPattern: org.higherkindedj.hkt.effect.context.VTaskContext run()
+      newMethodName: runSafe
+      ignoreDefinition: true

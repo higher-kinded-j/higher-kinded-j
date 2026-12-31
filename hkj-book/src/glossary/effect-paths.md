@@ -7,16 +7,12 @@
 
 ## BoundSet
 
-**Definition:** A generated container holding `Bound` instances for each effect algebra in a composition. Each `Bound` provides smart constructors that automatically inject operations into the correct position in the composed `EitherF` chain. Obtained by constructing the generated `*Support.BoundSet`, whose components are each algebra's `Bound` at the composed witness.
+**Definition:** A generated container holding `Bound` instances for each effect algebra in a composition. Each `Bound` provides smart constructors that automatically inject operations into the correct position in the composed `EitherF` chain. Obtained from the generated `*Support.boundSet()`. Its components are each algebra's `Bound` at the composed witness.
 
 **Example:**
 <!-- verify -->
 ```java
-var functor = AppEffectsSupport.functor(
-    ConsoleOpFunctor.instance(), DbOpFunctor.instance());
-var bounds = new AppEffectsSupport.BoundSet(
-    ConsoleOpOps.boundTo(AppEffectsSupport.injectConsole(), functor),
-    DbOpOps.boundTo(AppEffectsSupport.injectDb(), functor));
+var bounds = AppEffectsSupport.boundSet();
 
 var console = bounds.console();  // ConsoleOp, bound to the composed witness
 var db = bounds.db();            // DbOp, bound to the same one
@@ -54,7 +50,7 @@ var program =
 public record AppEffects(
     Class<ConsoleOp<?>> console,
     Class<DbOp<?>> db) {}
-// Generates: AppEffectsSupport with typed injectConsole()/injectDb(), functor(...), BoundSet
+// Generates: AppEffectsSupport with typed injectConsole()/injectDb(), functor(), boundSet()
 ```
 
 **Related:** [EitherF](#eitherf), [Inject](#inject), [BoundSet](#boundset)

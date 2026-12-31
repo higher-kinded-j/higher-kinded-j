@@ -19,6 +19,7 @@ import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 import org.higherkindedj.spring.client.ExchangeRetryTest.Exchange;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -66,6 +67,26 @@ class HkjHttpClientsTest {
 
     assertThat(given.getFirst().repeatingUnsent(exchange).get()).isEqualTo("answer");
     assertThat(exchange.calls()).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName("given an unsentPolicy beside a RetryOn, gives a copy that repeats by both")
+  void copiesWithARetryOnAndAnUnsentPolicy() {
+    List<ExchangeRetry> given = new ArrayList<>();
+    Exchange refused =
+        new Exchange(new ResourceAccessException("I/O error", new ConnectException("refused")));
+    Exchange busy = new Exchange(response(HttpStatus.SERVICE_UNAVAILABLE, ""));
+
+    HkjHttpClients.withRetry(
+        new Generated(given),
+        RetryOn.error(String.class, "busy"::equals),
+        THREE_TIMES,
+        THREE_TIMES);
+
+    assertThat(given.getFirst().repeatingUnsent(refused).get()).isEqualTo("answer");
+    assertThat(refused.calls()).isEqualTo(2);
+    assertThat(given.getFirst().repeating(busy, _ -> "busy").get()).isEqualTo("answer");
+    assertThat(busy.calls()).isEqualTo(2);
   }
 
   @Test
@@ -227,14 +248,22 @@ class HkjHttpClientsTest {
               "I/O error", new IOException(new IOException(new ConnectException("refused"))));
 
       assertThat(HkjHttpClients.neverSent(refused)).isTrue();
-      assertThat(HkjHttpClients.neverSent(new UnknownHostException("orders.test"))).isTrue();
+      assertThat(
+              HkjHttpClients.neverSent(
+                  new ResourceAccessException(
+                      "I/O error", new UnknownHostException("orders.test"))))
+          .isTrue();
     }
 
     @Test
     @DisplayName("passes over a transport failure that says nothing of the request")
     void passesOverOtherFailures() {
       assertThat(HkjHttpClients.neverSent(new ResourceAccessException("I/O error"))).isFalse();
-      assertThat(HkjHttpClients.neverSent(new SocketTimeoutException("timed out"))).isFalse();
+      assertThat(
+              HkjHttpClients.neverSent(
+                  new ResourceAccessException(
+                      "I/O error", new SocketTimeoutException("timed out"))))
+          .isFalse();
       assertThat(HkjHttpClients.neverSent(new IllegalArgumentException("null id"))).isFalse();
     }
 
@@ -244,7 +273,8 @@ class HkjHttpClientsTest {
       ConnectException interrupted = new ConnectException("interrupted");
       interrupted.initCause(new InterruptedException());
 
-      assertThat(HkjHttpClients.neverSent(interrupted)).isFalse();
+      assertThat(HkjHttpClients.neverSent(new ResourceAccessException("I/O error", interrupted)))
+          .isFalse();
     }
   }
 
@@ -256,7 +286,13 @@ class HkjHttpClientsTest {
     assertThatThrownBy(() -> HkjHttpClients.withRetry(null, UNAVAILABLE, THREE_TIMES))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("client must not be null");
-    assertThatThrownBy(() -> HkjHttpClients.withRetry(client, null, THREE_TIMES))
+    assertThatThrownBy(
+            () ->
+                HkjHttpClients.withRetry(
+                    client, (Predicate<ClientErrorResponse>) null, THREE_TIMES))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("retryOn must not be null");
+    assertThatThrownBy(() -> HkjHttpClients.withRetry(client, (RetryOn) null, THREE_TIMES))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("retryOn must not be null");
     assertThatThrownBy(() -> HkjHttpClients.withRetry(client, UNAVAILABLE, null))
@@ -265,7 +301,14 @@ class HkjHttpClientsTest {
     assertThatThrownBy(() -> HkjHttpClients.withRetry(null, UNAVAILABLE, THREE_TIMES, THREE_TIMES))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("client must not be null");
-    assertThatThrownBy(() -> HkjHttpClients.withRetry(client, null, THREE_TIMES, THREE_TIMES))
+    assertThatThrownBy(
+            () ->
+                HkjHttpClients.withRetry(
+                    client, (Predicate<ClientErrorResponse>) null, THREE_TIMES, THREE_TIMES))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("retryOn must not be null");
+    assertThatThrownBy(
+            () -> HkjHttpClients.withRetry(client, (RetryOn) null, THREE_TIMES, THREE_TIMES))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("retryOn must not be null");
     assertThatThrownBy(() -> HkjHttpClients.withRetry(client, UNAVAILABLE, null, THREE_TIMES))

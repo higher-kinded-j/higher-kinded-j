@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.io.Writer;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -928,6 +930,158 @@ class HkjHttpClientProcessorTest {
               GENERIC);
 
       assertThat(compilation).hadWarningContaining("Duplicate @OnStatus");
+    }
+
+    /** A client whose one method, of the given return type, carries the annotations. */
+    private Compilation compileOverrides(String annotations, String returnType) {
+      return compile(
+          api(
+              "  @GetExchange(\"/{id}\")",
+              "  " + annotations,
+              "  " + returnType + " getUser(@PathVariable String id);"),
+          USER_DTO,
+          API_ERR,
+          NOT_FOUND,
+          CONFLICT,
+          GENERIC);
+    }
+
+    private static List<String> messages(List<Diagnostic<? extends JavaFileObject>> diagnostics) {
+      return diagnostics.stream().map(diagnostic -> diagnostic.getMessage(null)).toList();
+    }
+
+    private static String neverMatches(int status) {
+      return "@OnStatus("
+          + status
+          + ") can never match: a status code is a three-digit number from 100 to 999.";
+    }
+
+    private static String noEffect(int status) {
+      return "@OnStatus("
+          + status
+          + ") has no effect unless the application adds its own status handler: Spring's"
+          + " RestClient treats only 400 to 599 as errors.";
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(ints = {-404, 0, 99, 1000, 4004})
+    @DisplayName("refuses a status outside 100 to 999, on the method")
+    void statusOutsideTheRangeIsRefused(int status) {
+      Compilation compilation =
+          compileOverrides(
+              "@OnStatus(value = " + status + ", error = NotFound.class)",
+              "EitherPath<ApiErr, UserDto>");
+
+      Assertions.assertThat(messages(compilation.errors())).containsExactly(neverMatches(status));
+      assertThat(compilation)
+          .hadErrorContaining(neverMatches(status))
+          .inFile(api("", "", ""))
+          .onLine(13);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(ints = {100, 200, 399, 600, 999})
+    @DisplayName(
+        "warns of a status RestClient does not treat as an error, and maps it all the same")
+    void statusThatIsNoErrorWarns(int status) {
+      Compilation compilation =
+          compileOverrides(
+              "@OnStatus(value = " + status + ", error = NotFound.class)",
+              "EitherPath<ApiErr, UserDto>");
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(messages(compilation.warnings())).contains(noEffect(status));
+      assertThat(compilation)
+          .generatedSourceFile("com.example.OsApiClient")
+          .contentsAsUtf8String()
+          .contains(".on(" + status + ", NotFound.class)");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(ints = {400, 404, 599})
+    @DisplayName("says nothing of a status from 400 to 599")
+    void errorStatusIsNotReported(int status) {
+      Compilation compilation =
+          compileOverrides(
+              "@OnStatus(value = " + status + ", error = NotFound.class)",
+              "EitherPath<ApiErr, UserDto>");
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(messages(compilation.warnings()))
+          .noneMatch(message -> message.contains("@OnStatus"));
+    }
+
+    @Test
+    @DisplayName(
+        "reports a status once however often it is named, beside what is wrong with its type")
+    void statusIsReportedOnceBesideItsType() {
+      Compilation compilation =
+          compileOverrides(
+              "@OnStatus(value = 4004, error = NotFound.class)"
+                  + " @OnStatus(value = 4004, error = UserDto.class)"
+                  + " @OnStatus(value = 99, error = Conflict.class)",
+              "EitherPath<ApiErr, UserDto>");
+
+      Assertions.assertThat(messages(compilation.errors()))
+          .containsExactlyInAnyOrder(
+              neverMatches(4004),
+              neverMatches(99),
+              "@OnStatus error type com.example.UserDto is not assignable to the method's error"
+                  + " type com.example.ApiErr.");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(ints = {4004, 200})
+    @DisplayName("a MaybePath's status draws only the warning that @OnStatus has no effect there")
+    void maybePathStatusDrawsOneWarning(int status) {
+      Compilation compilation =
+          compileOverrides(
+              "@OnStatus(value = " + status + ", error = NotFound.class)",
+              "org.higherkindedj.hkt.effect.MaybePath<UserDto>");
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(messages(compilation.warnings()))
+          .filteredOn(message -> message.contains("@OnStatus"))
+          .containsExactly(
+              "@OnStatus has no effect on a MaybePath method (it has no error channel).");
+    }
+
+    @Test
+    @DisplayName("reports an inherited method's status on the client, its base compiled beside it")
+    void inheritedStatusIsReportedOnTheClient() {
+      JavaFileObject base =
+          JavaFileObjects.forSourceLines(
+              "com.example.BaseApi",
+              "package com.example;",
+              "import org.higherkindedj.hkt.effect.EitherPath;",
+              "import org.higherkindedj.spring.client.OnStatus;",
+              "import org.springframework.web.bind.annotation.PathVariable;",
+              "import org.springframework.web.service.annotation.GetExchange;",
+              "public interface BaseApi {",
+              "  @GetExchange(\"/{id}\")",
+              "  @OnStatus(value = 4004, error = NotFound.class)",
+              "  @OnStatus(value = 600, error = Conflict.class)",
+              "  EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);",
+              "}");
+      JavaFileObject child =
+          JavaFileObjects.forSourceLines(
+              "com.example.ChildApi",
+              "package com.example;",
+              "@org.higherkindedj.spring.client.HkjHttpClient",
+              "public interface ChildApi extends BaseApi {}");
+
+      Compilation compilation =
+          compile(base, child, USER_DTO, API_ERR, NOT_FOUND, CONFLICT, GENERIC);
+
+      String inherited = "'getUser', inherited from 'BaseApi': ";
+      assertThat(compilation)
+          .hadErrorContaining(inherited + neverMatches(4004))
+          .inFile(child)
+          .onLine(3);
+      assertThat(compilation)
+          .hadWarningContaining(inherited + noEffect(600))
+          .inFile(child)
+          .onLine(3);
     }
 
     @Test
@@ -2901,6 +3055,225 @@ class HkjHttpClientProcessorTest {
           .generatedSourceFile("com.example.KidHttpExchange")
           .contentsAsUtf8String()
           .contains("ResponseEntity<UserDto> m()");
+    }
+
+    @Test
+    @DisplayName(
+        "a client with two overloads waits when another processor writes both parameter types")
+    void aClientWithTwoOverloadsWaitsWhenBothParameterTypesAreWritten(@TempDir Path dir)
+        throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(overloadedUserClient(), USER_DTO, USER_ERROR),
+              List.of(
+                  new Rebuilding.Written(
+                      "com.example.A", "package com.example; public record A() {}"),
+                  new Rebuilding.Written(
+                      "com.example.B", "package com.example; public record B() {}")));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)", "make(B b)");
+    }
+
+    @Test
+    @DisplayName(
+        "a client with two overloads waits when another processor writes one parameter type")
+    void aClientWithTwoOverloadsWaitsWhenOneParameterTypeIsWritten(@TempDir Path dir)
+        throws IOException {
+      JavaFileObject a =
+          JavaFileObjects.forSourceLines(
+              "com.example.A", "package com.example;", "public record A() {}");
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(overloadedUserClient(), a, USER_DTO, USER_ERROR),
+              List.of(
+                  new Rebuilding.Written(
+                      "com.example.B", "package com.example; public record B() {}")));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)", "make(B b)");
+    }
+
+    @Test
+    @DisplayName(
+        "a client with two overloads reports a parameter type that never arrives and generates no"
+            + " client")
+    void aClientWithTwoOverloadsReportsParameterTypeThatNeverArrives(@TempDir Path dir)
+        throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(overloadedUserClient(), USER_DTO, USER_ERROR),
+              List.of(
+                  new Rebuilding.Written(
+                      "com.example.A", "package com.example; public record A() {}")));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .anyMatch(
+              error ->
+                  error.contains(
+                      "@HkjHttpClient generated nothing for UserClient, as no round of this"
+                          + " compilation resolved what it names: B."));
+      Assertions.assertThat(run.generated()).doesNotContainKey("com/example/UserClientClient.java");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          "default EitherPath<UserError, UserDto> make(B b) { return make(new A()); }",
+          "private EitherPath<UserError, UserDto> make(B b) { return make(new A()); }"
+        })
+    @DisplayName("a client waits for the parameter type of an overload it does not implement")
+    void aClientWaitsForAnOverloadItDoesNotImplement(String overload, @TempDir Path dir)
+        throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(
+                  userClient(
+                      "UserClient",
+                      """
+                      @PostExchange("/a")
+                      EitherPath<UserError, UserDto> make(@RequestBody A a);
+                      """
+                          + overload),
+                  A,
+                  USER_DTO,
+                  USER_ERROR),
+              List.of(B_WRITTEN));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)")
+          .doesNotContain("make(B b)");
+    }
+
+    @Test
+    @DisplayName("a client waits for the parameter type of a base's overload its own hides")
+    void aClientWaitsForABasesOverload(@TempDir Path dir) throws IOException {
+      JavaFileObject base =
+          JavaFileObjects.forSourceString(
+              "com.example.Base",
+              """
+              package com.example;
+
+              import org.higherkindedj.hkt.effect.EitherPath;
+              import org.springframework.web.bind.annotation.RequestBody;
+              import org.springframework.web.service.annotation.PostExchange;
+
+              public interface Base {
+                @PostExchange("/b")
+                EitherPath<UserError, UserDto> make(@RequestBody B b);
+              }
+              """);
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(
+                  userClient(
+                      "UserClient extends Base",
+                      """
+                      @PostExchange("/a")
+                      EitherPath<UserError, UserDto> make(@RequestBody A a);
+                      """),
+                  base,
+                  A,
+                  USER_DTO,
+                  USER_ERROR),
+              List.of(B_WRITTEN));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)", "make(B b)");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          "static UserClientClient make(UserClientHttpExchange x) { return null; }",
+          "default UserClientClient self() { return null; }",
+          "default boolean make(UserClientClient client, int times) { return client == this; }",
+          "default UserClientClient make(String name) { return null; }"
+        })
+    @DisplayName(
+        "a client does not wait for its own class where a method hides nothing by naming it")
+    void aClientDoesNotWaitForItsOwnClassInAMethodThatHidesNothing(String method, @TempDir Path dir)
+        throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(
+                  userClient(
+                      "UserClient",
+                      """
+                      @PostExchange("/a")
+                      EitherPath<UserError, UserDto> make(@RequestBody A a);
+                      """
+                          + method),
+                  A,
+                  USER_DTO,
+                  USER_ERROR),
+              List.of());
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)");
+    }
+
+    private static final JavaFileObject A =
+        JavaFileObjects.forSourceString(
+            "com.example.A", "package com.example; public record A() {}");
+
+    private static final Rebuilding.Written B_WRITTEN =
+        new Rebuilding.Written("com.example.B", "package com.example; public record B() {}");
+
+    private static JavaFileObject userClient(String declared, String methods) {
+      return JavaFileObjects.forSourceString(
+          "com.example.UserClient",
+          """
+          package com.example;
+
+          import org.higherkindedj.hkt.effect.EitherPath;
+          import org.higherkindedj.spring.client.HkjHttpClient;
+          import org.springframework.web.bind.annotation.RequestBody;
+          import org.springframework.web.service.annotation.HttpExchange;
+          import org.springframework.web.service.annotation.PostExchange;
+
+          @HttpExchange("/users")
+          @HkjHttpClient
+          public interface %s {
+          %s
+          }
+          """
+              .formatted(declared, methods));
+    }
+
+    private static JavaFileObject overloadedUserClient() {
+      return JavaFileObjects.forSourceString(
+          "com.example.UserClient",
+          """
+          package com.example;
+
+          import org.higherkindedj.hkt.effect.EitherPath;
+          import org.higherkindedj.spring.client.HkjHttpClient;
+          import org.springframework.web.bind.annotation.RequestBody;
+          import org.springframework.web.service.annotation.HttpExchange;
+          import org.springframework.web.service.annotation.PostExchange;
+
+          @HttpExchange("/users")
+          @HkjHttpClient
+          public interface UserClient {
+            @PostExchange("/a")
+            EitherPath<UserError, UserDto> make(@RequestBody A a);
+
+            @PostExchange("/b")
+            EitherPath<UserError, UserDto> make(@RequestBody B b);
+          }
+          """);
     }
 
     @ParameterizedTest(name = "{0}")

@@ -25,34 +25,42 @@ import org.springframework.web.client.RestClientResponseException;
  * #repeatingUnsent}, which repeats an exchange only when its request never left, and only for a
  * copy given a policy for that.
  *
- * <p>An exchange is repeated before an error response is decoded. An error response is repeated
- * only when {@code retryOn} selects it, whatever the policy's predicate says. The policy sees it as
- * a failure whose cause is the response's exception and whose hint is the response's {@code
- * Retry-After}, so a policy given {@code delayFrom(RetryAfterHint::read)} waits as long as the
- * server asks. When the attempts run out on an error response, or an interrupt stops the retry
- * after one, the last response is thrown as the exchange threw it, and the client decodes it as it
- * decodes any. So is one a retry listener stops the retry with, by rethrowing the event's failure.
- * Every other failure the exchange throws is repeated as the policy's predicate says, which {@link
- * HkjHttpClients#isTransportFailure} narrows to a failure to reach the server or to read its
+ * <p>An error response is repeated only when {@code retryOn} selects it, whatever the policy's
+ * predicate says. The policy sees a selected one as a failure whose cause is the response's
+ * exception and whose hint is the response's {@code Retry-After}, so a policy given {@code
+ * delayFrom(RetryAfterHint::read)} waits as long as the server asks. When the attempts run out on
+ * an error response, or an interrupt stops the retry after one, the call ends on the last response.
+ * So it does on one a retry listener stops the retry with, by rethrowing the event's failure.
+ *
+ * <p>A {@code retryOn} over the raw response is asked before the response is decoded. The response
+ * the call ends on is then thrown as the exchange threw it, and the client decodes it as it decodes
+ * any. A {@link RetryOn} reads the error, so {@link #repeating(Supplier, ResponseErrorDecoder)}
+ * decodes each error response as it arrives, and hands the client what the last one decoded into.
+ * What a {@code RetryOn} throws ends the call, and is thrown as the rule threw it.
+ *
+ * <p>Every other failure the exchange throws is repeated as the policy's predicate says, which
+ * {@link HkjHttpClients#isTransportFailure} narrows to a failure to reach the server or to read its
  * answer. Nothing that reports an interrupt is repeated, whatever {@code retryOn} or the predicate
  * says, since a client may clear the interrupt status as it reports one: an {@code
  * InterruptedException} in its chain, or a bare {@code InterruptedIOException}, which is how Jetty
- * reports one. An error response that reports one is thrown as the exchange threw it.
+ * reports one. The call ends on an error response that reports one.
  */
 public final class ExchangeRetry {
 
   private static final ExchangeRetry NONE =
-      new ExchangeRetry(_ -> false, RetryPolicy.noRetry(), null);
+      new ExchangeRetry(_ -> false, null, RetryPolicy.noRetry());
 
   private final Predicate<? super ClientErrorResponse> retryOn;
+  private final @Nullable RetryOn byError;
   private final RetryPolicy policy;
   private final @Nullable RetryPolicy unsentPolicy;
 
   private ExchangeRetry(
       Predicate<? super ClientErrorResponse> retryOn,
-      RetryPolicy given,
-      @Nullable RetryPolicy givenUnsent) {
+      @Nullable RetryOn byError,
+      RetryPolicy given) {
     this.retryOn = retryOn;
+    this.byError = byError;
     // A reported interrupt stops the retry, and retryOn alone decides any other error response, so
     // the policy's predicate sees neither
     this.policy =
@@ -61,13 +69,19 @@ public final class ExchangeRetry {
                 !Causes.reportsInterrupt(failure)
                     && (failure instanceof SelectedResponse
                         || (!(failure instanceof RestClientResponseException)
+                            && !(failure instanceof Settled)
                             && given.shouldRetry(failure))));
+    this.unsentPolicy = null;
+  }
+
+  private ExchangeRetry(ExchangeRetry retry, RetryPolicy givenUnsent) {
+    this.retryOn = retry.retryOn;
+    this.byError = retry.byError;
+    this.policy = retry.policy;
     // The predicate given can narrow what was never sent, and never widen it
     this.unsentPolicy =
-        givenUnsent == null
-            ? null
-            : givenUnsent.retryIf(
-                failure -> HkjHttpClients.neverSent(failure) && givenUnsent.shouldRetry(failure));
+        givenUnsent.retryIf(
+            failure -> HkjHttpClients.neverSent(failure) && givenUnsent.shouldRetry(failure));
   }
 
   /**
@@ -86,22 +100,29 @@ public final class ExchangeRetry {
   static ExchangeRetry of(Predicate<? super ClientErrorResponse> retryOn, RetryPolicy policy) {
     return new ExchangeRetry(
         Objects.requireNonNull(retryOn, "retryOn must not be null"),
-        Objects.requireNonNull(policy, "policy must not be null"),
-        null);
+        null,
+        Objects.requireNonNull(policy, "policy must not be null"));
   }
 
   /**
-   * A retry that repeats as {@link #of(Predicate, RetryPolicy)}'s does, and repeats an exchange
-   * that is not safe to repeat as {@code unsentPolicy} says, when its request never left.
+   * A retry that repeats an exchange as {@code policy} says, and an error response that {@code
+   * retryOn} selects by the error it decodes into.
    */
-  static ExchangeRetry of(
-      Predicate<? super ClientErrorResponse> retryOn,
-      RetryPolicy policy,
-      RetryPolicy unsentPolicy) {
+  static ExchangeRetry of(RetryOn retryOn, RetryPolicy policy) {
+    Objects.requireNonNull(retryOn, "retryOn must not be null");
     return new ExchangeRetry(
-        Objects.requireNonNull(retryOn, "retryOn must not be null"),
-        Objects.requireNonNull(policy, "policy must not be null"),
-        Objects.requireNonNull(unsentPolicy, "unsentPolicy must not be null"));
+        response -> selects(retryOn, response, null),
+        retryOn,
+        Objects.requireNonNull(policy, "policy must not be null"));
+  }
+
+  /**
+   * This retry, which also repeats an exchange that is not safe to repeat, as {@code unsentPolicy}
+   * says, when its request never left.
+   */
+  ExchangeRetry whenUnsent(RetryPolicy unsentPolicy) {
+    return new ExchangeRetry(
+        this, Objects.requireNonNull(unsentPolicy, "unsentPolicy must not be null"));
   }
 
   /**
@@ -116,7 +137,30 @@ public final class ExchangeRetry {
    */
   public <T> Supplier<T> repeating(Supplier<T> exchange) {
     Objects.requireNonNull(exchange, "exchange must not be null");
-    return this == NONE ? exchange : () -> repeat(exchange);
+    return this == NONE ? exchange : () -> repeat(() -> attempt(exchange));
+  }
+
+  /**
+   * The exchange, repeated as this retry says, for a method whose error responses {@code decoder}
+   * decodes. Give the exchange this returns to the {@link HkjClientExchange} method that takes the
+   * same decoder, as a generated client does: a retry that has decoded an error response hands it
+   * the error. A retry whose {@code retryOn} reads the raw response never calls the decoder. Given
+   * {@link #repeating(Supplier)} instead, a {@link RetryOn} has no error to read.
+   *
+   * @param exchange makes the HTTP call; must not be null, and must not return null, as for {@link
+   *     #repeating(Supplier)}
+   * @param decoder decodes the method's error responses; must not be null
+   * @param <T> what the exchange returns
+   * @return an exchange that repeats {@code exchange} as this retry says
+   * @throws NullPointerException if any argument is null
+   */
+  public <T> Supplier<T> repeating(Supplier<T> exchange, ResponseErrorDecoder<?> decoder) {
+    Objects.requireNonNull(exchange, "exchange must not be null");
+    Objects.requireNonNull(decoder, "decoder must not be null");
+    RetryOn rule = byError;
+    return rule == null
+        ? repeating(exchange)
+        : () -> repeat(() -> attempt(exchange, rule, decoder));
   }
 
   /**
@@ -135,19 +179,21 @@ public final class ExchangeRetry {
     return unsent == null ? exchange : () -> Retry.execute(unsent, exchange);
   }
 
-  private <T> T repeat(Supplier<T> exchange) {
+  private <T> T repeat(Supplier<T> attempt) {
     try {
-      return Retry.execute(policy, () -> attempt(exchange));
+      return Retry.execute(policy, attempt);
     } catch (RetryExhaustedException e) {
       // The attempts ran out on a selected response, or an interrupt stopped the retry after one
       if (e.getCause() instanceof SelectedResponse selected) {
-        throw selected.response;
+        throw selected.last();
       }
       throw e;
     } catch (SelectedResponse escaped) {
       // The response reports an interrupt, or a listener rethrew the event's failure to stop the
       // retry
-      throw escaped.response;
+      throw escaped.last();
+    } catch (RuleFailure failure) {
+      throw asThrown(failure.thrown);
     }
   }
 
@@ -156,9 +202,105 @@ public final class ExchangeRetry {
       return exchange.get();
     } catch (RestClientResponseException e) {
       if (retryOn.test(HkjClientExchange.toErrorResponse(e))) {
-        throw new SelectedResponse(e);
+        throw new SelectedResponse(e, null);
       }
       throw e;
+    }
+  }
+
+  private static <T> T attempt(
+      Supplier<T> exchange, RetryOn rule, ResponseErrorDecoder<?> decoder) {
+    try {
+      return exchange.get();
+    } catch (RestClientResponseException e) {
+      Decoded decoded = Decoded.of(decoder, e);
+      if (selects(rule, HkjClientExchange.toErrorResponse(e), decoded.error)) {
+        throw new SelectedResponse(e, decoded);
+      }
+      throw decoded;
+    }
+  }
+
+  private static boolean selects(
+      RetryOn rule, ClientErrorResponse response, @Nullable Object error) {
+    try {
+      return rule.selects(response, error);
+    } catch (Throwable thrown) {
+      // An Error too, which the policy would repeat as it does any other failure
+      throw new RuleFailure(thrown);
+    }
+  }
+
+  /** Throws a failure held back from the policy as it was thrown, a checked one included. */
+  @SuppressWarnings("unchecked") // erased, so nothing is cast
+  private static <X extends Throwable> RuntimeException asThrown(Throwable thrown) throws X {
+    throw (X) thrown;
+  }
+
+  /**
+   * An outcome that ends the retry at once, whatever the policy's predicate says. It never leaves
+   * the client.
+   */
+  abstract static class Settled extends RuntimeException {
+
+    @Serial private static final long serialVersionUID = 1L;
+
+    Settled(Throwable cause) {
+      // Stackless, as the cause carries the trace
+      super(null, cause, false, false);
+    }
+  }
+
+  /** What a {@link RetryOn} threw. */
+  private static final class RuleFailure extends Settled {
+
+    @Serial private static final long serialVersionUID = 1L;
+
+    private final Throwable thrown;
+
+    RuleFailure(Throwable thrown) {
+      super(thrown);
+      this.thrown = thrown;
+    }
+  }
+
+  /**
+   * The error response a call ends on, with what it decoded into: the error, or what the decoder
+   * threw. {@link HkjClientExchange} takes the error from it. It belongs to one call, so the copy
+   * keeps no state.
+   */
+  static final class Decoded extends Settled {
+
+    @Serial private static final long serialVersionUID = 1L;
+
+    private final transient @Nullable Object error;
+    private final @Nullable Throwable undecodable;
+
+    private Decoded(
+        RestClientResponseException response,
+        @Nullable Object error,
+        @Nullable Throwable undecodable) {
+      super(response);
+      this.error = error;
+      this.undecodable = undecodable;
+    }
+
+    static Decoded of(ResponseErrorDecoder<?> decoder, RestClientResponseException response) {
+      try {
+        return new Decoded(response, HkjClientExchange.decoded(decoder, response), null);
+      } catch (Throwable undecodable) {
+        // Kept, not thrown, so that the policy does not take it for a failure of the exchange
+        return new Decoded(response, null, undecodable);
+      }
+    }
+
+    /** The error, or the decoder's exception, thrown as the client throws it with no retry. */
+    @SuppressWarnings("unchecked") // the method's own decoder gave it
+    <E> E error() {
+      if (undecodable != null) {
+        throw asThrown(undecodable);
+      }
+      return (E) Objects.requireNonNull(error);
     }
   }
 
@@ -173,11 +315,18 @@ public final class ExchangeRetry {
     @Serial private static final long serialVersionUID = 1L;
 
     private final RestClientResponseException response;
+    private final @Nullable Decoded decoded;
 
-    SelectedResponse(RestClientResponseException response) {
+    SelectedResponse(RestClientResponseException response, @Nullable Decoded decoded) {
       // Stackless, as a retry throws one each attempt: the cause carries the trace
       super(null, response, false, false);
       this.response = response;
+      this.decoded = decoded;
+    }
+
+    /** What the client is given when the call ends on this response. */
+    RuntimeException last() {
+      return decoded == null ? response : decoded;
     }
 
     @Override

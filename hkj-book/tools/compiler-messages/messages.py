@@ -1734,6 +1734,22 @@ record CircleDto(int radius) {}
 
 @GenerateMapping
 interface CircleMapping<T> extends MappingSpec<Circle, CircleDto> {}"""),
+        dict(id="type-parameter-of-the-enclosing-class",
+             heading="'X' names the type parameter 'T' of 'Y', the class it is nested in",
+             fragment="the class it is nested in",
+             meaning="The spec is nested in a generic class, and its pair names an inner class of that class without a type argument. Written alone, `Basket` means `Shop<C>.Basket`, and the generated `Impl`, which is outside `Shop`, has no `C`.",
+             fix="Write the type argument out, as `Shop<String>.Basket`, or as `Shop<S>.Basket` with a type parameter `S` that the spec declares and its pair names.",
+             rule=("The boundaries of a generic spec", "rules.md#generic-boundaries"),
+             code="""record Page<T>(T item) {}
+
+record PageDto<T>(T item) {}
+
+class Shop<C> {
+  class Basket {}
+
+  @GenerateMapping
+  interface BasketPageMapping extends MappingSpec<Page<Basket>, PageDto<Basket>> {}
+}"""),
         dict(id="abstract-leaf-needs-a-generic-spec",
              heading="abstract leaf 'x' needs a generic spec",
              fragment="needs a generic spec",

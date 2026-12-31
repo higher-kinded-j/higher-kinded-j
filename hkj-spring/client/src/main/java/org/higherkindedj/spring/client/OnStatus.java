@@ -41,6 +41,10 @@ public @interface OnStatus {
   /**
    * The HTTP status code this override applies to.
    *
+   * <p>One outside 100 to 999 is a compile error. One outside 400 to 599 is a warning, since
+   * Spring's {@code RestClient} treats such a response as a success, unless the application adds a
+   * status handler of its own.
+   *
    * @return the status code (e.g. {@code 404})
    */
   int value();

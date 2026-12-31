@@ -115,7 +115,7 @@ class ExchangeRetryTest {
     }
 
     private static ExchangeRetry unsent(RetryPolicy unsentPolicy) {
-      return ExchangeRetry.of(UNAVAILABLE, NO_RETRY, unsentPolicy);
+      return ExchangeRetry.of(UNAVAILABLE, NO_RETRY).whenUnsent(unsentPolicy);
     }
 
     @Test

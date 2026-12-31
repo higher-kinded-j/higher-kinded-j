@@ -30,6 +30,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import tools.jackson.databind.json.JsonMapper;
@@ -109,6 +110,22 @@ class FreePathReturnValueHandlerTest {
     verify(response).setStatus(HttpStatus.INTERNAL_SERVER_ERROR.value());
     printWriter.flush();
     assertThat(stringWriter.toString()).contains("\"success\":false");
+  }
+
+  @Test
+  @DisplayName("a program Spring Security refuses leaves with that exception, response untouched")
+  void refusalLeavesWithTheException() {
+    AccessDeniedException refusal = new AccessDeniedException("refused");
+    FreePath<IOKind.Witness, String> failing =
+        program(
+            () -> {
+              throw refusal;
+            });
+
+    assertThatThrownBy(
+            () -> handler.handleReturnValue(failing, returnType, mavContainer, webRequest))
+        .isSameAs(refusal);
+    verifyNoInteractions(response);
   }
 
   @Nested

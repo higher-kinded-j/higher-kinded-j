@@ -28,7 +28,10 @@ public class HkjClientProperties {
   /** Creates properties with no mappings configured. */
   public HkjClientProperties() {}
 
-  /** Global HTTP status code → error type (fully-qualified class name) mapping. */
+  /**
+   * Global HTTP status code → error type (fully-qualified class name) mapping. A status outside 100
+   * to 999 fails the context, and one outside 400 to 599 is logged as a warning.
+   */
   private Map<Integer, String> statusErrorMappings = new LinkedHashMap<>();
 
   /**

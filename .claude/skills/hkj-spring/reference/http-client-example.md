@@ -154,7 +154,7 @@ hkj:
 ```
 
 Precedence: `@OnStatus` (per method) beats the global mapping beats a variant's `@ErrorStatus` beats the
-declared type.
+declared type. In either, a status outside 100 to 999 is refused, and one outside 400 to 599 draws a warning.
 
 ---
 

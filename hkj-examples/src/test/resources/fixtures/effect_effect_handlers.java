@@ -6,8 +6,7 @@
 // one that shows the declaration. A snippet that declares its own copy shadows this one, and the
 // processor generates from that instead.
 //
-// The wiring example builds the generated `AppEffectsSupport.BoundSet` itself, as a reader does,
-// and the interpreting examples fold the composed program it writes, which `program` holds here.
+// The interpreting examples fold a composed program, which `program` holds here.
 //
 // NOTE: imports in a fixture serve the snippets it is spliced into. Spotless excludes
 // src/test/resources/fixtures so an "unused import" cleanup cannot break fixtures
@@ -155,11 +154,7 @@ class Fixture {
 
   private static Free<EitherFKind.Witness<ConsoleOpKind.Witness, DbOpKind.Witness>, String>
       composedProgram() {
-    var functor = AppEffectsSupport.functor(ConsoleOpFunctor.instance(), DbOpFunctor.instance());
-    var bounds =
-        new AppEffectsSupport.BoundSet(
-            ConsoleOpOps.boundTo(AppEffectsSupport.injectConsole(), functor),
-            DbOpOps.boundTo(AppEffectsSupport.injectDb(), functor));
+    var bounds = AppEffectsSupport.boundSet();
     return bounds
         .console()
         .readLine(Function.identity())
