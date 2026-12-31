@@ -141,6 +141,18 @@
  *       gives the JDK's {@code StructuredTaskScope.Joiner}
  * </ul>
  *
+ * <h2>0.8.0 Deprecation Migration</h2>
+ *
+ * <p>Rewrites usages of APIs deprecated in 0.7.0 for removal in 0.8.0 to their replacements. The
+ * recipes match the deprecated signatures, so run them while the project is on 0.7.x.
+ *
+ * <ul>
+ *   <li>{@code org.higherkindedj.openrewrite.MigrateDeprecationsTo0_8_0} - Runs all 0.8.0
+ *       deprecation migrations
+ *   <li>{@code org.higherkindedj.openrewrite.RenameVTaskContextRunToRunSafe} - {@code
+ *       VTaskContext.run()} to {@code runSafe()}, which does the same
+ * </ul>
+ *
  * <h2>Usage</h2>
  *
  * <pre>{@code

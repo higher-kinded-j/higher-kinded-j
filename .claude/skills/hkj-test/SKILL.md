@@ -26,7 +26,16 @@ hkj {
 }
 ```
 
-Without the plugin, or with Maven, add it by hand:
+With the HKJ Maven plugin, one setting in the plugin's `<configuration>` adds it in `test` scope at the plugin's version:
+
+```xml
+<!-- pom.xml, inside the hkj-maven-plugin -->
+<configuration>
+    <testAssertions>true</testAssertions>
+</configuration>
+```
+
+Without a plugin, add it by hand:
 
 ```kotlin
 // build.gradle.kts

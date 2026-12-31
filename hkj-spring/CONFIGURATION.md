@@ -778,8 +778,13 @@ maps an error type to a status; the client maps a status back to an error type.
 
 - **Type:** `Map<Integer, String>` (status code → fully-qualified error class name)
 - **Default:** Empty map
-- **Key:** HTTP status code (e.g. `404`)
+- **Key:** HTTP status code (e.g. `404`), from 400 to 599
 - **Value:** Fully-qualified class name of the error type to decode into
+- **Checked:** A key outside 100 to 999 fails the context at startup, so a typo such as `4004` is
+  reported: `hkj.client.status-error-mappings.4004 can never match: a status code is a three-digit
+  number from 100 to 999`. A key from 100 to 399 or from 600 to 999 is logged as a warning, since
+  Spring's `RestClient` does not treat such a response as an error. The entry then has no effect
+  unless the application adds its own status handler.
 - **Effect:** For a given method, a configured status whose type is **assignable** to that method's
   declared error type decodes into the subtype. A non-assignable mapping or an unmapped status
   decodes as it would with no mapping. A class that cannot be loaded, `java.lang.Void` or a

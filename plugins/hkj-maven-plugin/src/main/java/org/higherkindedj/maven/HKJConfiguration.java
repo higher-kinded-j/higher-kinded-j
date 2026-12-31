@@ -25,6 +25,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  *     <version>0.4.11</version>
  *     <preview>false</preview>
  *     <spring>false</spring>
+ *     <testAssertions>false</testAssertions>
  *     <skills>false</skills>
  *     <skillsDirs>
  *         <skillsDir>.claude/skills</skillsDir>
@@ -44,6 +45,7 @@ record HKJConfiguration(
     String version,
     boolean preview,
     boolean spring,
+    boolean testAssertions,
     boolean skills,
     boolean pathTypeMismatch,
     List<String> skillsDirs) {
@@ -72,7 +74,7 @@ record HKJConfiguration(
   /** A configuration that installs the skills into the default folder. */
   HKJConfiguration(
       String version, boolean preview, boolean spring, boolean skills, boolean pathTypeMismatch) {
-    this(version, preview, spring, skills, pathTypeMismatch, DEFAULT_SKILLS_DIRS);
+    this(version, preview, spring, false, skills, pathTypeMismatch, DEFAULT_SKILLS_DIRS);
   }
 
   /**
@@ -88,11 +90,13 @@ record HKJConfiguration(
             .orElseGet(() -> pluginVersion(BUNDLED_VERSION, nonBlank(plugin.getVersion())));
     boolean preview = readBoolean(config, "preview", false);
     boolean spring = readBoolean(config, "spring", false);
+    boolean testAssertions = readBoolean(config, "testAssertions", false);
     boolean skills = readBoolean(config, "skills", false);
     boolean pathTypeMismatch = readBoolean(config, "pathTypeMismatch", true);
     List<String> skillsDirs = readSkillsDirs(config);
 
-    return new HKJConfiguration(version, preview, spring, skills, pathTypeMismatch, skillsDirs);
+    return new HKJConfiguration(
+        version, preview, spring, testAssertions, skills, pathTypeMismatch, skillsDirs);
   }
 
   /**

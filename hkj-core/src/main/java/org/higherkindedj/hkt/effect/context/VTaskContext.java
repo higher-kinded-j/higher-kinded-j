@@ -419,7 +419,8 @@ public final class VTaskContext<A> {
    *
    * @return a Try containing the result or exception
    * @deprecated since 0.7.0, scheduled for removal in 0.8.0: call {@link #runSafe()}. On every
-   *     Effect Path {@code run()} hands back what the Path holds, where this one runs the task.
+   *     Effect Path {@code run()} hands back what the Path holds, where this one runs the task. The
+   *     {@code MigrateDeprecationsTo0_8_0} recipe in {@code hkj-openrewrite} renames each call.
    */
   @Deprecated(since = "0.7.0", forRemoval = true)
   public Try<A> run() {

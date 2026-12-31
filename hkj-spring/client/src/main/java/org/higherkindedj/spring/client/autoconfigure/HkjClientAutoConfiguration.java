@@ -4,6 +4,8 @@ package org.higherkindedj.spring.client.autoconfigure;
 
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.spring.client.JsonResponseErrorDecoderFactory;
 import org.higherkindedj.spring.client.ResponseErrorDecoderFactory;
@@ -30,6 +32,8 @@ import tools.jackson.databind.json.JsonMapper;
 @ConditionalOnClass({JsonMapper.class, RestClient.class})
 @EnableConfigurationProperties(HkjClientProperties.class)
 public class HkjClientAutoConfiguration implements BeanClassLoaderAware {
+
+  private static final Log log = LogFactory.getLog(HkjClientAutoConfiguration.class);
 
   /** Creates the auto-configuration; Spring Boot instantiates it. */
   public HkjClientAutoConfiguration() {}
@@ -58,10 +62,35 @@ public class HkjClientAutoConfiguration implements BeanClassLoaderAware {
   }
 
   private Map<Integer, Class<?>> resolveStatusErrorTypes(HkjClientProperties properties) {
+    properties
+        .getStatusErrorMappings()
+        .keySet()
+        .forEach(HkjClientAutoConfiguration::requireMatchableStatus);
     return properties.getStatusErrorMappings().entrySet().stream()
         .collect(
             Collectors.toUnmodifiableMap(
                 Map.Entry::getKey, entry -> resolveErrorType(entry.getKey(), entry.getValue())));
+  }
+
+  /**
+   * Refuses a configured status outside 100 to 999, which no response carries, and warns of one
+   * outside 400 to 599, which only a status handler of the application's own makes an error. The
+   * processor holds an {@code @OnStatus} to the same rule.
+   */
+  private static void requireMatchableStatus(int status) {
+    if (status < 100 || status > 999) {
+      throw new IllegalStateException(
+          "hkj.client.status-error-mappings."
+              + status
+              + " can never match: a status code is a three-digit number from 100 to 999");
+    }
+    if (status < 400 || status > 599) {
+      log.warn(
+          "hkj.client.status-error-mappings."
+              + status
+              + " has no effect unless the application adds its own status handler: Spring's"
+              + " RestClient treats only 400 to 599 as errors.");
+    }
   }
 
   /**

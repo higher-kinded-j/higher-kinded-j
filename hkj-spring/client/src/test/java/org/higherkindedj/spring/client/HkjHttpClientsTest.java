@@ -17,6 +17,7 @@ import java.lang.reflect.Proxy;
 import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 import org.higherkindedj.spring.client.ExchangeRetryTest.Exchange;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -207,7 +208,13 @@ class HkjHttpClientsTest {
     assertThatThrownBy(() -> HkjHttpClients.withRetry(null, UNAVAILABLE, THREE_TIMES))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("client must not be null");
-    assertThatThrownBy(() -> HkjHttpClients.withRetry(client, null, THREE_TIMES))
+    assertThatThrownBy(
+            () ->
+                HkjHttpClients.withRetry(
+                    client, (Predicate<ClientErrorResponse>) null, THREE_TIMES))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("retryOn must not be null");
+    assertThatThrownBy(() -> HkjHttpClients.withRetry(client, (RetryOn) null, THREE_TIMES))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("retryOn must not be null");
     assertThatThrownBy(() -> HkjHttpClients.withRetry(client, UNAVAILABLE, null))

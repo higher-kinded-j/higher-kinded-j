@@ -57,6 +57,7 @@ import java.util.stream.StreamSupport;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Filer;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
@@ -624,6 +625,39 @@ class ProcessorArchitectureRules {
                 + " keepsParameterNames instead, which answer for an element the compiler cannot"
                 + " place")
         .isEqualTo(Set.of("ProcessorUtils.fileOf"));
+  }
+
+  /**
+   * Only the shared lookup reads a record component's accessor.
+   *
+   * <p>For a record read from its class file, {@code RecordComponentElement.getAccessor()} can
+   * return a bridge method when the accessor implements an interface method with another erased
+   * return type, losing whatever an explicit accessor declares inside its own return type. {@code
+   * ProcessorUtils.accessorOf} reads the accessor from the record's enclosed elements, which omit
+   * bridges, and falls back to {@code getAccessor()} only where javac hides the record's members.
+   * Collecting the callers rather than forbidding the rest also fails the rule if it stops seeing
+   * the one caller it allows.
+   */
+  @Test
+  @DisplayName("Only ProcessorUtils.accessorOf should read a record component's accessor")
+  void only_processor_utils_should_read_a_record_components_accessor() {
+    Set<String> askers =
+        StreamSupport.stream(classes.spliterator(), false)
+            .flatMap(ProcessorArchitectureRules::callsAndReferencesFrom)
+            .filter(
+                access ->
+                    access.getTarget().getOwner().isAssignableTo(RecordComponentElement.class))
+            .filter(access -> access.getTarget().getName().equals("getAccessor"))
+            .map(
+                access ->
+                    access.getOriginOwner().getSimpleName() + "." + access.getOrigin().getName())
+            .collect(Collectors.toSet());
+
+    assertThat(askers)
+        .as(
+            "call ProcessorUtils.accessorOf instead, which skips bridge methods on records read"
+                + " from class files")
+        .isEqualTo(Set.of("ProcessorUtils.accessorOf"));
   }
 
   /**

@@ -14,11 +14,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Selective;
@@ -30,9 +30,6 @@ import org.higherkindedj.hkt.list.ListTraverse;
 import org.higherkindedj.hkt.optional.OptionalKind;
 import org.higherkindedj.hkt.optional.OptionalKindHelper;
 import org.higherkindedj.hkt.optional.OptionalTraverse;
-import org.higherkindedj.hkt.state.State;
-import org.higherkindedj.hkt.state.StateTuple;
-import org.higherkindedj.hkt.trampoline.Trampoline;
 import org.higherkindedj.hkt.tuple.Tuple2;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Traversal;
@@ -1108,8 +1105,9 @@ public final class Traversals {
    * Traverse a list, stopping when a predicate is met. Elements after the stopping point are left
    * unchanged.
    *
-   * <p>This implementation uses the State monad to track whether we've stopped, making it purely
-   * functional, referentially transparent, and thread-safe.
+   * <p>{@code stopCondition} and then {@code f} run on each element in turn, up to the stopping
+   * point. Under an applicative that stops at a failure, as {@link #traverseList} describes,
+   * neither runs on the elements after the first one that fails.
    *
    * <p>Example:
    *
@@ -1139,92 +1137,18 @@ public final class Traversals {
           final Function<? super A, ? extends Kind<F, A>> f,
           final Selective<F> selective) {
 
-    // Create a stateful function that tracks whether we've stopped
-    final Function<A, State<Boolean, Kind<F, A>>> statefulF =
-        a ->
-            State.<Boolean, Boolean>inspect(stopped -> stopped || stopCondition.test(a))
-                .flatMap(
-                    shouldStop -> {
-                      if (shouldStop) {
-                        return State.set(true).map(_ -> selective.of(a));
-                      } else {
-                        return State.pure(f.apply(a));
-                      }
-                    });
-
-    // Map each element through the stateful function
-    final List<State<Boolean, Kind<F, A>>> statefulComputations =
-        list.stream().map(statefulF).collect(Collectors.toList());
-
-    // Sequence the stateful computations
-    final State<Boolean, List<Kind<F, A>>> sequencedState = sequenceStateList(statefulComputations);
-
-    // Run the state computation (initial state: false = not stopped)
-    final StateTuple<Boolean, List<Kind<F, A>>> result = sequencedState.run(false);
-
-    // Now sequence the effects within F
-    final List<Kind<F, A>> effectsList = result.value();
-    return traverseList(effectsList, Function.identity(), selective);
-  }
-
-  /**
-   * Sequences a list of State computations into a State of a list.
-   *
-   * <p>This implementation uses {@link Trampoline} for stack safety whilst maintaining functional
-   * purity. The previous imperative loop implementation has been replaced with a tail-recursive
-   * algorithm executed via Trampoline, preventing {@code StackOverflowError} with arbitrarily large
-   * lists whilst preserving referential transparency.
-   *
-   * <p>The naive functional approach using {@code Stream.reduce} with {@code flatMap} creates
-   * deeply nested closures that cause {@code StackOverflowError} with large lists (>1000 elements).
-   * Trampoline eliminates this issue by converting recursion into iteration.
-   *
-   * @param states List of State computations to sequence
-   * @param <S> The state type
-   * @param <A> The value type
-   * @return A State computation that produces a list of all values
-   */
-  static <S, A> State<S, List<A>> sequenceStateList(final List<State<S, A>> states) {
-    return State.of(
-        initialState -> {
-          final List<A> resultList = new ArrayList<>(states.size());
-          final Trampoline<StateTuple<S, List<A>>> trampoline =
-              sequenceStateListTrampoline(states, 0, initialState, resultList);
-          return trampoline.run();
-        });
-  }
-
-  /**
-   * Tail-recursive helper for sequencing State computations using Trampoline.
-   *
-   * <p>This method processes the list of State computations recursively, building up the result
-   * list and threading state through. Each recursive call is wrapped in {@link Trampoline#defer} to
-   * ensure stack safety.
-   *
-   * @param states The list of State computations to sequence
-   * @param index The current index in the list
-   * @param currentState The current state value
-   * @param resultList The accumulated list of results (mutated for efficiency)
-   * @param <S> The state type
-   * @param <A> The value type
-   * @return A Trampoline that will produce the final StateTuple when run
-   */
-  private static <S, A> Trampoline<StateTuple<S, List<A>>> sequenceStateListTrampoline(
-      final List<State<S, A>> states,
-      final int index,
-      final S currentState,
-      final List<A> resultList) {
-    // Base case: processed all states
-    if (index >= states.size()) {
-      return Trampoline.done(new StateTuple<>(resultList, currentState));
-    }
-
-    // Recursive case: process next state
-    final StateTuple<S, A> result = states.get(index).run(currentState);
-    resultList.add(result.value());
-
-    return Trampoline.defer(
-        () -> sequenceStateListTrampoline(states, index + 1, result.state(), resultList));
+    // traverseList runs this on the elements in order, so each one sees the flag the last one left
+    final AtomicBoolean stopped = new AtomicBoolean();
+    return traverseList(
+        list,
+        a -> {
+          if (stopped.get() || stopCondition.test(a)) {
+            stopped.set(true);
+            return selective.of(a);
+          }
+          return f.apply(a);
+        },
+        selective);
   }
 
   /**

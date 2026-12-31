@@ -32,6 +32,7 @@ class RecipeCatalogTest {
         "org.higherkindedj.openrewrite.MigrateDeprecationsTo0_5_0",
         "org.higherkindedj.openrewrite.MigrateDeprecationsTo0_6_0",
         "org.higherkindedj.openrewrite.MigrateDeprecationsTo0_7_0",
+        "org.higherkindedj.openrewrite.MigrateDeprecationsTo0_8_0",
         "org.higherkindedj.openrewrite.AddPathFamily",
       })
   void compositeRecipeLoadsAndValidates(String recipeName) {
@@ -59,6 +60,7 @@ class RecipeCatalogTest {
             "org.higherkindedj.openrewrite.MigrateDeprecationsTo0_5_0",
             "org.higherkindedj.openrewrite.MigrateDeprecationsTo0_6_0",
             "org.higherkindedj.openrewrite.MigrateDeprecationsTo0_7_0",
+            "org.higherkindedj.openrewrite.MigrateDeprecationsTo0_8_0",
             "org.higherkindedj.openrewrite.AddPathFamily",
             "org.higherkindedj.openrewrite.RenameStateTKindNarrowK",
             "org.higherkindedj.openrewrite.RenameKindValidatorNarrowWithPattern",
@@ -67,7 +69,8 @@ class RecipeCatalogTest {
             "org.higherkindedj.openrewrite.RenameTryFoldFailureFirst",
             "org.higherkindedj.openrewrite.ReplaceNaturalTransformationWithNatural",
             "org.higherkindedj.openrewrite.RenameWriterPathListenToTell",
-            "org.higherkindedj.openrewrite.MoveHttpHeaderCarrierToHttpPackage");
+            "org.higherkindedj.openrewrite.MoveHttpHeaderCarrierToHttpPackage",
+            "org.higherkindedj.openrewrite.RenameVTaskContextRunToRunSafe");
   }
 
   @Test

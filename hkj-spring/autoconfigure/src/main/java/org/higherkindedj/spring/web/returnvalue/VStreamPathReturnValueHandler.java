@@ -427,7 +427,9 @@ public class VStreamPathReturnValueHandler
                           output, () -> recordAborted("ClientDisconnected", elementCount.get()));
                       settle(() -> deferredResult.setResult(null));
                     } catch (Throwable writeError) {
-                      log.error("Failed to write error response", writeError);
+                      if (!SecurityRefusal.is(writeError)) {
+                        log.error("Failed to write error response", writeError);
+                      }
                       if (output != null) {
                         output.abort();
                       }
