@@ -255,7 +255,7 @@ public class FoldProcessor extends AbstractProcessor {
                     processingEnv.getElementUtils(),
                     written,
                     recordElement.getTypeParameters(),
-                    Stream.of(component.getAccessor())))
+                    Stream.of(ProcessorUtils.accessorOf(component))))
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
             .addSuperinterface(foldTypeName)
             .addMethod(foldMap.build());

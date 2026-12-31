@@ -930,6 +930,26 @@ public final class ProcessorUtils {
   }
 
   /**
+   * The accessor a record declares for a component, explicit or implicit. Not {@code
+   * RecordComponentElement.getAccessor()}: for a record read from its class file, as Gradle's
+   * incremental build hands over an unchanged one, javac answers that with the first method of the
+   * component's name, which is a bridge method where the accessor implements an interface method
+   * with another erased return type. The bridge returns the erased type, so whatever the accessor
+   * declares inside its own is lost. javac leaves a bridge out of a type's enclosed elements. Where
+   * javac hides the record's members, only its own answer is left.
+   *
+   * @param component the record component
+   * @return the method the record itself declares
+   */
+  public static ExecutableElement accessorOf(RecordComponentElement component) {
+    return ElementFilter.methodsIn(component.getEnclosingElement().getEnclosedElements()).stream()
+        .filter(method -> method.getSimpleName().equals(component.getSimpleName()))
+        .filter(method -> method.getParameters().isEmpty())
+        .findFirst()
+        .orElseGet(component::getAccessor);
+  }
+
+  /**
    * The accessors of a record's components, in declaration order; none for a type that is not a
    * record.
    *
@@ -938,7 +958,7 @@ public final class ProcessorUtils {
    * @since 0.6.0
    */
   public static Stream<ExecutableElement> accessorsOf(TypeElement record) {
-    return record.getRecordComponents().stream().map(RecordComponentElement::getAccessor);
+    return record.getRecordComponents().stream().map(ProcessorUtils::accessorOf);
   }
 
   /**

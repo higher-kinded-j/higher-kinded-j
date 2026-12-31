@@ -175,7 +175,7 @@ public class GetterProcessor extends AbstractProcessor {
                     processingEnv.getElementUtils(),
                     List.of(component.asType(), recordElement.asType()),
                     recordElement.getTypeParameters(),
-                    Stream.of(component.getAccessor())))
+                    Stream.of(ProcessorUtils.accessorOf(component))))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(getterTypeName);
 
