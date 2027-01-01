@@ -1,6 +1,6 @@
 ---
 name: hkj-test
-description: "Write tests against Higher-Kinded-J types with hkj-test: AssertJ assertions such as assertThatEither, assertThatMaybe, assertThatTry, assertThatIO, assertThatVTask, assertThatVStream, assertThatLazy, assertThatValidated, assertThatNonEmptyList, assertThatEitherOrBoth, assertThatReader, assertThatWriter, assertThatStateTuple, assertThatFree and assertThatEitherF; transformer assertions (assertThatEitherT, assertThatMaybeT, assertThatOptionalT, assertThatReaderT, assertThatStateT, assertThatWriterT); Kind-narrowing wrappers (List, OptionalKind, Stream, Id); Path and context assertions (VTaskPath, VStreamPath, VTaskContext, VResultPath); validation-accumulation and FieldError path assertions (assertThatFieldError, assertThatErrorEnvelope); optic and mapping laws (IsoLaws, LensLaws, PrismLaws, AffineLaws, TraversalLaws, ValidatedPrismLaws, MappingLaws); SteppableClock for deterministic time with TimeSource; JEP 511 module imports; the AssertContract pattern for testing custom AssertJ assertions"
+description: "Write tests against Higher-Kinded-J types with hkj-test: AssertJ assertions such as assertThatEither, assertThatMaybe, assertThatTry, assertThatIO, assertThatVTask, assertThatVStream, assertThatLazy, assertThatValidated, assertThatNonEmptyList, assertThatEitherOrBoth, assertThatReader, assertThatWriter, assertThatStateTuple, assertThatFree and assertThatEitherF; transformer assertions (assertThatEitherT, assertThatMaybeT, assertThatOptionalT, assertThatReaderT, assertThatStateT, assertThatWriterT); Kind-narrowing wrappers (List, OptionalKind, Stream, Id); Path and context assertions (VTaskPath, VStreamPath, VTaskContext, VResultPath); validation-accumulation and FieldError path assertions (assertThatFieldError, assertThatErrorEnvelope); type class laws (FunctorLaws, ApplicativeLaws, SelectiveLaws, MonadLaws, MonadErrorLaws, TraverseLaws, BifunctorLaws, KindHelperLaws); optic and mapping laws (IsoLaws, LensLaws, PrismLaws, AffineLaws, TraversalLaws, ValidatedPrismLaws, MappingLaws); SteppableClock for deterministic time with TimeSource; JEP 511 module imports; the AssertContract pattern for testing custom AssertJ assertions"
 ---
 
 # Higher-Kinded-J Test Assertions
@@ -315,6 +315,61 @@ assertThatFree(chained).isFlatMapped();
 
 assertThatEitherF(EitherF.left(maybeKind)).isLeft();
 ```
+
+---
+
+## Type Class Law Harness
+
+Package `org.higherkindedj.hkt.laws` ships one final class of static asserts per type class, for checking that an instance you wrote, or one the library ships, keeps its laws. Each check takes the instance, a few values and the equality to compare with. A failure names the violated law with the offending values.
+
+| Type class | Class | Asserts |
+|------------|-------|---------|
+| `Functor<F>` | `FunctorLaws` | `assertIdentity`, `assertComposition` |
+| `Applicative<F>` | `ApplicativeLaws` | `assertIdentity`, `assertHomomorphism`, `assertInterchange`, `assertComposition`, `assertLazyMap2` |
+| `Selective<F>` | `SelectiveLaws` | `assertLeftPure`, `assertRightPure`, `assertIfSTrue`, `assertIfSFalse`, `assertWhenSFalse` |
+| `Monad<F>` | `MonadLaws` | `assertLeftIdentity`, `assertRightIdentity`, `assertAssociativity` |
+| `MonadError<F, E>` | `MonadErrorLaws` | `assertRecovery`, `assertSuccessPassthrough`, `assertLeftZero` |
+| `Traverse<F>` | `TraverseLaws` | `assertIdentity` |
+| `Bifunctor<F>` | `BifunctorLaws` | `assertIdentity`, `assertComposition`, `assertFirstConsistency`, `assertSecondConsistency` |
+| A `widen` and `narrow` pair | `KindHelperLaws` | `assertRoundTrip`, `assertIdempotency`, `assertEdgeCases` |
+
+`KindEquivalence.byEqualsAfter` builds the equality from a function that narrows both sides, or runs them. Two `IO` values are never `equals`, so the check for `IO` runs both and compares what they give.
+
+<!-- verify -->
+```java
+import org.higherkindedj.hkt.assertions.KindEquivalence;
+import org.higherkindedj.hkt.laws.FunctorLaws;
+
+class FunctorLawsTest {
+
+    @Test
+    void maybeFunctorIsLawful() {
+        Functor<MaybeKind.Witness> functor = Instances.functor(maybe());
+        BiPredicate<Kind<MaybeKind.Witness, ?>, Kind<MaybeKind.Witness, ?>> same =
+            KindEquivalence.byEqualsAfter(MAYBE::narrow);
+
+        // A just and a nothing: the laws must hold on both.
+        Kind<MaybeKind.Witness, Integer> just = MAYBE.widen(Maybe.just(42));
+        Kind<MaybeKind.Witness, Integer> nothing = MAYBE.widen(Maybe.nothing());
+        for (Kind<MaybeKind.Witness, Integer> fa : List.of(just, nothing)) {
+            FunctorLaws.assertIdentity(functor, fa, same);
+            FunctorLaws.assertComposition(functor, fa, n -> n + 1, n -> "GBP " + n, same);
+        }
+    }
+
+    @Test
+    void ioFunctorIsLawful() {
+        Functor<IOKind.Witness> functor = Instances.functor(io());
+        Kind<IOKind.Witness, Integer> price = IO_OP.widen(IO.delay(() -> 42));
+        BiPredicate<Kind<IOKind.Witness, ?>, Kind<IOKind.Witness, ?>> sameResult =
+            KindEquivalence.byEqualsAfter(kind -> IO_OP.narrow(kind).unsafeRunSync());
+
+        FunctorLaws.assertIdentity(functor, price, sameResult);
+    }
+}
+```
+
+Two differ from the rest: `BifunctorLaws` takes an equality over `Kind2`, and `KindHelperLaws` takes a `widen` and a `narrow`, and no equality.
 
 ---
 
