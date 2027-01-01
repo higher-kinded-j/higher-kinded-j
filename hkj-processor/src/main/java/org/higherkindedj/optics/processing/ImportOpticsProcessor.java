@@ -114,7 +114,7 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   private final Set<String> brought = new HashSet<>();
 
   /** The classes the importers read this round generate (see {@link #companionNames}). */
-  private Set<String> companions = Set.of();
+  private final Set<String> companions = new HashSet<>();
 
   /** The traversal generators on the processor path, loaded once. */
   private final List<TraversableGenerator> generators = new ArrayList<>();
@@ -155,7 +155,8 @@ public class ImportOpticsProcessor extends AbstractProcessor {
       return true;
     }
     List<Element> importers = unprocessed.stream().map(key -> key.in(elements)).toList();
-    companions = Set.copyOf(companionNames(importers));
+    companions.clear();
+    companions.addAll(companionNames(importers));
     WaitingImporters waiting = waitingImporters();
     for (Element element : importers) {
       // ImportOptics is not @Inherited, so every element met carries it itself.
