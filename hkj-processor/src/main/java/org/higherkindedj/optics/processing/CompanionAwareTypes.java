@@ -3,6 +3,8 @@
 package org.higherkindedj.optics.processing;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.TypeElement;
@@ -30,17 +32,29 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  *
  * @param types the compiler's type utilities
  * @param generated whether a type is a class an importer generates and has not written yet
+ * @param comparison a declaration answer common to both relations, or empty to ask javac
  */
-record CompanionAwareTypes(Types types, Predicate<TypeMirror> generated) implements Types {
+record CompanionAwareTypes(
+    Types types,
+    Predicate<TypeMirror> generated,
+    BiFunction<TypeMirror, TypeMirror, Optional<Boolean>> comparison)
+    implements Types {
+  CompanionAwareTypes(Types types, Predicate<TypeMirror> generated) {
+    this(types, generated, (from, to) -> Optional.empty());
+  }
 
   @Override
   public boolean isSubtype(TypeMirror type, TypeMirror supertype) {
-    return settles(type, supertype) ? takes(supertype, type) : types.isSubtype(type, supertype);
+    return settles(type, supertype)
+        ? takes(supertype, type)
+        : comparison.apply(type, supertype).orElseGet(() -> types.isSubtype(type, supertype));
   }
 
   @Override
   public boolean isAssignable(TypeMirror type, TypeMirror target) {
-    return settles(type, target) ? takes(target, type) : types.isAssignable(type, target);
+    return settles(type, target)
+        ? takes(target, type)
+        : comparison.apply(type, target).orElseGet(() -> types.isAssignable(type, target));
   }
 
   /** Whether one type is a generated class, and the other a type its name can be held against. */
