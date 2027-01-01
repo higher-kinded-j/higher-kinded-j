@@ -803,11 +803,12 @@ hkj:
 **Precedence (highest first):**
 
 1. A method's own `@OnStatus(value = ..., error = ...)` annotation
-2. `hkj.client.status-error-mappings` (when the mapped type is assignable to the declared error type)
-3. The one variant of a sealed declared error type whose `@ErrorStatus` declares the status, where
+2. A `ResponseErrorDecoder<E>` bean for the method's declared error type
+3. `hkj.client.status-error-mappings` (when the mapped type is assignable to the declared error type)
+4. The one variant of a sealed declared error type whose `@ErrorStatus` declares the status, where
    Jackson cannot read the declared type itself (see
    [Shared Error Statuses](HTTP_CLIENT.md#shared-error-statuses-errorstatus))
-4. The method's declared error type
+5. The method's declared error type
 
 So a per-method `@OnStatus` always wins over the global map, and the global map only ever narrows to
 a subtype of what the method already declares: it never widens or changes the declared error channel.

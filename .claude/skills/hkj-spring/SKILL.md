@@ -756,7 +756,7 @@ public sealed interface AppError {
 
 ### Overriding status -> error type
 
-Precedence: **per-method `@OnStatus` > global `hkj.client.status-error-mappings` > the one variant whose `@ErrorStatus` declares the status > the declared type.**
+Precedence: **per-method `@OnStatus` > a `ResponseErrorDecoder<E>` bean for the declared type > global `hkj.client.status-error-mappings` > the one variant whose `@ErrorStatus` declares the status > the declared type.**
 
 ```java
 @GetExchange("/{id}")
@@ -775,7 +775,7 @@ hkj:                                       # the client analogue of hkj.web.erro
 
 A status outside 100 to 999 is refused, by the processor in an `@OnStatus` and at startup in the configuration: `@OnStatus(4004) can never match`. One from 100 to 399 or from 600 to 999 draws a warning, since Spring's `RestClient` treats only 400 to 599 as errors: it has no effect unless the application adds its own status handler. Use a status from 400 to 599.
 
-Wholesale: define a `ResponseErrorDecoder` / `ResponseErrorDecoderFactory` bean (e.g. for a non-HKJ server that does not emit the envelope). Without one, an undecodable body raises `ResponseErrorDecodeException`, unless the error type is `Unit`, whose body the default decoder never reads, or its `@OnUndecodable` method gives an error for it. A custom decoder decides for itself; the method is asked only where it throws `ResponseErrorDecodeException`.
+For a server whose errors do not fit, define a `ResponseErrorDecoder<E>` bean for one error type or a `ResponseErrorDecoderFactory` bean for every client. Without one, an undecodable body raises `ResponseErrorDecodeException`, unless the error type is `Unit`, whose body the default decoder never reads, or its `@OnUndecodable` method gives an error for it. A custom decoder decides for itself; the method is asked only where it throws `ResponseErrorDecodeException`.
 
 ### Resilience, Retry-After, SSE
 

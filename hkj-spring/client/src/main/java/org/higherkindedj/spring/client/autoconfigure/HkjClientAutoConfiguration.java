@@ -11,6 +11,7 @@ import org.higherkindedj.spring.client.JsonResponseErrorDecoderFactory;
 import org.higherkindedj.spring.client.ResponseErrorDecoderFactory;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.BeanClassLoaderAware;
+import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -48,17 +49,22 @@ public class HkjClientAutoConfiguration implements BeanClassLoaderAware {
   /**
    * Default decoder factory backed by the application's Jackson mapper, applying any global {@code
    * hkj.client.status-error-mappings} and the {@code @ErrorStatus} of a sealed error type's
-   * variants. Replaceable by defining your own {@link ResponseErrorDecoderFactory} bean.
+   * variants. An error type with a {@link org.higherkindedj.spring.client.ResponseErrorDecoder}
+   * bean of its own decodes with that bean instead. Replaceable as a whole by defining your own
+   * {@link ResponseErrorDecoderFactory} bean.
    *
    * @param jsonMapper the application's Jackson 3.x mapper
    * @param properties the client configuration
+   * @param beans where an error type's own decoder bean is looked up
    * @return the default decoder factory
    */
   @Bean
   @ConditionalOnMissingBean
   public ResponseErrorDecoderFactory hkjResponseErrorDecoderFactory(
-      JsonMapper jsonMapper, HkjClientProperties properties) {
-    return new JsonResponseErrorDecoderFactory(jsonMapper, resolveStatusErrorTypes(properties));
+      JsonMapper jsonMapper, HkjClientProperties properties, ListableBeanFactory beans) {
+    return new BeanFirstResponseErrorDecoderFactory(
+        beans,
+        new JsonResponseErrorDecoderFactory(jsonMapper, resolveStatusErrorTypes(properties)));
   }
 
   private Map<Integer, Class<?>> resolveStatusErrorTypes(HkjClientProperties properties) {

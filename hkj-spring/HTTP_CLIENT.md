@@ -166,8 +166,9 @@ public interface ResponseErrorDecoderFactory {
 }
 ```
 
-The default bean is `JsonResponseErrorDecoderFactory`, backed by the application's Jackson
-`JsonMapper`. It expects the server envelope `{"success": false, "error": <E>}` and deserialises
+The default factory uses a `ResponseErrorDecoder<E>` bean for the declared error type if one exists.
+Otherwise it uses `JsonResponseErrorDecoderFactory`, backed by the application's Jackson
+`JsonMapper`. The JSON decoder expects the server envelope `{"success": false, "error": <E>}` and deserialises
 `<E>`. A concrete error type decodes with no annotations; a sealed `DomainError` hierarchy needs a
 closed `@JsonTypeInfo`/`@JsonSubTypes` discriminator (see
 [Jackson Serialisation](JACKSON_SERIALIZATION.md#client-side-deserialisation-hkjhttpclient)), or
@@ -200,9 +201,9 @@ given only a status that enum names. A component of any other type fails the dec
 **Talking to non-HKJ servers.** The default decoder binds a body with no `error` node whole. For an
 empty body, or one that does not bind, it raises `ResponseErrorDecodeException`, for any error type
 but `Unit`. Where only some responses are like that, an
-[`@OnUndecodable`](#undecodable-bodies-onundecodable) method is enough. Otherwise register a custom
-`ResponseErrorDecoder` (or a whole `ResponseErrorDecoderFactory` bean, replacing the default) that
-maps the status and body to your error type. Each failure is presented to the decoder as a
+[`@OnUndecodable`](#undecodable-bodies-onundecodable) method is enough. Otherwise register a
+`ResponseErrorDecoder<E>` bean for that error type, or a `ResponseErrorDecoderFactory` bean
+to replace the default for every client. Each failure is presented to the decoder as a
 `ClientErrorResponse` record exposing the status (`statusValue()`), headers, body, and a parsed
 `retryAfter()`. A custom decoder that throws for a body it cannot read keeps the `Retry-After` by
 building the exception from the response, `new ResponseErrorDecodeException(response, cause)`.
@@ -349,7 +350,8 @@ a status outside 100 to 999. A status from 100 to 399 or from 600 to 999 is logg
 rule for `@OnStatus`. Full key reference:
 [CONFIGURATION.md](CONFIGURATION.md#hkjclientstatus-error-mappings).
 
-**Precedence (highest first):** `@OnStatus` (per-method) → `hkj.client.status-error-mappings`
+**Precedence (highest first):** `@OnStatus` (per-method) → a `ResponseErrorDecoder<E>` bean for the
+declared type → `hkj.client.status-error-mappings`
 (global) → the one variant whose [`@ErrorStatus`](#shared-error-statuses-errorstatus) declares the
 status → the method's declared error type. The global map only ever narrows to a subtype of what
 the method already declares; it never changes the declared error channel.
