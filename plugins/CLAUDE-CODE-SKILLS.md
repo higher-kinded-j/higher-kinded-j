@@ -13,7 +13,7 @@ Both the Gradle and Maven plugins can install the HKJ skills into a consumer pro
 | `hkj-bridge` | Composing effects with optics via the bridge API |
 | `hkj-spring` | Spring Boot starter: functional return types in controllers (inbound), plus declarative `@HkjHttpClient` HTTP clients that keep typed errors across service calls (outbound) |
 | `hkj-arch` | Functional core / imperative shell architecture patterns for Java 25, `TimeSource` |
-| `hkj-test` | AssertJ assertions for HKJ types (`assertThatEither`, ...), the optic-law harness, `SteppableClock` |
+| `hkj-test` | AssertJ assertions for HKJ types (`assertThatEither`, ...), the type class and optic law checks, `SteppableClock` |
 
 Each skill has a `SKILL.md` with YAML frontmatter for automatic trigger matching, plus `reference/` files loaded on demand for deeper topics.
 

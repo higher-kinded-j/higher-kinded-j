@@ -28,6 +28,10 @@ import java.lang.annotation.Target;
  * nothing. A status with no override decodes as {@link JsonResponseErrorDecoderFactory} describes:
  * into a globally configured type, else a variant that declares it, else the declared type.
  *
+ * <p>A method that returns a {@code Maybe} inside an {@code Either} reads a 404 as {@code Nothing}.
+ * An override for 404 makes it an error of that method, as neither a global mapping nor a variant's
+ * {@code @ErrorStatus} does.
+ *
  * <p>Retained in the class file so that a client interface extending a base interface from a jar
  * keeps the base's overrides. A method read from a class file would otherwise carry none, and the
  * generated client would ignore them with no diagnostic.

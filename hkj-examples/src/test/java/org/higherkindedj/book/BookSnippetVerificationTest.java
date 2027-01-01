@@ -16,6 +16,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.OptionalInt;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -64,7 +66,7 @@ class BookSnippetVerificationTest {
    * release page, since the copy that stays is still compiled. Lower the floor deliberately then,
    * and say so in the commit message.
    */
-  private static final int MINIMUM_VERIFIED_SNIPPETS = 2007;
+  private static final int MINIMUM_VERIFIED_SNIPPETS = 2020;
 
   /**
    * How many of those snippets must quote a diagnostic, under {@code verify:rejects} or {@code
@@ -72,7 +74,7 @@ class BookSnippetVerificationTest {
    * check for an easy positive snippet elsewhere leaves the total untouched, and those checks are
    * the only thing holding the pages that document refusals to what the processor actually says.
    */
-  private static final int MINIMUM_DIAGNOSTIC_SNIPPETS = 281;
+  private static final int MINIMUM_DIAGNOSTIC_SNIPPETS = 285;
 
   /**
    * How many of those snippets must come from the skills root, for the same reason the diagnostic
@@ -404,20 +406,35 @@ class BookSnippetVerificationTest {
   }
 
   private static Compiled compileUnit(String slug, String unit) {
-    return new Compiled(unit, compile(slug, unit).getDiagnostics());
+    return compileUnit(slug, unit, OptionalInt.empty());
+  }
+
+  private static Compiled compileUnit(String slug, String unit, OptionalInt release) {
+    return new Compiled(unit, compile(slug, unit, release).getDiagnostics());
   }
 
   private static Compiled compile(Case testCase) throws IOException {
     SnippetExtractor.Page page = testCase.page();
-    String unit = SnippetExtractor.toCompilationUnit(page, testCase.snippet(), fixtureFor(page));
-    return compileUnit(page.slug() + "_" + testCase.snippet().index(), unit);
+    OptionalInt release = testCase.snippet().release();
+    String fixture = fixtureFor(page);
+    if (release.isPresent()) {
+      // The shared types are records, which an older javac cannot parse; the imports still serve.
+      fixture =
+          fixture
+              .lines()
+              .filter(line -> line.startsWith("import "))
+              .collect(Collectors.joining("\n"));
+    }
+    String unit = SnippetExtractor.toCompilationUnit(page, testCase.snippet(), fixture);
+    return compileUnit(page.slug() + "_" + testCase.snippet().index(), unit, release);
   }
 
   private static String message(Diagnostic<? extends JavaFileObject> diagnostic) {
     return String.valueOf(diagnostic.getMessage(Locale.ROOT));
   }
 
-  private static DiagnosticCollector<JavaFileObject> compile(String slug, String source) {
+  private static DiagnosticCollector<JavaFileObject> compile(
+      String slug, String source, OptionalInt release) {
     JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
     DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
     StringWriter output = new StringWriter();
@@ -432,8 +449,7 @@ class BookSnippetVerificationTest {
                   // Follow the toolchain rather than pinning a release: when it moves to 26, a
                   // hardcoded `--release 25 --enable-preview` becomes a confusing javac error.
                   "--release",
-                  String.valueOf(Runtime.version().feature()),
-                  "--enable-preview",
+                  String.valueOf(release.orElse(Runtime.version().feature())),
                   "-parameters",
                   // Lint exactly as the real build does, so the gate cannot pass code a reader's
                   // own `-Werror` build would reject.
@@ -448,6 +464,10 @@ class BookSnippetVerificationTest {
                   // The HKJ checker, as the build plugins run it in a reader's build: a snippet
                   // that drops an effect compiles under javac alone, and the checker refuses it.
                   "-Xplugin:HKJChecker"));
+      // javac takes preview features only at its own release.
+      if (release.isEmpty()) {
+        options.add("--enable-preview");
+      }
       if (!PROCESSOR_PATH.isBlank()) {
         options.add("-processorpath");
         options.add(PROCESSOR_PATH);

@@ -28,6 +28,7 @@ import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.MaybePath;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryEvent;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
@@ -557,6 +558,52 @@ class HkjClientExchangeTest {
 
       assertThatThrownBy(() -> HkjClientExchange.maybe(call))
           .isInstanceOf(RestClientResponseException.class);
+    }
+  }
+
+  @Nested
+  @DisplayName("maybeBody, maybeUnitBody and nothingOn404")
+  class MaybeInAnEither {
+
+    @Test
+    @DisplayName("maybeBody holds the body, or Nothing where a 2xx has none")
+    void bodyOrNothing() {
+      ResponseEntity<Maybe<UserDto>> found =
+          HkjClientExchange.maybeBody(
+                  () -> ResponseEntity.status(HttpStatus.CREATED).header("X-Id", "7").body(ADA))
+              .get();
+
+      assertThatMaybe(found.getBody()).isJust().hasValue(ADA);
+      assertThat(found.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      assertThat(found.getHeaders().getFirst("X-Id")).isEqualTo("7");
+      assertThatMaybe(HkjClientExchange.maybeBody(ok(null)).get().getBody()).isNothing();
+    }
+
+    @Test
+    @DisplayName("maybeUnitBody holds Unit.INSTANCE, whatever the body")
+    void unitWhateverTheBody() {
+      Supplier<ResponseEntity<Void>> noContent = () -> ResponseEntity.noContent().build();
+
+      assertThatMaybe(HkjClientExchange.maybeUnitBody(noContent).get().getBody())
+          .isJust()
+          .hasValue(Unit.INSTANCE);
+      assertThatMaybe(HkjClientExchange.maybeUnitBody(ok(ADA)).get().getBody())
+          .isJust()
+          .hasValue(Unit.INSTANCE);
+    }
+
+    @Test
+    @DisplayName("nothingOn404 reads a 404 as Nothing, and leaves any other failure as it is")
+    void onlyA404IsNothing() {
+      var notFound = HkjClientExchange.maybeBody(fails(HttpStatus.NOT_FOUND, "gone"));
+      var gone = HkjClientExchange.maybeBody(fails(HttpStatus.GONE, "gone"));
+      var timedOut = HkjClientExchange.maybeBody(failsWith(timedOutCall()));
+
+      assertThatMaybe(HkjClientExchange.nothingOn404(notFound).get().getBody()).isNothing();
+      assertThatThrownBy(() -> HkjClientExchange.nothingOn404(gone).get())
+          .isInstanceOf(RestClientResponseException.class);
+      assertThatThrownBy(() -> HkjClientExchange.nothingOn404(timedOut).get())
+          .isInstanceOf(ResourceAccessException.class);
     }
   }
 
