@@ -4,11 +4,13 @@ package org.higherkindedj.optics.processing;
 
 import java.util.ArrayDeque;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
@@ -29,13 +31,8 @@ final class BinarySupertypes {
       if (!crossed.add(type)) {
         continue;
       }
-      // Asking javac for the kind of an unresolved parent can hide it even after its writer runs.
-      // Only cross a name javac resolves to this declaration. A same-named type in another
-      // module is no substitute, and asking the parent for its module also hides a missing type.
       Stream.concat(Stream.of(type.getSuperclass()), type.getInterfaces().stream())
-          .filter(DeclaredType.class::isInstance)
-          .map(parent -> (TypeElement) ((DeclaredType) parent).asElement())
-          .filter(parent -> parent.equals(elements.getTypeElement(parent.getQualifiedName())))
+          .flatMap(parent -> declared(parent).stream())
           .forEach(
               parent -> {
                 if (ProcessorUtils.compiledFromSource(elements, parent)) {
@@ -46,5 +43,19 @@ final class BinarySupertypes {
                 }
               });
     }
+  }
+
+  /**
+   * The declaration a superclass or an interface names, or empty where javac resolves the name to
+   * no such declaration. Asking javac for the kind of an unresolved parent can hide it even after
+   * its writer runs, so only a name javac resolves to this declaration counts. A same-named type in
+   * another module is no substitute, and asking the parent for its module also hides a missing
+   * type.
+   */
+  Optional<TypeElement> declared(TypeMirror parent) {
+    return Optional.of(parent)
+        .filter(DeclaredType.class::isInstance)
+        .map(named -> (TypeElement) ((DeclaredType) named).asElement())
+        .filter(named -> named.equals(elements.getTypeElement(named.getQualifiedName())));
   }
 }
