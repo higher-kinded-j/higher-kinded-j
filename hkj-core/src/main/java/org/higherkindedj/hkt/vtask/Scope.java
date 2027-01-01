@@ -56,6 +56,13 @@ import org.jspecify.annotations.Nullable;
  *     .join();
  * }</pre>
  *
+ * <h2>Cancelled-task cleanup failures</h2>
+ *
+ * <p>When a task is cancelled and its cleanup throws, that cleanup failure is carried as a
+ * suppressed exception on the failure the run throws. A run that succeeds still returns its value;
+ * a loser's cleanup failure is dropped when the run has a decided result (as in {@code race} or
+ * {@code Scope.anySucceed()}).
+ *
  * <h2>Running a Scope Again</h2>
  *
  * <p>A {@code Scope} is a description. Each run of the {@link VTask} that {@link #join()} returns
@@ -263,18 +270,23 @@ public final class Scope<T, R> {
    */
   public VTask<R> join() {
     return () -> {
+      SubtaskFailures failures = new SubtaskFailures();
       try (var scope =
           ScopeEngine.current().<T, R>open(new OwnExpiry<>(joiner.joiner()), timeout, name)) {
         for (VTask<? extends T> task : tasks) {
-          scope.fork(task.asCallable());
+          scope.fork(failures.recorded(task));
         }
-        return scope.join();
-      } catch (SubtaskExpired carried) {
-        throw carried.expired;
-      } catch (ScopeEngine.Expired e) {
-        TimeoutException timedOut = new TimeoutException("Scope timed out after " + timeout);
-        timedOut.initCause(e);
-        throw timedOut;
+        try {
+          return scope.join();
+        } catch (SubtaskExpired carried) {
+          throw failures.carriedBy(carried.expired);
+        } catch (ScopeEngine.Expired e) {
+          TimeoutException timedOut = new TimeoutException("Scope timed out after " + timeout);
+          timedOut.initCause(e);
+          throw failures.carriedBy(timedOut);
+        }
+      } catch (Throwable failure) {
+        throw failures.carriedBy(failure);
       }
     };
   }

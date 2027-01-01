@@ -464,6 +464,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 #### Effect Paths {#runtime-effect-paths}
 
 - **`StreamPath.zipWith` pairs elements by position** ([#1306](https://github.com/higher-kinded-j/higher-kinded-j/issues/1306)): it combined every element of one path with every element of the other, so two paths of three gave nine results. It now gives three, as `ListPath.zipWith` does. For every combination, write `a.via(x -> b.map(y -> f.apply(x, y)))`, or convert both with `toNonDetPath()`.
+- **`Par` and `Scope` carry a cancelled task's cleanup failure** ([#1945](https://github.com/higher-kinded-j/higher-kinded-j/issues/1945)). When `Par` or `Scope` cancels a task and its cleanup throws, the failure is carried as a suppressed exception on the failure the run throws. A run that succeeds still returns its value; a loser's cleanup failure is dropped when the run has a decided result. A cancellation echo is not carried, matching `VTask.timeout`.
 
 ### What stops a build that compiled {#build-changes}
 

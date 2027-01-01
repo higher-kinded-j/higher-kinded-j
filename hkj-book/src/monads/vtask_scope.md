@@ -124,6 +124,8 @@ import java.time.Duration;
 
 A scope's timeout cancels the tasks still running, as [`VTask.timeout`](vtask_monad.md#on-a-vtaskpath) cancels its one task. A task that ignores interruption, such as one spinning in a loop, holds the failure back until it finishes. Each run's timeout starts when that run opens its scope. A timeout of zero or less expires at once: the run starts no task and fails with a `TimeoutException`.
 
+When a task is cancelled and its cleanup throws, that cleanup failure is carried as a suppressed exception on the failure the run throws — a `TimeoutException`, the first failure, or an `InterruptedException`. A cancellation echo is not carried, matching [`VTask.timeout`](vtask_monad.md#on-a-vtaskpath). A run that succeeds still returns its value; a loser's cleanup failure is dropped when the run has a decided result.
+
 ## Running a scope again {#running-a-scope-again}
 
 A `Scope` is a description, like the `VTask` its `join()` returns. Each run of that `VTask` opens a scope of its own, with a new joiner. So you can run it again, retry it, or run it from several threads at once, and each run joins only the tasks it forked.
