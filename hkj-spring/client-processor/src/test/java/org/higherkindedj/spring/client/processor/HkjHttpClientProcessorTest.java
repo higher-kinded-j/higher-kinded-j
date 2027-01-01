@@ -631,7 +631,10 @@ class HkjHttpClientProcessorTest {
                   "com.example.Listed",
                   "package com.example;",
                   "import java.lang.annotation.ElementType;",
+                  "import java.lang.annotation.Retention;",
+                  "import java.lang.annotation.RetentionPolicy;",
                   "import java.lang.annotation.Target;",
+                  "@Retention(RetentionPolicy.RUNTIME)",
                   "@Target({ElementType.TYPE, ElementType.METHOD, ElementType.PARAMETER})",
                   "public @interface Listed { String[] value(); String[] tags(); }"),
               JavaFileObjects.forSourceLines(
@@ -2058,6 +2061,88 @@ class HkjHttpClientProcessorTest {
   @DisplayName(
       "copies the annotations a client carries and inherits where its package can write them")
   class CopiedAnnotations {
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @ValueSource(
+        strings = {"@Retention(RetentionPolicy.SOURCE)", "@Retention(RetentionPolicy.CLASS)", ""})
+    @DisplayName("An annotation Spring cannot read stays off the native interface's type")
+    void annotationForAnotherProcessorIsMetOnce(String retention) {
+      JavaFileObject writesRecord =
+          JavaFileObjects.forSourceString(
+              "com.example.WritesRecord",
+              """
+              package com.example;
+
+              import java.lang.annotation.Retention;
+              import java.lang.annotation.RetentionPolicy;
+
+              %s
+              public @interface WritesRecord {}
+              """
+                  .formatted(retention));
+      JavaFileObject client =
+          JavaFileObjects.forSourceString(
+              "com.example.UserApi",
+              """
+              package com.example;
+
+              import org.higherkindedj.hkt.effect.EitherPath;
+              import org.higherkindedj.spring.client.HkjHttpClient;
+              import org.springframework.web.service.annotation.GetExchange;
+              import org.springframework.web.service.annotation.HttpExchange;
+
+              @WritesRecord
+              @SuppressWarnings("unchecked")
+              @HttpExchange("/users")
+              @HkjHttpClient
+              public interface UserApi {
+                @WritesRecord
+                @GetExchange("/latest")
+                EitherPath<UserError, UserDto> latest();
+              }
+              """);
+      List<String> met = new ArrayList<>();
+
+      Compilation compilation =
+          javac()
+              .withProcessors(new HkjHttpClientProcessor(), new TypesAnnotatedWritesRecord(met))
+              .compile(writesRecord, client, USER_DTO, USER_ERROR);
+
+      assertThat(compilation).succeeded();
+      Truth.assertThat(met).containsExactly("UserApi");
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiHttpExchange")
+          .contentsAsUtf8String()
+          .containsMatch("@SuppressWarnings\\(\"unchecked\"\\)\\s+@HttpExchange");
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiHttpExchange")
+          .contentsAsUtf8String()
+          .containsMatch("@WritesRecord\\s+@GetExchange|@GetExchange[^;]*@WritesRecord");
+    }
+
+    /** Notes each type another processor would write a file for, and leaves the annotation. */
+    @SupportedAnnotationTypes("com.example.WritesRecord")
+    private static final class TypesAnnotatedWritesRecord extends AbstractProcessor {
+      private final List<String> met;
+
+      TypesAnnotatedWritesRecord(List<String> met) {
+        this.met = met;
+      }
+
+      @Override
+      public SourceVersion getSupportedSourceVersion() {
+        return SourceVersion.latestSupported();
+      }
+
+      @Override
+      public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
+        annotations.stream()
+            .flatMap(annotation -> round.getElementsAnnotatedWith(annotation).stream())
+            .filter(TypeElement.class::isInstance)
+            .forEach(type -> met.add(type.getSimpleName().toString()));
+        return false;
+      }
+    }
 
     /** A run-time annotation type in the given package, declared as given. */
     private static JavaFileObject annotationType(String qualifiedName, String declaration) {
