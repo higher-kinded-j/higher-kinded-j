@@ -8,7 +8,9 @@ import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
@@ -681,45 +683,111 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
   }
 
   /**
+   * Manual {@code -Xplugin:HKJChecker} arguments discovered on {@code maven-compiler-plugin}, keyed
+   * by plugin-level slot ({@code <compilerArgs>} / {@code <testCompilerArgs>}) or execution slot
+   * ({@code <execution-id> <compilerArgs>} / {@code <execution-id> <testCompilerArgs>}).
+   */
+  record CompilerCheckerState(
+      boolean allCompilesManual, Map<String, List<String>> manualArgsByTarget) {
+    boolean hasManualArgs() {
+      return !manualArgsByTarget.isEmpty();
+    }
+  }
+
+  /**
    * Returns any manual {@code -Xplugin:HKJChecker} arguments declared on {@code project}'s {@code
    * maven-compiler-plugin} configuration or executions, excluding an argument added by this
    * participant.
    */
   static List<String> manualCheckerArgs(MavenProject project) {
-    String addedByPlugin =
-        project.getContextValue(ADDED_CHECKER_ARG) instanceof String s ? s : null;
     List<String> found = new ArrayList<>();
-    findPlugin(project, COMPILER_PLUGIN_KEY)
-        .ifPresent(
-            compiler -> {
-              collectCheckerArgs(compiler.getConfiguration(), addedByPlugin, found);
-              for (PluginExecution execution : compiler.getExecutions()) {
-                collectCheckerArgs(execution.getConfiguration(), addedByPlugin, found);
-              }
-            });
-    return List.copyOf(found);
-  }
-
-  private static void collectCheckerArgs(
-      Object configuration, String addedByPlugin, List<String> found) {
-    if (!(configuration instanceof Xpp3Dom config)) {
-      return;
-    }
-    for (String childName : List.of("compilerArgs", "testCompilerArgs")) {
-      Xpp3Dom args = config.getChild(childName);
-      if (args == null) {
-        continue;
-      }
-      for (Xpp3Dom arg : args.getChildren()) {
-        String value = arg.getValue();
-        if (value != null
-            && CHECKER_ARG.matcher(value).matches()
-            && !value.equals(addedByPlugin)
-            && !found.contains(value)) {
-          found.add(value);
+    for (List<String> slotArgs : compilerCheckerState(project).manualArgsByTarget().values()) {
+      for (String arg : slotArgs) {
+        if (!found.contains(arg)) {
+          found.add(arg);
         }
       }
     }
+    return List.copyOf(found);
+  }
+
+  /**
+   * Inspects plugin-level configuration and every execution of {@code maven-compiler-plugin} to
+   * record manual checker arguments at their actual configuration/execution level.
+   */
+  static CompilerCheckerState compilerCheckerState(MavenProject project) {
+    String addedByPlugin =
+        project.getContextValue(ADDED_CHECKER_ARG) instanceof String s ? s : null;
+    Map<String, List<String>> byTarget = new LinkedHashMap<>();
+    Optional<Plugin> found = findPlugin(project, COMPILER_PLUGIN_KEY);
+    if (found.isEmpty()) {
+      return new CompilerCheckerState(false, byTarget);
+    }
+    Plugin compiler = found.get();
+    boolean pluginManual =
+        collectTargetManualArgs(compiler.getConfiguration(), null, addedByPlugin, byTarget);
+    List<PluginExecution> executions = compiler.getExecutions();
+    if (executions.isEmpty()) {
+      return new CompilerCheckerState(pluginManual, byTarget);
+    }
+    boolean allExecutionsManual = true;
+    for (PluginExecution execution : executions) {
+      String id = execution.getId();
+      String label = (id == null || id.isBlank()) ? "execution" : id;
+      boolean execManual =
+          collectTargetManualArgs(execution.getConfiguration(), label, addedByPlugin, byTarget);
+      if (!execManual) {
+        allExecutionsManual = false;
+      }
+    }
+    return new CompilerCheckerState(allExecutionsManual, byTarget);
+  }
+
+  private static boolean hasChild(Object configuration, String childName) {
+    return configuration instanceof Xpp3Dom config && config.getChild(childName) != null;
+  }
+
+  private static boolean collectTargetManualArgs(
+      Object configuration,
+      String executionLabel,
+      String addedByPlugin,
+      Map<String, List<String>> byTarget) {
+    if (!(configuration instanceof Xpp3Dom config)) {
+      return false;
+    }
+    boolean compilerManual =
+        collectSlotArgs(config, "compilerArgs", executionLabel, addedByPlugin, byTarget);
+    boolean hasTestArgs = hasChild(config, "testCompilerArgs");
+    boolean testManual =
+        hasTestArgs
+            && collectSlotArgs(config, "testCompilerArgs", executionLabel, addedByPlugin, byTarget);
+    return compilerManual && (!hasTestArgs || testManual);
+  }
+
+  private static boolean collectSlotArgs(
+      Xpp3Dom config,
+      String childName,
+      String executionLabel,
+      String addedByPlugin,
+      Map<String, List<String>> byTarget) {
+    Xpp3Dom args = config.getChild(childName);
+    if (args == null) {
+      return false;
+    }
+    String targetKey =
+        executionLabel == null ? "<" + childName + ">" : executionLabel + " <" + childName + ">";
+    boolean foundManual = false;
+    for (Xpp3Dom arg : args.getChildren()) {
+      String value = arg.getValue();
+      if (value != null && CHECKER_ARG.matcher(value).matches() && !value.equals(addedByPlugin)) {
+        foundManual = true;
+        List<String> slotArgs = byTarget.computeIfAbsent(targetKey, _ -> new ArrayList<>());
+        if (!slotArgs.contains(value)) {
+          slotArgs.add(value);
+        }
+      }
+    }
+    return foundManual;
   }
 
   /**

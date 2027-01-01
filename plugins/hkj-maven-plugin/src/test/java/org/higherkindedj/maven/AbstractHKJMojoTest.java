@@ -20,7 +20,12 @@ import java.util.regex.Pattern;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.plugin.logging.SystemStreamLog;
 import org.apache.maven.project.MavenProject;
-import org.codehaus.plexus.util.xml.Xpp3Dom;
+import org.codehaus.plexus.classworlds.ClassWorld;
+import org.codehaus.plexus.classworlds.realm.ClassRealm;
+import org.codehaus.plexus.component.configurator.BasicComponentConfigurator;
+import org.codehaus.plexus.component.configurator.expression.DefaultExpressionEvaluator;
+import org.codehaus.plexus.configuration.DefaultPlexusConfiguration;
+import org.codehaus.plexus.configuration.PlexusConfiguration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -225,10 +230,10 @@ class AbstractHKJMojoTest {
               HKJConfiguration.DEFAULT_SKILLS_DIRS,
               pluginChecks);
 
-      Xpp3Dom checks = new Xpp3Dom("checks");
+      DefaultPlexusConfiguration checks = new DefaultPlexusConfiguration("checks");
       addChild(checks, "enabled", "true");
       addChild(checks, "severity", "WARNING");
-      Xpp3Dom severities = new Xpp3Dom("severities");
+      DefaultPlexusConfiguration severities = new DefaultPlexusConfiguration("severities");
       addChild(severities, "migration-nudge", "OFF");
       checks.addChild(severities);
 
@@ -255,26 +260,26 @@ class AbstractHKJMojoTest {
               pluginChecks);
 
       // Different enabled
-      Xpp3Dom diffEnabled = new Xpp3Dom("checks");
+      DefaultPlexusConfiguration diffEnabled = new DefaultPlexusConfiguration("checks");
       addChild(diffEnabled, "enabled", "false");
       addChild(diffEnabled, "severity", "warn");
-      Xpp3Dom sameSeverities = new Xpp3Dom("severities");
+      DefaultPlexusConfiguration sameSeverities = new DefaultPlexusConfiguration("severities");
       addChild(sameSeverities, "migration-nudge", "off");
       diffEnabled.addChild(sameSeverities);
       goalWith("checks", diffEnabled).warnAboutExecutionSettings(read);
 
       // Different global severity
-      Xpp3Dom diffGlobal = new Xpp3Dom("checks");
+      DefaultPlexusConfiguration diffGlobal = new DefaultPlexusConfiguration("checks");
       addChild(diffGlobal, "severity", "error");
-      Xpp3Dom sameSeverities2 = new Xpp3Dom("severities");
+      DefaultPlexusConfiguration sameSeverities2 = new DefaultPlexusConfiguration("severities");
       addChild(sameSeverities2, "migration-nudge", "off");
       diffGlobal.addChild(sameSeverities2);
       goalWith("checks", diffGlobal).warnAboutExecutionSettings(read);
 
       // Different per-check severity
-      Xpp3Dom diffCheck = new Xpp3Dom("checks");
+      DefaultPlexusConfiguration diffCheck = new DefaultPlexusConfiguration("checks");
       addChild(diffCheck, "severity", "warn");
-      Xpp3Dom otherSeverities = new Xpp3Dom("severities");
+      DefaultPlexusConfiguration otherSeverities = new DefaultPlexusConfiguration("severities");
       addChild(otherSeverities, "raw-kind", "off");
       diffCheck.addChild(otherSeverities);
       goalWith("checks", diffCheck).warnAboutExecutionSettings(read);
@@ -293,7 +298,7 @@ class AbstractHKJMojoTest {
     void warnsWhenExecutionChecksMalformed() throws ReflectiveOperationException {
       HKJConfiguration read = new HKJConfiguration("0.4.10", false, false, false, true);
 
-      Xpp3Dom checks = new Xpp3Dom("checks");
+      DefaultPlexusConfiguration checks = new DefaultPlexusConfiguration("checks");
       addChild(checks, "disable", "migration-nudge");
 
       goalWith("checks", checks).warnAboutExecutionSettings(read);
@@ -305,8 +310,83 @@ class AbstractHKJMojoTest {
           .contains("<disable> is not supported");
     }
 
-    private void addChild(Xpp3Dom parent, String name, String value) {
-      Xpp3Dom child = new Xpp3Dom(name);
+    @Test
+    @DisplayName("injects checks XML via PlexusConfigurator and executes diagnostics goal")
+    void plexusConfigurator_injectsChecksAndExecutesGoal(@TempDir Path dir) throws Exception {
+      DefaultPlexusConfiguration config = new DefaultPlexusConfiguration("configuration");
+      DefaultPlexusConfiguration checks = new DefaultPlexusConfiguration("checks");
+      addChild(checks, "enabled", "true");
+      addChild(checks, "severity", "warn");
+      DefaultPlexusConfiguration severities = new DefaultPlexusConfiguration("severities");
+      addChild(severities, "migration-nudge", "off");
+      checks.addChild(severities);
+      config.addChild(checks);
+
+      StringBuilder info = new StringBuilder();
+      HKJDiagnosticsMojo goal = new HKJDiagnosticsMojo();
+      goal.setLog(
+          new SystemStreamLog() {
+            @Override
+            public void info(CharSequence content) {
+              info.append(content);
+            }
+
+            @Override
+            public void warn(CharSequence content) {
+              warnings.add(content.toString());
+            }
+          });
+
+      ClassRealm realm = new ClassWorld().newRealm("test", getClass().getClassLoader());
+      new BasicComponentConfigurator()
+          .configureComponent(goal, config, new DefaultExpressionEvaluator(), realm);
+
+      Field injected = AbstractHKJMojo.class.getDeclaredField("checks");
+      injected.setAccessible(true);
+      assertThat(injected.get(goal)).isInstanceOf(PlexusConfiguration.class);
+
+      // Attach matching plugin configuration and execute diagnostics
+      MavenProject project = Sessions.project(dir.toFile());
+      Plugin plugin = new Plugin();
+      plugin.setGroupId("io.github.higher-kinded-j");
+      plugin.setArtifactId("hkj-maven-plugin");
+      org.codehaus.plexus.util.xml.Xpp3Dom domConfig =
+          new org.codehaus.plexus.util.xml.Xpp3Dom("configuration");
+      org.codehaus.plexus.util.xml.Xpp3Dom domChecks =
+          new org.codehaus.plexus.util.xml.Xpp3Dom("checks");
+      domChecks.addChild(domChild("enabled", "true"));
+      domChecks.addChild(domChild("severity", "warn"));
+      org.codehaus.plexus.util.xml.Xpp3Dom domSev =
+          new org.codehaus.plexus.util.xml.Xpp3Dom("severities");
+      domSev.addChild(domChild("migration-nudge", "off"));
+      domChecks.addChild(domSev);
+      domConfig.addChild(domChecks);
+      plugin.setConfiguration(domConfig);
+      project.getBuild().addPlugin(plugin);
+      project.setContextValue(HKJLifecycleParticipant.CONFIGURED, Boolean.TRUE);
+
+      Field projectField = HKJDiagnosticsMojo.class.getDeclaredField("project");
+      projectField.setAccessible(true);
+      projectField.set(goal, project);
+
+      goal.execute();
+
+      assertThat(warnings).isEmpty();
+      assertThat(info.toString())
+          .contains("Checker: enabled")
+          .contains("Global severity: warn")
+          .contains("migration-nudge = off")
+          .contains("-Xplugin:HKJChecker severity=warn disable=migration-nudge");
+    }
+
+    private org.codehaus.plexus.util.xml.Xpp3Dom domChild(String name, String value) {
+      org.codehaus.plexus.util.xml.Xpp3Dom child = new org.codehaus.plexus.util.xml.Xpp3Dom(name);
+      child.setValue(value);
+      return child;
+    }
+
+    private void addChild(DefaultPlexusConfiguration parent, String name, String value) {
+      DefaultPlexusConfiguration child = new DefaultPlexusConfiguration(name);
       child.setValue(value);
       parent.addChild(child);
     }

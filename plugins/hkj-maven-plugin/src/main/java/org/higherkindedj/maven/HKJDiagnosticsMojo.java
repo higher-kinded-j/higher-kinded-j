@@ -59,14 +59,16 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
 
     boolean checksEnabled = config.checksEnabled();
     HKJConfiguration.ChecksConfiguration checks = config.checks();
-    List<String> manualCheckerArgs = HKJLifecycleParticipant.manualCheckerArgs(project);
-    boolean hasManualCheckerArg = !manualCheckerArgs.isEmpty();
+    HKJLifecycleParticipant.CompilerCheckerState checkerState =
+        HKJLifecycleParticipant.compilerCheckerState(project);
+    boolean hasManualCheckerArg = checkerState.hasManualArgs();
+    boolean allCompilesManual = checkerState.allCompilesManual();
 
     List<String> compilerArgs = new ArrayList<>(List.of("-parameters"));
     if (config.preview()) {
       compilerArgs.add("--enable-preview");
     }
-    if (checksEnabled && !hasManualCheckerArg) {
+    if (checksEnabled && !allCompilesManual) {
       compilerArgs.add(checks.formatCheckerArg());
     }
 
@@ -121,19 +123,22 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
               .append("\n");
         }
       }
-      if (hasManualCheckerArg) {
+      if (allCompilesManual) {
         sb.append("    Note: manually supplied -Xplugin:HKJChecker overrides the checks block")
-            .append(" options: ")
-            .append(String.join(", ", manualCheckerArgs))
-            .append("\n");
+            .append(" options on all compiles.\n");
+      } else if (hasManualCheckerArg) {
+        sb.append("    Note: manually supplied -Xplugin:HKJChecker overrides the checks block")
+            .append(" options in ")
+            .append(String.join(", ", checkerState.manualArgsByTarget().keySet()))
+            .append("; other compiles still use the checks block options.\n");
       }
     } else {
       sb.append(
           "    Note: configured check severities are not used while the checker is disabled.\n");
       if (hasManualCheckerArg) {
-        sb.append("    Note: a manual -Xplugin:HKJChecker argument is present on the compiler: ")
-            .append(String.join(", ", manualCheckerArgs))
-            .append("\n");
+        sb.append("    Note: a manual -Xplugin:HKJChecker argument is present in ")
+            .append(String.join(", ", checkerState.manualArgsByTarget().keySet()))
+            .append(".\n");
       }
     }
 
@@ -151,8 +156,10 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
 
     if (hasManualCheckerArg) {
       sb.append("  Manual checker args detected:\n");
-      for (String arg : manualCheckerArgs) {
-        sb.append("    ").append(arg).append("\n");
+      for (Map.Entry<String, List<String>> entry : checkerState.manualArgsByTarget().entrySet()) {
+        for (String arg : entry.getValue()) {
+          sb.append("    ").append(entry.getKey()).append(": ").append(arg).append("\n");
+        }
       }
     }
 

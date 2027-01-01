@@ -382,6 +382,7 @@ class HKJPluginTest {
 
     @Test
     @DisplayName("skips checker when pathTypeMismatch is disabled")
+    @SuppressWarnings("removal") // Tests deprecated compatibility property until removal in 0.8.0
     void plugin_skipsChecker_whenDisabled() {
       applyPlugin();
       HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);
@@ -444,6 +445,7 @@ class HKJPluginTest {
 
     @Test
     @DisplayName("checks(Action) DSL configures pathTypeMismatch")
+    @SuppressWarnings("removal") // Tests deprecated compatibility property until removal in 0.8.0
     void plugin_checksActionDSL_configuresPathTypeMismatch() {
       applyPlugin();
       HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);
@@ -456,6 +458,7 @@ class HKJPluginTest {
 
     @Test
     @DisplayName("checks extension is accessible and has correct defaults")
+    @SuppressWarnings("removal") // Tests deprecated compatibility property until removal in 0.8.0
     void plugin_checksExtension_hasCorrectDefaults() {
       applyPlugin();
       HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);
@@ -822,6 +825,7 @@ class HKJPluginTest {
 
     @Test
     @DisplayName("skips hkj-checker on custom source set when checks are disabled")
+    @SuppressWarnings("removal") // Tests deprecated compatibility property until removal in 0.8.0
     void plugin_skipsCheckerOnCustomSourceSet_whenDisabled() {
       applyPlugin();
       HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);
@@ -1012,6 +1016,7 @@ class HKJPluginTest {
 
     @Test
     @DisplayName("enabled takes precedence over deprecated pathTypeMismatch")
+    @SuppressWarnings("removal") // Tests deprecated compatibility property until removal in 0.8.0
     void enabled_takesPrecedenceOverPathTypeMismatch() {
       applyPlugin();
       HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);
@@ -1025,6 +1030,7 @@ class HKJPluginTest {
 
     @Test
     @DisplayName("falls back to deprecated pathTypeMismatch when enabled is absent")
+    @SuppressWarnings("removal") // Tests deprecated compatibility property until removal in 0.8.0
     void pathTypeMismatch_fallbackWhenEnabledAbsent() {
       applyPlugin();
       HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);

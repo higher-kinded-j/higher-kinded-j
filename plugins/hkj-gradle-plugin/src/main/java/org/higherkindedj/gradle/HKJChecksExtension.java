@@ -59,15 +59,20 @@ public abstract class HKJChecksExtension {
    * Adds the HKJ compile-time checker to the build.
    *
    * @return the deprecated compatibility property
-   * @deprecated Use {@link #getEnabled()} instead. When {@code enabled} is explicitly configured it
-   *     takes precedence over {@code pathTypeMismatch}.
+   * @deprecated since 0.7.0, scheduled for removal in 0.8.0: use {@link #getEnabled()} instead.
+   *     When {@code enabled} is explicitly configured it takes precedence over {@code
+   *     pathTypeMismatch}.
    */
-  @Deprecated
+  @Deprecated(since = "0.7.0", forRemoval = true)
   public abstract Property<Boolean> getPathTypeMismatch();
 
   /**
    * Sets the global default severity for compile-time checks that do not have an individual
    * override or a warn-default built-in severity.
+   *
+   * <p>Global {@code error} does not promote the four warn-default checks ({@code
+   * error-type-mismatch}, {@code map-nests-effect}, {@code migration-nudge}, {@code raw-kind}).
+   * Override each individually with {@link #severity(String, String)} to report them as errors.
    *
    * <p>Accepted values (case-insensitive): {@code error}, {@code warn}, or {@code warning}
    * (normalised to {@code warn}). To disable the entire checker, set {@code enabled = false}.

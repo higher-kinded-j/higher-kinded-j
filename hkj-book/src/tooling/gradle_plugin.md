@@ -97,9 +97,9 @@ hkj {
 | `skills` | `false` | Installs the HKJ skills into each folder `skillsDirs` names, at the root of the build, before `classes` |
 | `skillsDirs` | `[".claude/skills"]` | The folders the skills go into, relative to the root of the build. Add `.agents/skills` for Codex, Gemini CLI or Antigravity, as [Skills for Other Coding Agents](claude_code_skills.md#other-agents) says. Assign the whole list, since `add` replaces the default. A list that names no folder fails the build. In a multi-project build, give every project that applies the plugin the same list: each installs into and reports on the folders its own block names |
 | `checks.enabled` | `true` | Adds the HKJ compile-time checker, whose [checks](compile_checks.md) explain a rejected chain step and report mistakes javac accepts |
-| `checks.severity(level)` | unset (`error`) | Sets the global default severity for error-default checks. Accepts `error` or `warn` (`warning` is accepted case-insensitively and normalised to `warn`). `off` is rejected globally; use `enabled = false` instead |
+| `checks.severity(level)` | unset (`error`) | Sets the global default severity (`error` or `warn`; `warning` is accepted case-insensitively and normalised to `warn`). Does not promote the four warn-default checks (`error-type-mismatch`, `map-nests-effect`, `migration-nudge`, `raw-kind`); override each with `checks.severity(id, "error")` if you want errors. `off` is rejected globally; use `enabled = false` instead |
 | `checks.severity(id, level)` | unset | Overrides one check's severity. Accepts `error`, `warn` (`warning` is accepted case-insensitively and normalised to `warn`), or `off` to disable that check |
-| `checks.pathTypeMismatch` | deprecated | Compatibility fallback when `enabled` is absent. Emits a warning whenever explicitly set; `enabled` takes precedence if both are set |
+| `checks.pathTypeMismatch` | deprecated (0.8.0) | Compatibility fallback when `enabled` is absent. Scheduled for removal in `0.8.0`; emits a warning whenever explicitly set. `enabled` takes precedence if both are set |
 
 With default settings, the plugin adds:
 

@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -22,6 +23,7 @@ import org.gradle.api.Project;
 import org.gradle.api.artifacts.ConfigurationContainer;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.file.Directory;
+import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.tasks.SourceSet;
@@ -85,7 +87,7 @@ public class HKJPlugin implements Plugin<Project> {
     extension
         .getChecks()
         .getEnabled()
-        .convention(extension.getChecks().getPathTypeMismatch().orElse(true));
+        .convention(legacyPathTypeMismatch(extension.getChecks()).orElse(true));
 
     project.afterEvaluate(p -> configure(p, extension));
 
@@ -143,11 +145,11 @@ public class HKJPlugin implements Plugin<Project> {
 
     // Compile-time checks
     HKJChecksExtension checks = extension.getChecks();
-    if (checks.getPathTypeMismatch().isPresent()) {
+    if (legacyPathTypeMismatch(checks).isPresent()) {
       project
           .getLogger()
           .warn(
-              "hkj.checks.pathTypeMismatch is deprecated and will be removed in a future release."
+              "hkj.checks.pathTypeMismatch is deprecated and will be removed in 0.8.0."
                   + " Use hkj.checks.enabled instead.");
     }
     boolean checksEnabled = Boolean.TRUE.equals(checks.getEnabled().get());
@@ -345,6 +347,15 @@ public class HKJPlugin implements Plugin<Project> {
     return args.stream().map(String::valueOf).anyMatch(arg -> arg.startsWith("-implicit:"));
   }
 
+  /**
+   * Reads the deprecated compatibility property while keeping the {@code removal} suppression on
+   * this single line rather than on {@code apply()} or {@code configure()}.
+   */
+  @SuppressWarnings("removal") // Deliberate compatibility support until removal in 0.8.0
+  private static Property<Boolean> legacyPathTypeMismatch(HKJChecksExtension checks) {
+    return checks.getPathTypeMismatch();
+  }
+
   private static final String CHECK_IDS_RESOURCE = "/META-INF/hkj-checks.txt";
 
   static Set<String> readKnownCheckIds() {
@@ -473,7 +484,7 @@ public class HKJPlugin implements Plugin<Project> {
                         .map(SourceSet::getAnnotationProcessorConfigurationName)
                         .toList(),
                     declaresStructuredModule(configurations),
-                    collectManualCheckerArgs(project)));
+                    collectCompileCheckerState(project)));
     project
         .getTasks()
         .register(
@@ -501,16 +512,29 @@ public class HKJPlugin implements Plugin<Project> {
                     && STRUCTURED_MODULE.equals(dependency.getName()));
   }
 
-  private static List<String> collectManualCheckerArgs(Project project) {
-    List<String> found = new ArrayList<>();
+  private record CompileCheckerState(
+      List<String> taskNames, Map<String, List<String>> manualArgsByTask) {
+    boolean hasManualArgs() {
+      return !manualArgsByTask.isEmpty();
+    }
+
+    boolean allTasksManual() {
+      return !taskNames.isEmpty() && taskNames.stream().allMatch(manualArgsByTask::containsKey);
+    }
+  }
+
+  private static CompileCheckerState collectCompileCheckerState(Project project) {
+    List<String> taskNames = new ArrayList<>();
+    Map<String, List<String>> manualArgsByTask = new LinkedHashMap<>();
     for (JavaCompile task : project.getTasks().withType(JavaCompile.class)) {
-      for (String arg : CheckerArgument.manualCheckerArgs(task.getOptions())) {
-        if (!found.contains(arg)) {
-          found.add(arg);
-        }
+      String name = task.getName();
+      taskNames.add(name);
+      List<String> manual = CheckerArgument.manualCheckerArgs(task.getOptions());
+      if (!manual.isEmpty()) {
+        manualArgsByTask.put(name, manual);
       }
     }
-    return List.copyOf(found);
+    return new CompileCheckerState(List.copyOf(taskNames), manualArgsByTask);
   }
 
   /**
@@ -521,7 +545,7 @@ public class HKJPlugin implements Plugin<Project> {
       HKJExtension extension,
       List<String> processorConfigurations,
       boolean structuredModule,
-      List<String> manualCheckerArgs) {
+      CompileCheckerState checkerState) {
     String version = extension.getVersion().get();
     boolean preview = extension.getPreview().get();
     boolean spring = extension.getSpring().get();
@@ -531,7 +555,8 @@ public class HKJPlugin implements Plugin<Project> {
     boolean checks = checksExt.getEnabled().get();
     String globalSeverity = checksExt.globalSeverityOrNull();
     Map<String, String> checkSeverities = checksExt.checkSeveritiesSnapshot();
-    boolean hasManualCheckerArg = !manualCheckerArgs.isEmpty();
+    boolean hasManualCheckerArg = checkerState.hasManualArgs();
+    boolean allTasksManual = checkerState.allTasksManual();
 
     // Compute padding so labels align with the longest configuration name.
     int width = "implementation:".length();
@@ -574,7 +599,7 @@ public class HKJPlugin implements Plugin<Project> {
     if (preview) {
       compilerArgs.add("--enable-preview");
     }
-    if (checks && !hasManualCheckerArg) {
+    if (checks && !allTasksManual) {
       compilerArgs.add(CheckerArgument.formatArgument(globalSeverity, checkSeverities));
     }
 
@@ -615,20 +640,22 @@ public class HKJPlugin implements Plugin<Project> {
               .append("\n");
         }
       }
-      if (hasManualCheckerArg) {
+      if (allTasksManual) {
         sb.append("    Note: manually supplied -Xplugin:HKJChecker overrides the checks block")
-            .append(" options: ")
-            .append(String.join(", ", manualCheckerArgs))
-            .append("\n");
+            .append(" options on all compile tasks.\n");
+      } else if (hasManualCheckerArg) {
+        sb.append("    Note: manually supplied -Xplugin:HKJChecker overrides the checks block")
+            .append(" options on ")
+            .append(String.join(", ", checkerState.manualArgsByTask().keySet()))
+            .append("; other compile tasks still use the checks block options.\n");
       }
     } else {
       sb.append(
           "    Note: configured check severities are not used while the checker is disabled.\n");
       if (hasManualCheckerArg) {
-        sb.append(
-                "    Note: a manual -Xplugin:HKJChecker argument is present on the compile task: ")
-            .append(String.join(", ", manualCheckerArgs))
-            .append("\n");
+        sb.append("    Note: a manual -Xplugin:HKJChecker argument is present on ")
+            .append(String.join(", ", checkerState.manualArgsByTask().keySet()))
+            .append(".\n");
       }
     }
     sb.append("  Dependencies added:\n");
@@ -641,8 +668,10 @@ public class HKJPlugin implements Plugin<Project> {
     }
     if (hasManualCheckerArg) {
       sb.append("  Manual checker args detected:\n");
-      for (String arg : manualCheckerArgs) {
-        sb.append("    ").append(arg).append("\n");
+      for (Map.Entry<String, List<String>> entry : checkerState.manualArgsByTask().entrySet()) {
+        for (String arg : entry.getValue()) {
+          sb.append("    ").append(entry.getKey()).append(": ").append(arg).append("\n");
+        }
       }
     }
     return sb.toString().stripTrailing();

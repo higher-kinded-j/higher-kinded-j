@@ -255,7 +255,7 @@ record HKJConfiguration(
       if (ptmNode != null) {
         warnings.add(
             formatLocation(ptmNode)
-                + "<pathTypeMismatch> is deprecated and will be removed in a future release."
+                + "<pathTypeMismatch> is deprecated and will be removed in 0.8.0."
                 + " Use <checks><enabled> instead.");
         Optional<String> ptmValue = nonBlank(ptmNode.getValue());
         if (ptmValue.isPresent()) {

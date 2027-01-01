@@ -9,6 +9,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.maven.model.Plugin;
+import org.apache.maven.model.PluginExecution;
 import org.apache.maven.plugin.logging.SystemStreamLog;
 import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
@@ -139,8 +140,216 @@ class HKJDiagnosticsMojoTest {
     String output = printedFor(project);
     assertThat(output)
         .contains("Checker: enabled")
-        .contains("manually supplied -Xplugin:HKJChecker overrides the checks block options")
-        .contains("-Xplugin:HKJChecker severity=error");
+        .contains(
+            "manually supplied -Xplugin:HKJChecker overrides the checks block options on all"
+                + " compiles.")
+        .contains("<compilerArgs>: -Xplugin:HKJChecker severity=error");
+  }
+
+  @Test
+  @DisplayName(
+      "manual checker arg in only compilerArgs keeps block arg when testCompilerArgs exists")
+  void manualCheckerArgInOnlyOneSlot_keepsBlockArgAndNamesSlot() throws Exception {
+    Xpp3Dom configuration = new Xpp3Dom("configuration");
+    Xpp3Dom checks = new Xpp3Dom("checks");
+    Xpp3Dom severity = new Xpp3Dom("severity");
+    severity.setValue("warn");
+    checks.addChild(severity);
+    configuration.addChild(checks);
+
+    Plugin hkj = new Plugin();
+    hkj.setGroupId("io.github.higher-kinded-j");
+    hkj.setArtifactId("hkj-maven-plugin");
+    hkj.setConfiguration(configuration);
+
+    Plugin compiler = new Plugin();
+    compiler.setGroupId("org.apache.maven.plugins");
+    compiler.setArtifactId("maven-compiler-plugin");
+    compiler.setVersion("3.14.0");
+    Xpp3Dom compilerConfig = new Xpp3Dom("configuration");
+    Xpp3Dom mainArgs = new Xpp3Dom("compilerArgs");
+    Xpp3Dom manualArg = new Xpp3Dom("arg");
+    manualArg.setValue("-Xplugin:HKJChecker severity=error");
+    mainArgs.addChild(manualArg);
+    compilerConfig.addChild(mainArgs);
+    compilerConfig.addChild(new Xpp3Dom("testCompilerArgs"));
+    compiler.setConfiguration(compilerConfig);
+
+    MavenProject project = Sessions.project(dir);
+    project.getBuild().addPlugin(hkj);
+    project.getBuild().addPlugin(compiler);
+
+    HKJLifecycleParticipant participant = new HKJLifecycleParticipant();
+    HKJConfiguration hkjConfig = HKJConfiguration.fromPlugin(hkj);
+    participant.configureCompilerPlugin(project, hkjConfig);
+    project.setContextValue(HKJLifecycleParticipant.CONFIGURED, Boolean.TRUE);
+
+    // Verify actual effective compiler args on both slots
+    Xpp3Dom configured = (Xpp3Dom) compiler.getConfiguration();
+    assertThat(List.of(configured.getChild("compilerArgs").getChildren()))
+        .extracting(Xpp3Dom::getValue)
+        .containsExactly("-Xplugin:HKJChecker severity=error", "-parameters");
+    assertThat(List.of(configured.getChild("testCompilerArgs").getChildren()))
+        .extracting(Xpp3Dom::getValue)
+        .containsExactly("-parameters", "-Xplugin:HKJChecker severity=warn");
+
+    String output = printedFor(project);
+    assertThat(output)
+        .contains("Checker: enabled")
+        .contains(
+            "manually supplied -Xplugin:HKJChecker overrides the checks block options in"
+                + " <compilerArgs>; other compiles still use the checks block options.")
+        .contains("-Xplugin:HKJChecker severity=warn")
+        .contains("<compilerArgs>: -Xplugin:HKJChecker severity=error");
+  }
+
+  @Test
+  @DisplayName("manual checker arg in only one execution keeps block arg and names that execution")
+  void manualArgInOneExecutionOnly_keepsBlockArgAndNamesExecution() throws Exception {
+    Plugin hkj = hkjPluginWithSeverity("warn");
+
+    Plugin compiler = compilerPlugin();
+    PluginExecution mainExec =
+        executionWithArg("default-compile", "compilerArgs", "-Xplugin:HKJChecker severity=error");
+    PluginExecution testExec = new PluginExecution();
+    testExec.setId("default-testCompile");
+    compiler.addExecution(mainExec);
+    compiler.addExecution(testExec);
+
+    MavenProject project = Sessions.project(dir);
+    project.getBuild().addPlugin(hkj);
+    project.getBuild().addPlugin(compiler);
+
+    new HKJLifecycleParticipant()
+        .configureCompilerPlugin(project, HKJConfiguration.fromPlugin(hkj));
+    project.setContextValue(HKJLifecycleParticipant.CONFIGURED, Boolean.TRUE);
+
+    // Effective args: main keeps manual arg; test execution receives block-generated arg
+    assertThat(slotValues((Xpp3Dom) mainExec.getConfiguration(), "compilerArgs"))
+        .containsExactly("-Xplugin:HKJChecker severity=error", "-parameters");
+    assertThat(slotValues((Xpp3Dom) testExec.getConfiguration(), "compilerArgs"))
+        .containsExactly("-parameters", "-Xplugin:HKJChecker severity=warn");
+
+    String output = printedFor(project);
+    assertThat(output)
+        .contains("Checker: enabled")
+        .contains(
+            "manually supplied -Xplugin:HKJChecker overrides the checks block options in"
+                + " default-compile <compilerArgs>; other compiles still use the checks block"
+                + " options.")
+        .contains("-Xplugin:HKJChecker severity=warn")
+        .contains("default-compile <compilerArgs>: -Xplugin:HKJChecker severity=error");
+  }
+
+  @Test
+  @DisplayName("manual checker arg in only testCompilerArgs keeps block arg and names slot")
+  void manualCheckerArgInTestCompilerArgsOnly_keepsBlockArgAndNamesSlot() throws Exception {
+    Plugin hkj = hkjPluginWithSeverity("warn");
+
+    Plugin compiler = compilerPlugin();
+    Xpp3Dom compilerConfig = new Xpp3Dom("configuration");
+    compilerConfig.addChild(new Xpp3Dom("compilerArgs"));
+    Xpp3Dom testArgs = new Xpp3Dom("testCompilerArgs");
+    Xpp3Dom manualArg = new Xpp3Dom("arg");
+    manualArg.setValue("-Xplugin:HKJChecker severity=error");
+    testArgs.addChild(manualArg);
+    compilerConfig.addChild(testArgs);
+    compiler.setConfiguration(compilerConfig);
+
+    MavenProject project = Sessions.project(dir);
+    project.getBuild().addPlugin(hkj);
+    project.getBuild().addPlugin(compiler);
+
+    new HKJLifecycleParticipant()
+        .configureCompilerPlugin(project, HKJConfiguration.fromPlugin(hkj));
+    project.setContextValue(HKJLifecycleParticipant.CONFIGURED, Boolean.TRUE);
+
+    Xpp3Dom configured = (Xpp3Dom) compiler.getConfiguration();
+    assertThat(slotValues(configured, "compilerArgs"))
+        .containsExactly("-parameters", "-Xplugin:HKJChecker severity=warn");
+    assertThat(slotValues(configured, "testCompilerArgs"))
+        .containsExactly("-Xplugin:HKJChecker severity=error", "-parameters");
+
+    String output = printedFor(project);
+    assertThat(output)
+        .contains("Checker: enabled")
+        .contains(
+            "manually supplied -Xplugin:HKJChecker overrides the checks block options in"
+                + " <testCompilerArgs>; other compiles still use the checks block options.")
+        .contains("-Xplugin:HKJChecker severity=warn")
+        .contains("<testCompilerArgs>: -Xplugin:HKJChecker severity=error");
+  }
+
+  @Test
+  @DisplayName("manual checker args in all executions omit block arg and name every execution")
+  void manualCheckerArgInAllExecutions_omitsBlockArg() throws Exception {
+    Plugin hkj = hkjPluginWithSeverity("warn");
+
+    Plugin compiler = compilerPlugin();
+    PluginExecution mainExec =
+        executionWithArg("default-compile", "compilerArgs", "-Xplugin:HKJChecker severity=error");
+    PluginExecution testExec =
+        executionWithArg("default-testCompile", "compilerArgs", "-Xplugin:HKJChecker severity=off");
+    compiler.addExecution(mainExec);
+    compiler.addExecution(testExec);
+
+    MavenProject project = Sessions.project(dir);
+    project.getBuild().addPlugin(hkj);
+    project.getBuild().addPlugin(compiler);
+
+    new HKJLifecycleParticipant()
+        .configureCompilerPlugin(project, HKJConfiguration.fromPlugin(hkj));
+    project.setContextValue(HKJLifecycleParticipant.CONFIGURED, Boolean.TRUE);
+
+    String output = printedFor(project);
+    assertThat(output)
+        .contains("Checker: enabled")
+        .contains(
+            "manually supplied -Xplugin:HKJChecker overrides the checks block options on all"
+                + " compiles.")
+        .doesNotContain("severity=warn")
+        .contains("default-compile <compilerArgs>: -Xplugin:HKJChecker severity=error")
+        .contains("default-testCompile <compilerArgs>: -Xplugin:HKJChecker severity=off");
+  }
+
+  private static Plugin hkjPluginWithSeverity(String severityValue) {
+    Xpp3Dom configuration = new Xpp3Dom("configuration");
+    Xpp3Dom checks = new Xpp3Dom("checks");
+    Xpp3Dom severity = new Xpp3Dom("severity");
+    severity.setValue(severityValue);
+    checks.addChild(severity);
+    configuration.addChild(checks);
+
+    Plugin hkj = new Plugin();
+    hkj.setGroupId("io.github.higher-kinded-j");
+    hkj.setArtifactId("hkj-maven-plugin");
+    hkj.setConfiguration(configuration);
+    return hkj;
+  }
+
+  private static Plugin compilerPlugin() {
+    Plugin compiler = new Plugin();
+    compiler.setGroupId("org.apache.maven.plugins");
+    compiler.setArtifactId("maven-compiler-plugin");
+    compiler.setVersion("3.14.0");
+    return compiler;
+  }
+
+  private static PluginExecution executionWithArg(String id, String slot, String value) {
+    PluginExecution exec = new PluginExecution();
+    exec.setId(id);
+    Xpp3Dom cfg = new Xpp3Dom("configuration");
+    Xpp3Dom args = new Xpp3Dom(slot);
+    Xpp3Dom arg = new Xpp3Dom("arg");
+    arg.setValue(value);
+    args.addChild(arg);
+    cfg.addChild(args);
+    exec.setConfiguration(cfg);
+    return exec;
+  }
+
+  private static List<String> slotValues(Xpp3Dom config, String slot) {
+    return List.of(config.getChild(slot).getChildren()).stream().map(Xpp3Dom::getValue).toList();
   }
 
   /** What the goal prints for a project the plugin has configured with the configuration. */

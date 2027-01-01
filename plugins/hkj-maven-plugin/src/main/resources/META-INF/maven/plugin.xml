@@ -81,7 +81,7 @@
                 </parameter>
                 <parameter>
                     <name>checks</name>
-                    <type>org.codehaus.plexus.util.xml.Xpp3Dom</type>
+                    <type>org.codehaus.plexus.configuration.PlexusConfiguration</type>
                     <required>false</required>
                     <editable>true</editable>
                     <description>Compile-time check configuration: enabled, global severity (error or warn), and per-check severities under severities (error, warn or off)</description>
@@ -170,7 +170,7 @@
                 </parameter>
                 <parameter>
                     <name>checks</name>
-                    <type>org.codehaus.plexus.util.xml.Xpp3Dom</type>
+                    <type>org.codehaus.plexus.configuration.PlexusConfiguration</type>
                     <required>false</required>
                     <editable>true</editable>
                     <description>Compile-time check configuration: enabled, global severity (error or warn), and per-check severities under severities (error, warn or off)</description>
