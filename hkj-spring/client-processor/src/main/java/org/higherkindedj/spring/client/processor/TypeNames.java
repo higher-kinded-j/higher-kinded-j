@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
@@ -27,6 +28,7 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 import javax.lang.model.type.WildcardType;
+import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 
@@ -94,6 +96,7 @@ final class TypeNames {
    * String, Elements, Types)}.
    *
    * @param type the type to name; must not be null
+   * @param client the client, whose member types hide a name of theirs; must not be null
    * @param targetPackage the package the client is written into; must not be null
    * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param types the round's type utilities, which read a class value against its member's bound;
@@ -102,8 +105,9 @@ final class TypeNames {
    *     (non-null)
    */
   static TypeName typeNameOf(
-      TypeMirror type, String targetPackage, Elements elements, Types types) {
-    return new Naming(Map.of(), targetPackage, elements, types).name(type, type);
+      TypeMirror type, TypeElement client, String targetPackage, Elements elements, Types types) {
+    return new Naming(Map.of(), memberTypesOf(client, elements), targetPackage, elements, types)
+        .name(type, type);
   }
 
   /**
@@ -124,7 +128,7 @@ final class TypeNames {
    * superinterface clauses as written, from the variable to what each clause binds it to, and keeps
    * what each of them wrote. Where the declaration and the substituted type part company, below a
    * replaced variable, it goes on with the substituted type alone. Annotations are kept as {@link
-   * #typeNameOf(TypeMirror, String, Elements, Types)} keeps them.
+   * #typeNameOf(TypeMirror, TypeElement, String, Elements, Types)} keeps them.
    *
    * @param type the member's type as the owner has it, {@code asMemberOf}'s answer; must not be
    *     null
@@ -172,8 +176,50 @@ final class TypeNames {
       Elements elements,
       Types types,
       Set<TypeName> omitted) {
-    return new Naming(clausesOf(owner), targetPackage, elements, types)
-        .name(type, declared, omitted);
+    return namingUnder(owner, targetPackage, elements, types).name(type, declared, omitted);
+  }
+
+  /**
+   * The name of a class as its raw type is written in the client's facade, which a class literal
+   * needs.
+   *
+   * @param type the class to name; must not be null
+   * @param client the client, whose member types hide a name of theirs; must not be null
+   * @param elements the round's element utilities; must not be null
+   * @return its name, in full where a member type of the client hides it (non-null)
+   */
+  static ClassName classNameOf(TypeElement type, TypeElement client, Elements elements) {
+    return spelled(ClassName.get(type), memberTypesOf(client, elements));
+  }
+
+  /** The simple names of the types the client declares and inherits, which its facade inherits. */
+  private static Set<String> memberTypesOf(TypeElement client, Elements elements) {
+    return ElementFilter.typesIn(elements.getAllMembers(client)).stream()
+        .map(member -> member.getSimpleName().toString())
+        .collect(Collectors.toUnmodifiableSet());
+  }
+
+  /**
+   * The class's name, spelled in full where the facade would read its first part as one of {@code
+   * memberTypes}. javapoet writes a class of the file's own package by its simple name, and a
+   * nested class under an import of the outermost one, whatever the facade inherits. It writes a
+   * name with no package as it stands, so the whole name goes there.
+   */
+  private static ClassName spelled(ClassName name, Set<String> memberTypes) {
+    return memberTypes.contains(name.topLevelClassName().simpleName())
+        ? ClassName.get("", name.canonicalName())
+        : name;
+  }
+
+  /** The walk that names what is read under {@code owner}, the client's own type. */
+  private static Naming namingUnder(
+      DeclaredType owner, String targetPackage, Elements elements, Types types) {
+    return new Naming(
+        clausesOf(owner),
+        memberTypesOf((TypeElement) owner.asElement(), elements),
+        targetPackage,
+        elements,
+        types);
   }
 
   /**
@@ -218,12 +264,17 @@ final class TypeNames {
   }
 
   /**
-   * One naming walk: the supertype clauses a variable may be bound through, the package the client
-   * is written into, which decides the annotations it can carry, and the round's element and type
-   * utilities, which read a deprecation and a class value's bound.
+   * One naming walk: the supertype clauses a variable may be bound through, the names of the
+   * client's member types, which hide any other class of theirs, the package the client is written
+   * into, which decides the annotations it can carry, and the round's element and type utilities,
+   * which read a deprecation and a class value's bound.
    */
   private record Naming(
-      Map<Element, TypeMirror> clauses, String targetPackage, Elements elements, Types types) {
+      Map<Element, TypeMirror> clauses,
+      Set<String> memberTypes,
+      String targetPackage,
+      Elements elements,
+      Types types) {
 
     /**
      * The declaration's counterpart of {@code type}, where it is of the same kind, or {@code type}
@@ -273,6 +324,7 @@ final class TypeNames {
                       AnnotationSpecs.writesCleanlyIn(annotation, targetPackage, elements, types))
               .map(AnnotationSpecs::copyOf)
               .filter(spec -> handsDown || !omitted.contains(spec.type()))
+              .map(this::spelledOut)
               .toList();
       // Dispatch on the kind, as javapoet's own visitor does, rather than on the interface: javac's
       // intersection implements DeclaredType, so a pattern switch would send one down the declared
@@ -285,6 +337,15 @@ final class TypeNames {
             default -> TypeName.get(type);
           };
       return specs.isEmpty() ? name : name.annotated(specs);
+    }
+
+    /** The annotation, with its type's name in full where a member type of the client hides it. */
+    private AnnotationSpec spelledOut(AnnotationSpec spec) {
+      AnnotationSpec.Builder copy =
+          AnnotationSpec.builder(spelled((ClassName) spec.type(), memberTypes));
+      spec.members()
+          .forEach((name, values) -> values.forEach(value -> copy.addMember(name, value)));
+      return copy.build();
     }
 
     private TypeName arrayNameOf(ArrayType array, TypeMirror declared, Set<TypeName> omitted) {
@@ -301,7 +362,10 @@ final class TypeNames {
           sameKind.getTypeArguments().size() == declared.getTypeArguments().size()
               ? sameKind
               : declared;
-      ClassName rawType = ClassName.get((TypeElement) declared.asElement());
+      TypeElement element = (TypeElement) declared.asElement();
+      ClassName rawType = spelled(ClassName.get(element), memberTypes);
+      // Not rawType's simple name, which is the whole name where it is spelled in full
+      String simpleName = element.getSimpleName().toString();
       TypeMirror enclosingType = declared.getEnclosingType();
       // A static member has no enclosing instance type, so javac reports NONE for it and the kind
       // test alone settles both cases.
@@ -316,13 +380,13 @@ final class TypeNames {
               .mapToObj(index -> name(arguments.get(index), twinArguments.get(index)))
               .toList();
       if (enclosing instanceof ParameterizedTypeName parameterised) {
-        return parameterised.nestedClass(rawType.simpleName(), argumentNames);
+        return parameterised.nestedClass(simpleName, argumentNames);
       }
       // An annotation on the enclosing type is written before it - `@Marker Outer.Inner` annotates
       // Outer, not Inner - and ClassName.get(element) carries none of it. Rebuilding the name under
       // the enclosing keeps it; for an unannotated enclosing it reproduces the same name.
       if (enclosing instanceof ClassName enclosingName) {
-        rawType = enclosingName.nestedClass(rawType.simpleName());
+        rawType = enclosingName.nestedClass(simpleName);
       }
       return argumentNames.isEmpty()
           ? rawType
@@ -357,7 +421,7 @@ final class TypeNames {
    * and is written wherever it is named, and an annotation legal on the declaration need not be
    * legal at a use - a {@code TYPE_PARAMETER} one is rejected outright as a type argument.
    *
-   * @param parameter the type parameter to name; must not be null
+   * @param parameter the type parameter to name, one of the client's own; must not be null
    * @param targetPackage the package the client is written into; must not be null
    * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param types the round's type utilities, which read a class value against its member's bound;
@@ -367,9 +431,10 @@ final class TypeNames {
    */
   static TypeVariableName typeVariableOf(
       TypeParameterElement parameter, String targetPackage, Elements elements, Types types) {
+    TypeElement client = (TypeElement) parameter.getGenericElement();
     TypeName[] bounds =
         parameter.getBounds().stream()
-            .map(bound -> typeNameOf(bound, targetPackage, elements, types))
+            .map(bound -> typeNameOf(bound, client, targetPackage, elements, types))
             .toArray(TypeName[]::new);
     return TypeVariableName.get(parameter.getSimpleName().toString(), bounds);
   }
@@ -413,7 +478,7 @@ final class TypeNames {
     // interfaces alone with Object in front, so the two are paired from the end. A bound with no
     // counterpart is that Object, named from itself, which javapoet leaves off the declaration.
     int offset = bounds.size() - declaredBounds.size();
-    Naming naming = new Naming(clausesOf(owner), targetPackage, elements, types);
+    Naming naming = namingUnder(owner, targetPackage, elements, types);
     TypeName[] names =
         IntStream.range(0, bounds.size())
             .mapToObj(
