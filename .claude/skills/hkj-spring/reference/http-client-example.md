@@ -210,7 +210,7 @@ resolves against it (see `UserClientApiBaseUrlTest` in the `hkj-spring/client-ex
 - Three return types: `EitherPath` (blocking), `VTaskPath<Either>` (deferred + resilience),
   `MaybePath` (404 → `Nothing`).
 - Override status → error mapping per method (`@OnStatus`), globally
-  (`hkj.client.status-error-mappings`), or wholesale (a `ResponseErrorDecoder` bean).
+  (`hkj.client.status-error-mappings`), or per error type (a `ResponseErrorDecoder<E>` bean).
 - A sealed error type shared with the server needs no override: a variant's `@ErrorStatus` picks it.
 - Otherwise use `Id.NAME` + `@JsonSubTypes` for sealed errors; never `Id.CLASS` / default typing on untrusted
   responses.

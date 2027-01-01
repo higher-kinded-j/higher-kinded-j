@@ -430,11 +430,11 @@ A `CircuitBreaker` counts a call that returned a value as a success, a `Left` in
 
 ### Overriding the status → error mapping
 
-There are three ways to override how a status maps to an error type. They apply **in precedence order: a per-method `@OnStatus` beats the global `hkj.client.status-error-mappings`. That beats a variant's own [`@ErrorStatus`](#status-picks-the-variant), which beats the method's declared type.**
+There are three ways to override how a status maps to an error type. A method's `@OnStatus` wins for the status it names. Next comes a decoder bean for the declared error type. Otherwise, the global map (`hkj.client.status-error-mappings`) beats a variant's own [`@ErrorStatus`](#status-picks-the-variant), which beats the method's declared type.
 
 A method that returns a [`Maybe` inside an `Either`](#lookups-that-can-fail) decodes a 404 only under its own `@OnStatus(404)`.
 
-The first two choose the type a body decodes into, so an empty 401 still throws under an `@OnStatus` for 401. An [`@OnUndecodable`](#undecodable-bodies) method on the error type the client's method declares covers it, with an `@OnStatus` or without.
+`@OnStatus` and the global map choose the type a body decodes into, so an empty 401 still throws under an `@OnStatus` for 401. An [`@OnUndecodable`](#undecodable-bodies) method on the error type the client's method declares covers it, with an `@OnStatus` or without.
 
 | You want | Use |
 |---|---|
@@ -483,15 +483,30 @@ hkj:
       429: com.example.RateLimitError
 ```
 
-For each method, a configured status whose type is **assignable** to that method's declared error type decodes into the subtype; a non-assignable or unmapped status decodes as it would with no mapping. A mapping of 404 does not reach a [lookup that can fail](#lookups-that-can-fail). An unresolvable class name, `java.lang.Void` or a primitive such as `int` fails fast at startup.
+The global map applies when no decoder bean matches. A status maps to a subtype only if that subtype is **assignable** to the method's declared error type. Otherwise, decoding continues as it would without the mapping. A mapping of 404 does not reach a [lookup that can fail](#lookups-that-can-fail). An unresolvable class name, `java.lang.Void` or a primitive such as `int` fails fast at startup.
 
 A key follows the same rule as an [`@OnStatus`](#1-per-method-onstatus) status. One outside 100 to 999 fails the context, with a message naming the key, and one from 100 to 399 or from 600 to 999 is logged as a warning.
 
-#### 3. Wholesale: a custom decoder bean
+#### 3. Per error type: a custom decoder bean
 
 **The problem:** you call a non-HKJ server that does not emit the envelope.
 
-**The solution:** supply a `ResponseErrorDecoder` (or replace the `ResponseErrorDecoderFactory` bean) that maps the status and body to your error type however you like. A factory of your own takes over the global mappings and `@ErrorStatus` as well: the default one is what reads them. Without a custom decoder, a body that does not bind raises `ResponseErrorDecodeException`, unless the error type is `Unit` or its [`@OnUndecodable`](#undecodable-bodies) method gives an error for it. A custom decoder that throws for a body it cannot read keeps the `Retry-After` by building the exception from the response, `new ResponseErrorDecodeException(response, cause)`.
+**The solution:** declare a `ResponseErrorDecoder<E>` bean for that client's error type `E`. It reads the status, headers and body however you like:
+
+```java
+@Bean
+ResponseErrorDecoder<GraphError> graphErrorDecoder() {
+  return response -> new GraphError(response.statusValue(), response.retryAfter());
+}
+```
+
+Every method that declares `GraphError` then decodes with this bean, in place of `status-error-mappings` and the default decoder. An `@OnStatus` still wins for the status it names. Every other error type decodes as before. Two such beans for one error type stop the application at startup, unless one is `@Primary`.
+
+To change only some responses, take the `ResponseErrorDecoderFactory` as a parameter of the bean method and call `factory.plain(E.class)` for the rest. Do not call `create` there: it looks for the bean you are building.
+
+To replace the decoding of every client, define a `ResponseErrorDecoderFactory` bean instead. Decoder beans are then not looked up.
+
+Without a custom decoder, a body that does not bind raises `ResponseErrorDecodeException`, unless the error type is `Unit` or its [`@OnUndecodable`](#undecodable-bodies) method gives an error for it. The method answers for a decoder bean that throws that exception too. Build the exception from the response, as `new ResponseErrorDecodeException(response, cause)`, and it keeps the `Retry-After`.
 
 ---
 
@@ -795,7 +810,7 @@ interface AnyErrorApi<E> extends CrudApi<E, UserDto, String> {}
 * **`@HkjHttpClient` is the client-side inverse of the server handlers.** Server encodes a typed error to a status plus envelope; client decodes it back, preserving the error channel across services.
 * **Three return types, one annotation.** `EitherPath` for blocking calls, `VTaskPath<Either>` for deferred calls with resilience, `MaybePath` for untyped absence.
 * **Wiring is configuration, not code.** Base URL and timeouts come from `spring.http.serviceclient.<group>.*`; you autowire your own interface.
-* **Three levels of error-mapping override.** Per-method `@OnStatus`, global `hkj.client.status-error-mappings`, or a custom decoder, in that precedence.
+* **Three levels of error-mapping override.** Per-method `@OnStatus`, then a decoder bean for the error type, then the global `hkj.client.status-error-mappings`.
 ~~~
 
 ~~~admonish tip title="See Also"

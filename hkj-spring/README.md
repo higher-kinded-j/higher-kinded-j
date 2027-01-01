@@ -246,7 +246,7 @@ hkj:
 
 For each method, a configured status whose type is **assignable** to that method's declared error
 type decodes into the subtype; a non-assignable mapping or an unmapped status decodes as it would with no
-mapping. Precedence is **`@OnStatus` (per-method) → global config → a variant's `@ErrorStatus` → declared type**, so a method's
+mapping. Precedence is **`@OnStatus` (per-method) → a `ResponseErrorDecoder<E>` bean → global config → a variant's `@ErrorStatus` → declared type**, so a method's
 explicit `@OnStatus` always wins. A configured class that can't be resolved, `java.lang.Void` or a
 primitive such as `int` fails fast at startup.
 
