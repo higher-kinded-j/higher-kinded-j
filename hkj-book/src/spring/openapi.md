@@ -52,7 +52,7 @@ the springdoc starter your application already uses; it brings no springdoc of i
 // build.gradle.kts, with the hkj-bom platform imported
 dependencies {
     implementation("io.github.higher-kinded-j:hkj-spring-boot-openapi")
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.1")
 }
 ```
 
@@ -66,7 +66,7 @@ Or with Maven, with the `hkj-bom` imported to supply the first dependency's vers
 <dependency>
     <groupId>org.springdoc</groupId>
     <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-    <version>3.2.0</version>
+    <version>3.3.1</version>
 </dependency>
 ```
 
@@ -272,7 +272,7 @@ object with `head` and `tail`.
   failure.
 - **The wire shapes follow `hkj.json.custom-serializers-enabled`.** With it off, Jackson writes
   these types as beans, and the module leaves them to springdoc.
-- **Built and tested on springdoc-openapi 3.2.0 with Spring Boot 4.1 today.**
+- **Built and tested on springdoc-openapi 3.3.1 with Spring Boot 4.2 today.**
 
 ~~~admonish tip title="See Also"
 - [Spring Boot Integration](spring_boot_integration.md#error-status-mapping): every rule that places a `Left`, and how to declare each one

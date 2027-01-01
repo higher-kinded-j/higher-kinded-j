@@ -117,7 +117,7 @@ class TryExpressionsTest {
             .hasRootCauseInstanceOf(NullPointerException.class)
             .hasRootCauseMessage("#try." + method + " needs a Try, not null")
             .cause()
-            .hasMessageContaining("line 1");
+            .hasMessageMatching(Templates.NAMES_LINE_1);
       }
     }
   }

@@ -829,10 +829,10 @@ public class VStreamPathReturnValueHandler
     if (!(element instanceof ServerSentEvent<?> event)) {
       return "data: " + json(element) + "\n\n";
     }
-    // Its fields, and "data:" when it has data
+    // Its fields, and "data:" when it has data, which some Spring versions follow with a space
     String fields = event.format();
     Object data = event.data();
-    return data == null ? fields + "\n" : fields + " " + json(data) + "\n\n";
+    return data == null ? fields + "\n" : fields.stripTrailing() + " " + json(data) + "\n\n";
   }
 
   private String json(Object value) {

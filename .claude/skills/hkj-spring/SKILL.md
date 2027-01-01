@@ -550,7 +550,7 @@ springdoc of its own):
 
 ```gradle
 implementation("io.github.higher-kinded-j:hkj-spring-boot-openapi")   // version from hkj-bom
-implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0")
+implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.1")
 ```
 
 Nothing to configure. The document then shows the success body unwrapped, at `@ResponseStatus` or
@@ -1210,7 +1210,7 @@ For field-aware status decisions (e.g. `MfaThrottledError.retryAfterSeconds() > 
 
 ## Requirements
 
-- Spring Boot 4.1.0+, which manages Jackson 3 (the `tools.jackson` namespace).
+- Spring Boot 4.2.0+, which manages Jackson 3 (the `tools.jackson` namespace).
 - `hkj-spring-boot-thymeleaf` needs Thymeleaf's Spring integration, which `spring-boot-starter-thymeleaf` brings.
 - `@HkjHttpClient` needs no extra dependency: the starter brings `spring-boot-restclient`, which binds the `spring.http.serviceclient.*` properties and applies them to the client groups.
 - Java 25 or later, with no preview flag
