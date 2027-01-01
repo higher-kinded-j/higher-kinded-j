@@ -169,6 +169,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **An edit can go through a `Lens`, and can clear a field** ([#1432](https://github.com/higher-kinded-j/higher-kinded-j/issues/1432)). `Edit.set`, `modify`, `setIfPresent`, `modifyIfPresent` and `parseIfPresent` now take a generated lens as well as a path, so a `@Nullable`, `Optional` or collection component no longer needs wrapping in `FocusPath.of`. `Edit.clear` writes `null` where the component is declared `@Nullable`.
 
 ---
+- **`@GenerateFolds` compiles for more wildcard components** ([#2188](https://github.com/higher-kinded-j/higher-kinded-j/issues/2188)). Where `Grid<T>` is an `Iterable<List<List<T>>>`, the fold of a `Grid<?>` did not compile. Nor did one where the type parameter's bound names a type parameter, as `T extends Comparable<T>` does. Each is now a fold of `Object`.
 
 ## Effect Paths {#effect-paths}
 

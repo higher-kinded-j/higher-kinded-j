@@ -357,6 +357,8 @@ public class FoldProcessorIntegrationTest {
   private static final String HANDLERS =
       "abstract class Handlers<T> implements Iterable<Consumer<? super T>> {}";
 
+  private static final String GRID = "abstract class Grid<T> implements Iterable<List<List<T>>> {}";
+
   static Stream<Arguments> elementTypes() {
     return Stream.of(
         arguments(
@@ -438,7 +440,53 @@ public class FoldProcessorIntegrationTest {
         arguments(
             "record Basket(Kinds<? super Integer> items)",
             KINDS,
-            "public static Fold<Basket, Object> items()"));
+            "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Grid<?> items)", GRID, "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Grid<? extends Number> items)",
+            GRID,
+            "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Sinks<?> items)",
+            "abstract class Sinks<T> implements Iterable<Consumer<List<T>>> {}",
+            "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Sinks<?> items)",
+            "abstract class Sinks<T> implements Iterable<Consumer<? super List<T>>> {}",
+            "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Lists<?> items)",
+            "abstract class Lists<U> extends Handlers<List<U>> {} " + HANDLERS,
+            "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Ranked<?> items)",
+            "abstract class Ranked<T extends Comparable<T>> implements Iterable<Class<? extends T>> {}",
+            "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Pairs<?, String> items)",
+            "abstract class Pairs<A extends List<B>, B> implements Iterable<Class<? extends A>> {}",
+            "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Grid<String> items)",
+            GRID,
+            "public static Fold<Basket, List<List<String>>> items()"),
+        arguments(
+            "record Basket(Cells<?> items)",
+            "abstract class Cells<T> implements Iterable<List<T>> {}",
+            "public static Fold<Basket, List<?>> items()"),
+        arguments(
+            "record Basket(Cells<?> items)",
+            "abstract class Cells<T> implements Iterable<List<T>[]> {}",
+            "public static Fold<Basket, List<?>[]> items()"),
+        arguments(
+            "record Basket(Suppliers<?> items)",
+            "abstract class Suppliers<T> implements Iterable<Supplier<? extends List<T>>> {}",
+            "public static Fold<Basket, Supplier<? extends List<?>>> items()"),
+        arguments(
+            "record Basket(Numbers<?> items)",
+            "abstract class Numbers<T extends Number> implements Iterable<Class<? extends T>> {}",
+            "public static Fold<Basket, Class<? extends Number>> items()"));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -457,6 +505,7 @@ public class FoldProcessorIntegrationTest {
             import java.util.Comparator;
             import java.util.List;
             import java.util.function.Consumer;
+            import java.util.function.Supplier;
             import org.higherkindedj.optics.annotations.GenerateFolds;
 
             @GenerateFolds
