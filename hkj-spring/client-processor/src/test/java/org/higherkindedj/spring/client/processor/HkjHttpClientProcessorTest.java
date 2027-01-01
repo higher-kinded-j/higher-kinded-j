@@ -3194,6 +3194,92 @@ class HkjHttpClientProcessorTest {
           .contains("ResponseEntity<UserDto> m()");
     }
 
+    private static JavaFileObject clientWithSupertype(String method) {
+      return JavaFileObjects.forSourceString(
+          "com.example.UserClient",
+          """
+          package com.example;
+          import org.higherkindedj.hkt.effect.EitherPath;
+          import org.higherkindedj.spring.client.HkjHttpClient;
+          import org.higherkindedj.spring.client.OnStatus;
+          import org.springframework.web.bind.annotation.RequestParam;
+          import org.springframework.web.service.annotation.GetExchange;
+          import org.springframework.web.service.annotation.HttpExchange;
+
+          @HttpExchange("/users")
+          @HkjHttpClient
+          public interface UserClient {
+            @GetExchange("/find")
+            %s
+          }
+          """
+              .formatted(method));
+    }
+
+    private static List<JavaFileObject> statusSources(String parent) {
+      return List.of(
+          clientWithSupertype(
+              "@OnStatus(value = 404, error = NotFound.class) EitherPath<Err, UserDto> find();"),
+          USER_DTO,
+          JavaFileObjects.forSourceString(
+              "com.example.Err", "package com.example; public interface Err {}"),
+          JavaFileObjects.forSourceString(
+              "com.example.NotFound",
+              "package com.example; public record NotFound(String id) implements "
+                  + parent
+                  + " {}"));
+    }
+
+    @Test
+    @DisplayName("reports the missing interface when an @OnStatus supertype never arrives")
+    void reportsMissingStatusSupertype(@TempDir Path dir) throws IOException {
+      Rebuilding.Run run = Rebuilding.clean(dir, statusSources("NeverIface"), List.of());
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .anyMatch(
+              error ->
+                  error.contains(
+                      "@HkjHttpClient generated nothing for UserClient, as no round of this compilation resolved what it names: NeverIface."));
+      Assertions.assertThat(run.generated()).doesNotContainKey("com/example/UserClientClient.java");
+    }
+
+    @Test
+    @DisplayName("waits for a generated interface of an @OnStatus error type")
+    void waitsForStatusSupertype(@TempDir Path dir) throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              statusSources("LaterIface"),
+              List.of(
+                  new Rebuilding.Written(
+                      "com.example.LaterIface",
+                      "package com.example; public interface LaterIface extends Err {}")));
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains(".on(404, NotFound.class)");
+    }
+
+    @Test
+    @DisplayName("waits for a generated Map superclass before naming a request parameter")
+    void waitsForMapSupertype(@TempDir Path dir) throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(
+                  clientWithSupertype("EitherPath<UserError, UserDto> find(@RequestParam Sub q);"),
+                  USER_DTO,
+                  USER_ERROR,
+                  JavaFileObjects.forSourceString(
+                      "com.example.Sub",
+                      "package com.example; public class Sub extends LaterMap {}")),
+              List.of(
+                  new Rebuilding.Written(
+                      "com.example.LaterMap",
+                      "package com.example; public class LaterMap extends java.util.HashMap<String, String> {}")));
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientHttpExchange.java"))
+          .contains("find(@RequestParam Sub q)");
+    }
+
     @Test
     @DisplayName(
         "a client with two overloads waits when another processor writes both parameter types")
