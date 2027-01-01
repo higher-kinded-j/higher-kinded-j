@@ -228,7 +228,7 @@ RetryPolicy hinted = RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMill
     .withMaxDelay(Duration.ofMinutes(1));   // and never more than a minute
 ```
 
-`RetryAfterHint::read` reads any failure that implements `RetryAfterHint`. `CircuitOpenException` does, with the time left before the circuit lets a call through. So does the [HTTP client's](../spring/declarative_http_clients.md#resilience-with-vtaskpath) `ResponseErrorDecodeException`, with the response's `Retry-After`.
+`RetryAfterHint::read` reads any failure that implements `RetryAfterHint`. `CircuitOpenException` does, with the time left before the circuit lets a call through. So does the [HTTP client's](../spring/declarative_http_clients.md#resilience-with-vtaskpath) `ResponseErrorDecodeException`, with the response's `Retry-After`. Around one call of that client, give `HkjHttpClients::retryAfter` instead: it also reads an error response that Spring throws.
 
 | The hint function gives | The retry waits |
 |---|---|

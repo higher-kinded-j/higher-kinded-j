@@ -266,8 +266,9 @@ generated client that repeats its GET, HEAD, OPTIONS, TRACE, PUT and DELETE meth
 [Retrying What Is Safe to Repeat](HTTP_CLIENT.md#retrying-what-is-safe-to-repeat).
 
 **Retry-After.** A retry can wait as long as a server's `Retry-After` asks, up to its `maxDelay`. The copy from
-`withRetry` given `delayFrom(RetryAfterHint::read)` reads it from any response it repeats. A retry written around one call reads a decoded error's wait with the
-typed `withRetry(retryOn, delayHint, policy)`. See
+`withRetry` given `delayFrom(RetryAfterHint::read)` reads it from any response it repeats. A retry written around one
+call is given `delayFrom(HkjHttpClients::retryAfter)`, and an error type asks for its wait with
+`@JacksonInject(ClientErrorResponse.RETRY_AFTER)`. See
 [Resilience and Retry-After](HTTP_CLIENT.md#resilience-and-retry-after).
 
 **Streaming (SSE).** A streaming endpoint that the server renders with a `VStreamPath`

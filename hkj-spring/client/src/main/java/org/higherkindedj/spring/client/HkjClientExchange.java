@@ -192,7 +192,8 @@ public final class HkjClientExchange {
 
   /**
    * Folds a blocking HTTP call into a {@link MaybePath}: 2xx with a body → {@code Just(body)}, a
-   * 404 or an empty 2xx body → {@code Nothing}. Other failures propagate as the original exception.
+   * 404 or an empty 2xx body → {@code Nothing}. Other failures propagate as the original exception,
+   * whose {@code Retry-After} {@link HkjHttpClients#retryAfter} reads.
    *
    * @param call performs the HTTP call and returns the response entity
    * @param <T> the success body type

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.client;
 
+import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import org.higherkindedj.hkt.Unit;
@@ -13,6 +14,7 @@ import org.springframework.http.HttpStatusCode;
 import tools.jackson.databind.BeanProperty;
 import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.InjectableValues;
+import tools.jackson.databind.JavaType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -31,7 +33,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>The response's status code is offered to the binding as an injectable value, under the id
  * {@link ClientErrorResponse#STATUS}, beside any the mapper has of its own. A record that asks for
  * it with {@code @JacksonInject} is given it, as a number or as an {@code HttpStatusCode}, and any
- * other binds from the body alone.
+ * other binds from the body alone. The response's {@code Retry-After} is offered the same way,
+ * under {@link ClientErrorResponse#RETRY_AFTER}.
  *
  * <p>A {@link Unit} error type carries nothing to decode, so the body is not parsed: every error
  * response decodes to {@code Unit.INSTANCE}, whatever its body, just as a {@code Unit} success
@@ -95,7 +98,7 @@ public final class JsonResponseErrorDecoder<E> implements ResponseErrorDecoder<E
     // exception; a null binding (a JSON `null` error node) reads as Nothing and is its own Left.
     // fold() then either returns the typed error or raises the decode failure, honouring the
     // non-null decode contract.
-    return Try.of(() -> Maybe.fromNullable(bind(body, response.statusValue())))
+    return Try.of(() -> Maybe.fromNullable(bind(body, response)))
         .toEither(failure -> new ResponseErrorDecodeException(response, failure))
         .flatMap(
             decoded ->
@@ -111,29 +114,28 @@ public final class JsonResponseErrorDecoder<E> implements ResponseErrorDecoder<E
   }
 
   /** Binds the {@code error} node of the envelope (or the whole body) to {@code errorType}. */
-  private @Nullable E bind(String body, int status) {
+  private @Nullable E bind(String body, ClientErrorResponse response) {
     JsonNode root = mapper.readTree(body);
     JsonNode target = Optional.ofNullable(root.get("error")).orElse(root);
     return mapper
         .readerFor(errorType)
-        .with(new StatusBeside(mapper.getInjectableValues(), status))
+        .with(new ResponseBeside(mapper.getInjectableValues(), response))
         .readValue(target);
   }
 
   /**
-   * The response's status under {@link ClientErrorResponse#STATUS}, beside the mapper's own
-   * injectable values, which a reader given a set of its own would otherwise lose. A property typed
-   * {@link HttpStatusCode}, or {@code HttpStatus}, is given the status as one, and any other as an
-   * {@code Integer}.
+   * What the response says beside its body, under {@link ClientErrorResponse#STATUS} and {@link
+   * ClientErrorResponse#RETRY_AFTER}, beside the mapper's own injectable values, which a reader
+   * given a set of its own would otherwise lose.
    */
-  static final class StatusBeside extends InjectableValues {
+  static final class ResponseBeside extends InjectableValues {
 
     private final InjectableValues own;
-    private final int status;
+    private final ClientErrorResponse response;
 
-    StatusBeside(@Nullable InjectableValues own, int status) {
+    ResponseBeside(@Nullable InjectableValues own, ClientErrorResponse response) {
       this.own = own == null ? InjectableValues.empty() : own;
-      this.status = status;
+      this.response = response;
     }
 
     @Override
@@ -149,12 +151,46 @@ public final class JsonResponseErrorDecoder<E> implements ResponseErrorDecoder<E
         @Nullable Object bean,
         @Nullable Boolean optional,
         @Nullable Boolean useInput) {
-      if (!ClientErrorResponse.STATUS.equals(valueId)) {
-        return own.findInjectableValue(context, valueId, property, bean, optional, useInput);
+      if (ClientErrorResponse.STATUS.equals(valueId)) {
+        return status(property.getType());
       }
-      return HttpStatusCode.class.isAssignableFrom(property.getType().getRawClass())
-          ? HttpStatusCode.valueOf(status)
-          : status;
+      if (ClientErrorResponse.RETRY_AFTER.equals(valueId)) {
+        return retryAfter(context, property);
+      }
+      return own.findInjectableValue(context, valueId, property, bean, optional, useInput);
+    }
+
+    /**
+     * The status as an {@link HttpStatusCode} for a property typed as one, or as {@code
+     * HttpStatus}, and as an {@code Integer} for any other.
+     */
+    private Object status(JavaType type) {
+      return HttpStatusCode.class.isAssignableFrom(type.getRawClass())
+          ? HttpStatusCode.valueOf(response.statusValue())
+          : response.statusValue();
+    }
+
+    /**
+     * The wait, or null or an empty {@code Optional} where the response names none. A null is a
+     * value of any type, so a property of a type that cannot hold a wait is refused here, rather
+     * than by the first response that names one.
+     */
+    private @Nullable Object retryAfter(DeserializationContext context, BeanProperty property) {
+      JavaType type = property.getType();
+      if (type.hasRawClass(Duration.class)) {
+        return response.retryAfter().orElse(null);
+      }
+      if (type.hasRawClass(Optional.class)
+          && type.containedTypeOrUnknown(0).hasRawClass(Duration.class)) {
+        return response.retryAfter();
+      }
+      return context.reportBadDefinition(
+          type,
+          "'"
+              + property.getName()
+              + "' asks for ClientErrorResponse.RETRY_AFTER, which is a Duration or an"
+              + " Optional<Duration>, not a "
+              + type.toCanonical());
     }
   }
 }

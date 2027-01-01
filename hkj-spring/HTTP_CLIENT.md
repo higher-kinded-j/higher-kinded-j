@@ -197,6 +197,36 @@ given only a status that enum names. A component of any other type fails the dec
   Type the component `Integer`, which is null where the JSON has none. Or give that mapper a value
   for the id, with `new InjectableValues.Std().addValue(ClientErrorResponse.STATUS, 404)`.
 
+It offers the response's `Retry-After` the same way, under the id `ClientErrorResponse.RETRY_AFTER`.
+A record that implements `RetryAfterHint` too gives the wait to a retry:
+
+```java
+public record Busy(
+    String message,
+    @JacksonInject(ClientErrorResponse.RETRY_AFTER) @Nullable Duration retryAfter)
+    implements RetryAfterHint {
+
+  @Override
+  public Optional<Duration> retryAfterHint() {
+    return Optional.ofNullable(retryAfter);
+  }
+}
+```
+
+The component is a `Duration` or an `Optional<Duration>`. Any other type fails the decode of every
+response, with the header or without it.
+
+- **With no header,** a `Duration` is null and an `Optional<Duration>` is empty. Where the body has a
+  property with the component's name, a `Duration` takes its value, and an `Optional<Duration>` stays
+  empty. With a header, both take the header's.
+- **The wait is worked out once, as the error is decoded.** Where the header holds a date, the
+  component is the time that was left then, and it does not count down.
+- **`useInput` and `optional` do here what they do for the status.** A body property that is not a
+  duration fails the decode unless `useInput` is `FALSE`. Put `optional` on a `Duration`: an
+  `Optional<Duration>` is null where another mapper finds no value.
+- **An error type shared with the server is better left alone.** To ask, it would need Jackson's
+  annotation and this module. Copy `retryAfter()` in a custom decoder instead.
+
 **Talking to non-HKJ servers.** The default decoder binds a body with no `error` node whole. For an
 empty body, or one that does not bind, it raises `ResponseErrorDecodeException`, for any error type
 but `Unit`. Where only some responses are like that, an
@@ -495,8 +525,19 @@ Either<ApiError, UserDto> result =
 
 A copy from `withRetry` whose policy is given `.delayFrom(RetryAfterHint::read)` waits as any
 response it repeats asks, whatever its body.
-Write a retry around one call yourself only to read a wait the body carries, and only around a call
-that is safe to repeat:
+Write a retry around one call yourself only where the copy's does not fit, such as one with a breaker
+inside it, and only around a call that is safe to repeat. Give its policy
+`delayFrom(HkjHttpClients::retryAfter)`, which reads a thrown failure and a decoded error alike:
+
+| The error response | Reaches your retry as | `HkjHttpClients::retryAfter` reads |
+|---|---|---|
+| To a `MaybePath` method, except a 404, or as a stream opens | Spring's own exception | Its `Retry-After`, where `RetryAfterHint::read` finds no wait |
+| With a body that cannot be decoded | `ResponseErrorDecodeException` | Its `Retry-After` |
+| Decoded into an error that asks for `ClientErrorResponse.RETRY_AFTER` | A `Left` | The wait it was given |
+| Decoded into any other error | A `Left` | The wait its own `RetryAfterHint` gives; with none, the backoff decides |
+
+It works a date out when the retry asks. A decoded error, and a `ResponseErrorDecodeException`, hold
+the time that was left when the response was decoded.
 
 - **A decoded error carries whatever the server sent.** An error such as
   `MfaThrottledError(int retryAfterSeconds)` brings its wait back as a field. Read it with the typed
@@ -505,10 +546,10 @@ that is safe to repeat:
   `EitherPath.withRetry(() -> call, retryOn, delayHint, policy)`.
 - **A `VTaskPath<Either<E, T>>` method's result becomes a `VResultPath` first.** Write
   `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)`.
-- **A body that leaves the wait out needs a custom decoder.** `ClientErrorResponse.retryAfter()`
-  parses the header (delta-seconds or HTTP-date), and the decoder copies it into the typed error.
-  A JSON object body usually decodes, so a gateway's JSON 429 needs a custom decoder too. For a body
-  that cannot be decoded, an `@OnUndecodable` method can copy it.
+- **A JSON object body usually decodes.** So a gateway's JSON 429 is a `Left` too, with no wait
+  unless its type asks for one. Where the type cannot ask, a custom decoder copies
+  `ClientErrorResponse.retryAfter()`, which parses the header (delta-seconds or HTTP-date), into it.
+  For a body that cannot be decoded, an `@OnUndecodable` method can copy it.
 
 ## Streaming (SSE)
 

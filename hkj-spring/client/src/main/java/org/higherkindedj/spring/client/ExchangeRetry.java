@@ -14,7 +14,6 @@ import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.resilience.RetrySignal;
 import org.jspecify.annotations.Nullable;
-import org.springframework.http.HttpHeaders;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
@@ -382,9 +381,7 @@ public final class ExchangeRetry {
     // Read when the retry asks, so an HTTP-date is measured from then
     @Override
     public Optional<Duration> retryAfterHint() {
-      HttpHeaders headers = response.getResponseHeaders();
-      return ClientErrorResponse.parseRetryAfter(
-          headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER));
+      return ClientErrorResponse.retryAfterIn(response.getResponseHeaders());
     }
   }
 }
