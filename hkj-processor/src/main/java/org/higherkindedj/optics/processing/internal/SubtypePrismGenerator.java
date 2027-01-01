@@ -14,6 +14,7 @@ import java.util.stream.Stream;
 import javax.annotation.processing.Messager;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.Modifier;
+import javax.lang.model.element.Name;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.element.VariableElement;
@@ -134,8 +135,9 @@ public final class SubtypePrismGenerator {
         inScope.stream()
             .filter(parameter -> ProcessorUtils.mentions(namedSumType, parameter))
             .toList();
-    if (rejectsBoundOnAFreeParameter(
-        messager, tag, sumType, subtype, namedSumType, inScope, declared)) {
+    if (rejectsHiddenParameter(messager, tag, sumType, subtype, namedSumType, declared)
+        || rejectsBoundOnAFreeParameter(
+            messager, tag, sumType, subtype, namedSumType, inScope, declared)) {
       return null;
     }
     TypeName subTypeName =
@@ -277,6 +279,65 @@ public final class SubtypePrismGenerator {
             + " the second gets a ClassCastException from a call site that compiled cleanly.",
         bindingFix(sumType, namedSumType, unbound));
     return true;
+  }
+
+  /**
+   * Reports a subtype whose prism would declare two type parameters of one name, and returns
+   * whether it did.
+   *
+   * <p>In {@code Hide<T>}, {@code Both<T> implements Shape<T, Wrap>} names its own {@code T}, and
+   * through the inner class {@code Wrap} the {@code T} of {@code Hide}. The prism's method would
+   * declare both, and a method cannot.
+   *
+   * @param messager the round's messager
+   * @param tag the annotation tag, for the diagnostic
+   * @param sumType the sealed type
+   * @param subtype the permitted subtype
+   * @param namedSumType the sum type as the subtype's clause names it
+   * @param declared those the prism method declares, the enclosing classes' first
+   * @return true when the subtype was rejected and an error reported
+   */
+  private static boolean rejectsHiddenParameter(
+      Messager messager,
+      String tag,
+      TypeElement sumType,
+      TypeElement subtype,
+      DeclaredType namedSumType,
+      List<TypeParameterElement> declared) {
+
+    for (int later = 1; later < declared.size(); later++) {
+      TypeParameterElement inner = declared.get(later);
+      for (TypeParameterElement outer : declared.subList(0, later)) {
+        if (outer.getSimpleName().contentEquals(inner.getSimpleName())) {
+          Name name = inner.getSimpleName();
+          Name owner = inner.getGenericElement().getSimpleName();
+          Diagnostics.error(
+              messager,
+              subtype,
+              tag,
+              "permitted subtype '"
+                  + subtype.getSimpleName()
+                  + "' of '"
+                  + sumType.getSimpleName()
+                  + "' names the type parameter '"
+                  + name
+                  + "' of '"
+                  + owner
+                  + "', which hides the '"
+                  + name
+                  + "' of its enclosing class '"
+                  + outer.getGenericElement().getSimpleName()
+                  + "'.",
+              "Its clause reads as '"
+                  + ProcessorUtils.simpleTypeName(namedSumType)
+                  + "', which names both, so the prism would declare both, and a method cannot"
+                  + " declare two type parameters with the same name.",
+              "Rename the '" + name + "' of '" + owner + "'.");
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /**

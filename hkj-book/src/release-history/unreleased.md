@@ -169,6 +169,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **An edit can go through a `Lens`, and can clear a field** ([#1432](https://github.com/higher-kinded-j/higher-kinded-j/issues/1432)). `Edit.set`, `modify`, `setIfPresent`, `modifyIfPresent` and `parseIfPresent` now take a generated lens as well as a path, so a `@Nullable`, `Optional` or collection component no longer needs wrapping in `FocusPath.of`. `Edit.clear` writes `null` where the component is declared `@Nullable`.
 
 ---
+- **A permitted subtype whose type parameter hides one its clause also names is refused where it is declared** ([#1083](https://github.com/higher-kinded-j/higher-kinded-j/issues/1083)). The generated prism declared two type parameters of one name, and did not compile. The message names the parameter to rename. See [the message](../optics/compiler_errors.md#permitted-subtype-hides).
 
 ## Effect Paths {#effect-paths}
 

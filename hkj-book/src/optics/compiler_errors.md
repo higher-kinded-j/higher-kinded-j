@@ -72,6 +72,7 @@ Rows below and headings on the page say which, wherever it is not an error.
 | [`which is a type variable`](#xopticsspec-declares-opticsspecs-which-is-a-type-variable) | `OpticsSpec<S>` names a type parameter rather than a type |
 | [`which names the raw type 'Box'`](#xopticsspec-declares-opticsspecbox-which-names-the-raw-type-box) | The source type is missing its type arguments |
 | [`which hides the 'T' of its enclosing class`](#importoptics-type--names-the-type-parameter-t-of--which-hides-the-t-of-its-enclosing-class-) | An imported inner class reuses a type-parameter name of its enclosing class |
+| [`permitted subtype ... which hides the 'T' of its enclosing class`](#permitted-subtype-hides) | A subtype's clause names its own type parameter and one of the same name it hides |
 | [`rather than as the List interface`](#throughfield--reaches-field-items-which-is-declared-as-arrayliststring-rather-than-as-the-list-interface) | `@ThroughField`'s lens focuses a concrete container, or another interface |
 | [`which the spec does not declare`](#throughfield--composes-through-a-lens-named-items-which-the-spec-does-not-declare) | `@ThroughField` has no lens for the field to compose with |
 | [`which the spec declares static` or `private`](#throughfield--composes-through-a-lens-named-items-which-the-spec-does-not-declare) | `@ThroughField` names a lens the generated class does not carry |
@@ -1330,6 +1331,16 @@ interface BoxOpticsSpec extends OpticsSpec<Box> {
     Lens<Box, String> value();
 }
 ```
+~~~
+
+### "@GeneratePrisms: permitted subtype '...' of '...' names the type parameter 'T' of '...', which hides the 'T' of its enclosing class '...'" {#permitted-subtype-hides}
+
+A subtype of a sealed type is an inner class with a type parameter named like its enclosing class's, and its `implements` or `extends` clause names both. `@ImportOptics` gives the same message for a sealed type it imports.
+
+**Fix.** Rename the subtype's type parameter, which its own code alone uses.
+
+~~~admonish note title="Why" collapsible=true
+In `Hide<T>`, the inner class `Both<T> implements Shape<T, Wrap>` names its own `T`, and through `Wrap`, another inner class, the `T` of `Hide`. The prism's method would declare both, and one method cannot declare two type parameters with the same name. A subtype whose clause names only its own parameter has its prism as usual.
 ~~~
 
 ### "@ImportOptics: type '...' names the type parameter 'T' of '...', which hides the 'T' of its enclosing class '...'"
