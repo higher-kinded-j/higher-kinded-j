@@ -110,8 +110,9 @@ final class FocusFieldListChecks {
    * could not resolve is no array of names.
    *
    * @param record a record annotated {@code @GenerateFocus}
+   * @return the components offered to each list in place of names that match none
    */
-  void check(TypeElement record) {
+  Offers check(TypeElement record) {
     AnnotationMirror annotation =
         ProcessorUtils.findAnnotation(record, GenerateFocus.class.getCanonicalName());
     Map<String, RecordComponentElement> components = componentsByName(record);
@@ -123,7 +124,15 @@ final class FocusFieldListChecks {
         written.put(list, value);
       }
     }
-    written.forEach((list, value) -> checkNames(record, annotation, list, value, components));
+    Map<FieldList, Set<String>> offered = new EnumMap<>(FieldList.class);
+    written.forEach(
+        (list, value) ->
+            offered.put(list, checkNames(record, annotation, list, value, components)));
+    Offers offers =
+        new Offers(
+            offered.getOrDefault(FieldList.INCLUDE, Set.of()),
+            offered.getOrDefault(FieldList.EXCLUDE, Set.of()),
+            offered.getOrDefault(FieldList.WIDEN, Set.of()));
 
     GenerateFocus settings = record.getAnnotation(GenerateFocus.class);
     if (!settings.generateNavigators()) {
@@ -143,11 +152,11 @@ final class FocusFieldListChecks {
 
     AnnotationValue widen = written.get(FieldList.WIDEN);
     if (widen == null) {
-      return;
+      return offers;
     }
     if (settings.widenCollections()) {
       reportWidenedByCollections(record, annotation, widen);
-      return;
+      return offers;
     }
     // A name written again is told once, at its first copy, and the copy draws its own warning.
     for (AnnotationValue entry : firstCopies(widen)) {
@@ -156,7 +165,18 @@ final class FocusFieldListChecks {
         checkWidenable(record, annotation, widen, entry, component);
       }
     }
+    return offers;
   }
+
+  /**
+   * The components the fix lines offer in place of names that match none, by the list each is
+   * offered to. A message about one of them need not ask for the same list again.
+   *
+   * @param included those offered to {@code includeFields}
+   * @param excluded those offered to {@code excludeFields}
+   * @param widened those offered to {@code widenFields}
+   */
+  record Offers(Set<String> included, Set<String> excluded, Set<String> widened) {}
 
   /** A record's components by name, in declaration order. */
   private static Map<String, RecordComponentElement> componentsByName(TypeElement record) {
@@ -203,8 +223,10 @@ final class FocusFieldListChecks {
    * again, since following both fix lines would name it twice. A name that spells a component in
    * another case, or as its accessor, is offered it before any near misspelling is, so that which
    * name gets an offer does not turn on the order they are written in.
+   *
+   * @return the names of the components offered
    */
-  private void checkNames(
+  private Set<String> checkNames(
       TypeElement record,
       AnnotationMirror annotation,
       FieldList list,
@@ -244,6 +266,9 @@ final class FocusFieldListChecks {
                 entry,
                 components,
                 Optional.ofNullable(offers.get(nameIn(entry)))));
+    return offers.values().stream()
+        .map(component -> component.getSimpleName().toString())
+        .collect(Collectors.toSet());
   }
 
   /** Warns at a name one list writes again, which changes nothing the first copy did not. */

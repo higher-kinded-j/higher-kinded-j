@@ -760,6 +760,60 @@ class FocusFieldListChecksTest {
     assertThat(followed).succeededWithoutWarnings();
   }
 
+  @Test
+  @DisplayName("no second message asks a list for the component an error already offers it")
+  void anOfferedComponentIsAskedForOnce() {
+    String stock = "Map<String, Addr> stock, String id";
+    List<Row> rows =
+        List.of(
+            shape(
+                "Pantry",
+                stock,
+                "@GenerateFocus(generateNavigators = true, widenFields = \"stck\")",
+                "@GenerateFocus(generateNavigators = true, widenFields = \"stock\")"),
+            shape(
+                "Larder",
+                stock,
+                "@GenerateFocus(includeFields = \"stock\", widenFields = \"stck\")",
+                "@GenerateFocus(includeFields = \"stock\", widenFields = \"stock\")"),
+            shape(
+                "Shelf",
+                "Addr Items, Addr items",
+                "@GenerateFocus(excludeFields = \"itmz\")",
+                "@GenerateFocus(excludeFields = \"items\")"),
+            shape(
+                "Cabinet",
+                "Addr Items, Addr items",
+                "@GenerateFocus(generateNavigators = true, excludeFields = \"itmz\")",
+                "@GenerateFocus(generateNavigators = true, excludeFields = \"items\")"),
+            shape(
+                "Letter",
+                "Name name",
+                "@GenerateFocus(excludeFields = \"nme\")",
+                "@GenerateFocus(excludeFields = \"name\")"),
+            shape(
+                "Parcel",
+                "String label, Addr address",
+                "@GenerateFocus(includeFields = {\"adress\", \"label\"})",
+                "@GenerateFocus(includeFields = {\"address\"})"));
+    Compilation written =
+        compile(
+            Stream.concat(
+                Stream.of(NAME), rows.stream().map(row -> source(row, row.annotation()))));
+    Compilation followed =
+        compile(
+            Stream.concat(Stream.of(NAME), rows.stream().map(row -> source(row, row.followed()))));
+
+    assertThat(written).hadErrorCount(rows.size());
+    assertThat(written).hadWarningCount(1);
+    assertThat(written).hadWarningContaining("Remove \"label\" from includeFields on Parcel.");
+    assertThat(followed).succeededWithoutWarnings();
+    for (Compilation compilation : List.of(written, followed)) {
+      org.assertj.core.api.Assertions.assertThat(compilation.notes())
+          .noneMatch(note -> note.getMessage(null).startsWith("@GenerateFocus"));
+    }
+  }
+
   /** Asserts the error a row draws at the first copy of {@code at}. */
   private static void assertErrorAt(Compilation compilation, Row row, String at, String message) {
     assertThat(compilation)

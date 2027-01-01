@@ -169,6 +169,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **An edit can go through a `Lens`, and can clear a field** ([#1432](https://github.com/higher-kinded-j/higher-kinded-j/issues/1432)). `Edit.set`, `modify`, `setIfPresent`, `modifyIfPresent` and `parseIfPresent` now take a generated lens as well as a path, so a `@Nullable`, `Optional` or collection component no longer needs wrapping in `FocusPath.of`. `Edit.clear` writes `null` where the component is declared `@Nullable`.
 
 ---
+- **`@GenerateFocus` asks for one correction once** ([#1417](https://github.com/higher-kinded-j/higher-kinded-j/issues/1417)). A misspelt name in `includeFields`, `excludeFields` or `widenFields` could draw an error offering a component and a second message asking you to list that same component. The second message is now left out, or says what is left to do.
 
 ## Effect Paths {#effect-paths}
 
