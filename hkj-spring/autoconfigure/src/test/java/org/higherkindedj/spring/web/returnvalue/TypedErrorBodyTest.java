@@ -13,11 +13,11 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import org.higherkindedj.hkt.Semigroups;
-import org.higherkindedj.hkt.either.Either;
-import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.ValidationPath;
+import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.spring.json.HkjJacksonModule;
 import org.junit.jupiter.api.DisplayName;
@@ -36,9 +36,9 @@ import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * An error body keeps the type id its declared type asks for: a sealed error with {@code
- * @JsonTypeInfo} is written with the property that tells one error from another, in a body and in
- * the warnings header, and an error without the annotation is written as before.
+ * An error body keeps the type id its declared type asks for: a sealed error with
+ * {@code @JsonTypeInfo} is written with the property that tells one error from another, in a body
+ * and in the warnings header, and an error without the annotation is written as before.
  */
 @DisplayName("An error body keeps the type id of its declared type")
 class TypedErrorBodyTest {

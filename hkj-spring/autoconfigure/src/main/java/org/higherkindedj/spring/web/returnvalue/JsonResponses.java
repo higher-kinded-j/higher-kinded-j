@@ -119,12 +119,11 @@ final class JsonResponses {
   private record Typed<E>(@JsonProperty("error") E error) {}
 
   /**
-   * Writes an error payload to a tree under the type the controller declared for it: the first
-   * type argument of the return type. A sealed error type with {@code @JsonTypeInfo} then keeps
-   * the property that tells one error from another, which writing the value from a map loses,
-   * since a map's values declare no type. An error type without the annotation is written as its
-   * own fields, as before, because the error is a property of the wrapper rather than the root
-   * value.
+   * Writes an error payload to a tree under the type the controller declared for it: the first type
+   * argument of the return type. A sealed error type with {@code @JsonTypeInfo} then keeps the
+   * property that tells one error from another, which writing the value from a map loses, since a
+   * map's values declare no type. An error type without the annotation is written as its own
+   * fields, as before, because the error is a property of the wrapper rather than the root value.
    *
    * <p>When the declared type is missing, is {@code Object}, or is a type the value is not an
    * instance of, the error's own class is used instead: a single error still keeps its type id,
