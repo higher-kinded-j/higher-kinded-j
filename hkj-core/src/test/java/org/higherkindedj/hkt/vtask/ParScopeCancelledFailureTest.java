@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -308,5 +309,187 @@ class ParScopeCancelledFailureTest {
     VTask<Integer> task = Scope.<Integer>anySucceed().fork(a).fork(b).join();
 
     assertThat(task.run()).isEqualTo(7);
+  }
+
+  /* ==================== Additional Par scopes ==================== */
+
+  @Test
+  @Timeout(value = 10, unit = TimeUnit.SECONDS)
+  @DisplayName("Par.zip: cleanup failure is suppressed on Declined")
+  void parZipCleanupFailureSuppressed() {
+    CountDownLatch started = new CountDownLatch(2);
+    CountDownLatch go = new CountDownLatch(1);
+    VTask<Integer> a = rollingBack("A", started, go);
+    VTask<Integer> b = failingOnce(started);
+
+    VTask<Par.Tuple2<Integer, Integer>> task = Par.zip(a, b);
+
+    Throwable caught = catchThrowable(() -> task.run());
+    assertThat(caught).isInstanceOf(Declined.class);
+    assertSuppressed(caught, RollbackFailed.class, "rollback failed: A");
+  }
+
+  @Test
+  @Timeout(value = 10, unit = TimeUnit.SECONDS)
+  @DisplayName("Par.zip3: cleanup failure is suppressed on Declined")
+  void parZip3CleanupFailureSuppressed() {
+    CountDownLatch started = new CountDownLatch(3);
+    CountDownLatch go = new CountDownLatch(1);
+    VTask<Integer> a = rollingBack("A", started, go);
+    VTask<Integer> b =
+        () -> {
+          started.countDown();
+          return 1;
+        };
+    VTask<Integer> c = failingOnce(started);
+
+    VTask<Par.Tuple3<Integer, Integer, Integer>> task = Par.zip3(a, b, c);
+
+    Throwable caught = catchThrowable(() -> task.run());
+    assertThat(caught).isInstanceOf(Declined.class);
+    assertSuppressed(caught, RollbackFailed.class, "rollback failed: A");
+  }
+
+  @Test
+  @Timeout(value = 10, unit = TimeUnit.SECONDS)
+  @DisplayName("Par.map3: cleanup failure is suppressed on Declined")
+  void parMap3CleanupFailureSuppressed() {
+    CountDownLatch started = new CountDownLatch(3);
+    CountDownLatch go = new CountDownLatch(1);
+    VTask<Integer> a = rollingBack("A", started, go);
+    VTask<Integer> b =
+        () -> {
+          started.countDown();
+          return 1;
+        };
+    VTask<Integer> c = failingOnce(started);
+
+    VTask<Integer> task =
+        Par.map3(a, b, c, (x, y, z) -> new Par.Tuple3<>(x, y, z)).map(t -> t.first());
+
+    Throwable caught = catchThrowable(() -> task.run());
+    assertThat(caught).isInstanceOf(Declined.class);
+    assertSuppressed(caught, RollbackFailed.class, "rollback failed: A");
+  }
+
+  @Test
+  @Timeout(value = 10, unit = TimeUnit.SECONDS)
+  @DisplayName("Par.map4: cleanup failure is suppressed on Declined")
+  void parMap4CleanupFailureSuppressed() {
+    CountDownLatch started = new CountDownLatch(4);
+    CountDownLatch go = new CountDownLatch(1);
+    VTask<Integer> a = rollingBack("A", started, go);
+    VTask<Integer> b =
+        () -> {
+          started.countDown();
+          return 1;
+        };
+    VTask<Integer> c =
+        () -> {
+          started.countDown();
+          return 2;
+        };
+    VTask<Integer> d = failingOnce(started);
+
+    VTask<Integer> task = Par.map4(a, b, c, d, (w, x, y, z) -> w + x + y + z);
+
+    Throwable caught = catchThrowable(() -> task.run());
+    assertThat(caught).isInstanceOf(Declined.class);
+    assertSuppressed(caught, RollbackFailed.class, "rollback failed: A");
+  }
+
+  @Test
+  @Timeout(value = 10, unit = TimeUnit.SECONDS)
+  @DisplayName("Par.race: all tasks fail, failures are carried as suppressed")
+  void parRaceAllFailCarriesFailures() {
+    VTask<Integer> a = VTask.fail(new RollbackFailed("A"));
+    VTask<Integer> b = VTask.fail(new Declined());
+
+    VTask<Integer> task = Par.race(List.of(a, b));
+
+    Throwable caught = catchThrowable(() -> task.run());
+    assertThat(caught).isInstanceOfAny(Declined.class, RollbackFailed.class);
+    assertThat(caught.getSuppressed()).hasSize(1);
+  }
+
+  @Test
+  @Timeout(value = 10, unit = TimeUnit.SECONDS)
+  @DisplayName("Par.traverse: cleanup failure is suppressed on Declined")
+  void parTraverseCleanupFailureSuppressed() {
+    CountDownLatch started = new CountDownLatch(2);
+    CountDownLatch go = new CountDownLatch(1);
+    List<VTask<Integer>> tasks = List.of(rollingBack("A", started, go), failingOnce(started));
+
+    VTask<List<Integer>> task = Par.traverse(tasks, Function.identity());
+
+    Throwable caught = catchThrowable(() -> task.run());
+    assertThat(caught).isInstanceOf(Declined.class);
+    assertSuppressed(caught, RollbackFailed.class, "rollback failed: A");
+  }
+
+  @Test
+  @Timeout(value = 10, unit = TimeUnit.SECONDS)
+  @DisplayName("Par.traverse: mapper that throws carries started task's cleanup")
+  void parTraverseMapperThrows() {
+    CountDownLatch slowStarted = new CountDownLatch(1);
+    CountDownLatch go = new CountDownLatch(1); // never opens
+    VTask<Integer> slow =
+        () -> {
+          slowStarted.countDown();
+          try {
+            go.await();
+            return 0;
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RollbackFailed("slow");
+          }
+        };
+
+    VTask<List<Integer>> task =
+        Par.traverse(
+            List.of(0, 1),
+            item -> {
+              if (item == 0) {
+                return slow;
+              }
+              try {
+                slowStarted.await(); // wait for slow to start
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(e);
+              }
+              throw new RuntimeException("mapper throws");
+            });
+
+    Throwable caught = catchThrowable(() -> task.run());
+    assertThat(caught).isInstanceOf(RuntimeException.class);
+    assertThat(caught.getMessage()).isEqualTo("mapper throws");
+    assertSuppressed(caught, RollbackFailed.class, "rollback failed: slow");
+  }
+
+  /* ==================== Nested runs ==================== */
+
+  @Test
+  @Timeout(value = 10, unit = TimeUnit.SECONDS)
+  @DisplayName("Nested Par.map2.zipWith: inner cleanup failures survive outer echo drop")
+  void nestedParCleanupFailuresSurvive() {
+    CountDownLatch started = new CountDownLatch(3);
+    CountDownLatch go = new CountDownLatch(1); // never opens
+    VTask<Integer> a = rollingBack("A", started, go);
+    VTask<Integer> b =
+        () -> {
+          started.countDown();
+          return 1;
+        };
+    VTask<Integer> c = failingOnce(started);
+
+    // Inner: map2(a, b) — a will roll back when cancelled, b succeeds
+    // Outer: zip(inner, c) — c throws Declined, cancelling the inner run
+    VTask<Integer> inner = Par.map2(a, b, (x, y) -> x + y);
+    VTask<Par.Tuple2<Integer, Integer>> outer = Par.zip(inner, c);
+
+    Throwable caught = catchThrowable(() -> outer.run());
+    assertThat(caught).isInstanceOf(Declined.class);
+    assertSuppressed(caught, RollbackFailed.class, "rollback failed: A");
   }
 }
