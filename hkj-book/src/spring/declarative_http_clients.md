@@ -201,6 +201,7 @@ Every supported return type maps to the same native method shape, `ResponseEntit
 | `EitherPath<E, Maybe<T>>` or `VTaskPath<Either<E, Maybe<T>>>` | `ResponseEntity<T>` |
 | `EitherPath<E, Unit>`, `VTaskPath<Either<E, Unit>>` or `MaybePath<Unit>` | `ResponseEntity<Void>` |
 | `EitherPath<E, Maybe<Unit>>` or `VTaskPath<Either<E, Maybe<Unit>>>` | `ResponseEntity<Void>` |
+| `EitherPath<E, ResponseEntity<T>>` or `VTaskPath<Either<E, ResponseEntity<T>>>` | `ResponseEntity<T>`, or `ResponseEntity<Void>` where `T` is `Unit` |
 
 You never reference the generated names. You autowire your own interface. Nor can a class HKJ did not generate take one, bar a hand-written class added after the client, as [Incremental compilation](../tooling/manual_setup.md#incremental-compilation) says. Where such a class already has one of the names, the processor writes none of the client's files and reports `has the name of a class no HKJ generator wrote`. That class may be compiled beside the client, a dependency's, or a hand-written class Gradle's incremental build did not recompile. Rename that class, or rename the client.
 
@@ -234,9 +235,11 @@ Each method picks how the call is run and what shape the result takes. (`Right`/
 | `VTaskPath<Either<E, Unit>>` | Deferred onto a virtual thread | `Right(Unit.INSTANCE)`, body ignored | `Left(decoded error)` | As above, with a circuit breaker or a timeout |
 | `MaybePath<Unit>` | Eager, blocks the calling thread | `Just(Unit.INSTANCE)`, body ignored | 404 → `Nothing` | The endpoint sends no body and may answer 404 |
 | `EitherPath<Unit, T>` or `VTaskPath<Either<Unit, T>>` | As `EitherPath<E, T>` or `VTaskPath<Either<E, T>>` | `Right(body)` | `Left(Unit.INSTANCE)`, body ignored | The caller needs to know only that the call failed |
+| `EitherPath<E, ResponseEntity<T>>` or `VTaskPath<Either<E, ResponseEntity<T>>>` | As `EitherPath<E, T>` or `VTaskPath<Either<E, T>>` | `Right(entity)`, with its status and headers | `Left(decoded error)` | The caller reads a response header, such as a total count or an `ETag` |
 
 ~~~admonish note title="Semantics worth pinning"
 - **Empty 2xx body.** A `Right` always holds a value, so `EitherPath` throws an `EmptyResponseBodyException` for an empty body, and `VTaskPath` fails its task with one. The request has been made by then, so exclude that type from retries. `MaybePath`, or a `Maybe` in the `Either`, yields `Nothing`. For an endpoint that sends none, declare `Unit`; the processor refuses `Void`.
+- **A `ResponseEntity` is itself the value.** An empty 2xx body is a `Right` whose `getBody()` is `null`. `ResponseEntity<Unit>` ignores the body and holds `Unit.INSTANCE`. The processor refuses one in a `MaybePath` or a `Maybe`, as `Nothing` cannot keep the headers.
 - **`MaybePath` only treats 404 as absence.** Other non-2xx statuses propagate as the original exception. `MaybePath` models "might be missing", not "might fail". For both, see [Lookups that can fail](#lookups-that-can-fail).
 - **Thread-safety.** The generated client is a stateless singleton, safe for concurrent use; the eager variants block the caller, the deferred `VTaskPath` runs on a virtual thread when the task is run.
 ~~~
