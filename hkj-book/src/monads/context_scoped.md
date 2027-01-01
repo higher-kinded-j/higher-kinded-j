@@ -188,7 +188,7 @@ For a value behind a library's own methods, give the three that read, write and 
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/foundations/context/ContextBookTest.java:mdc_in_forks}}
 ```
 
-In a Spring application, register it in a bean, as [The Request's Context](../spring/spring_boot_integration.md#the-requests-context) shows, so it closes with the application context. Each call registers anew, so register a value once.
+The Spring Boot starter registers the MDC for you, as [The Request's Context](../spring/spring_boot_integration.md#the-requests-context) says. In a Spring application without the starter, register it in a bean, so it closes with the application context. Each call registers anew, so register a value once.
 
 - **A value that reads as null is not carried.** The fork's thread keeps whatever it held.
 - **Each fork holds the very object `read` gives.** For a `ThreadLocal` given on its own to `registerThreadLocal`, `read` is its `get`, so the forks and the forking thread share one object. Register a value that is immutable, or give a `read` that copies it, as `MDC::getCopyOfContextMap` does.

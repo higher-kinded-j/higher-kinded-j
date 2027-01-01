@@ -201,7 +201,8 @@ EitherPath<ApiError, UserDto> path = userClientApi.getUser("42");
 path.run().fold(this::handleError, this::renderUser);   // typed error, no status-code archaeology
 ```
 
-Supported return types: `EitherPath<E, T>`, `VTaskPath<Either<E, T>>`, `MaybePath<T>`. A concrete
+Supported return types: `EitherPath<E, T>`, `VTaskPath<Either<E, T>>`, `MaybePath<T>`. In the first
+two, `T` can be a `Maybe`, for a lookup that can find nothing or fail with a typed error. A concrete
 error type decodes with no extra annotations; a sealed `DomainError` hierarchy needs
 `@JsonTypeInfo`/`@JsonSubTypes`, or variants that declare their statuses with `@ErrorStatus`. The decoder is a replaceable `ResponseErrorDecoderFactory` bean.
 
@@ -261,7 +262,7 @@ bean; see [Generic Clients](HTTP_CLIENT.md#generic-clients).
 **Retrying what is safe to repeat.** `HkjHttpClients.withRetry(client, retryOn, policy)` gives a copy of a
 generated client that repeats its GET, HEAD, OPTIONS, TRACE, PUT and DELETE methods and sends the rest once;
 `@Idempotent` corrects a method whose HTTP method gives the wrong answer. `retryOn` reads the status, or, as a
-`RetryOn`, the decoded error. See
+`RetryOn`, the decoded error. A fourth argument, `unsentPolicy`, also repeats a POST whose request never left. See
 [Retrying What Is Safe to Repeat](HTTP_CLIENT.md#retrying-what-is-safe-to-repeat).
 
 **Retry-After.** A retry can wait as long as a server's `Retry-After` asks, up to its `maxDelay`. The copy from
