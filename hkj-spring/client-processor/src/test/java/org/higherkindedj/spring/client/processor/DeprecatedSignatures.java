@@ -281,7 +281,7 @@ final class DeprecatedSignatures {
         // into the one it copies from the client.
         Expected.in(
             FACADE,
-            "@Generated\\s+@SuppressWarnings\\(\"deprecation\"\\)\\s+"
+            "@Generated\\(\\s*origin = \"[\\w.]+\"\\s*\\)\\s+@SuppressWarnings\\(\"deprecation\"\\)\\s+"
                 + "public final class ChildApiClient<T extends OldBound>"),
         Expected.in(
             EXCHANGE,
@@ -321,7 +321,7 @@ final class DeprecatedSignatures {
         // generated files are not.
         Expected.in(
             FACADE,
-            "@Generated\\s+@SuppressWarnings\\(\"deprecation\"\\)\\s+"
+            "@Generated\\(\\s*origin = \"[\\w.]+\"\\s*\\)\\s+@SuppressWarnings\\(\"deprecation\"\\)\\s+"
                 + "public final class ChildApiClient<T extends ChildApi.Old>"),
         Expected.in(
             EXCHANGE,
@@ -350,11 +350,11 @@ final class DeprecatedSignatures {
         // copied @Deprecated; the configuration names both.
         Expected.in(
             FACADE,
-            "@Generated\\s+@SuppressWarnings\\(\"deprecation\"\\)\\s+"
+            "@Generated\\(\\s*origin = \"[\\w.]+\"\\s*\\)\\s+@SuppressWarnings\\(\"deprecation\"\\)\\s+"
                 + "public final class ChildApiClient implements ChildApi"),
         Expected.in(
             CONFIGURATION,
-            "@Generated\\s+@SuppressWarnings\\(\"deprecation\"\\)\\s+@Configuration"),
+            "@Generated\\(\\s*origin = \"[\\w.]+\"\\s*\\)\\s+@SuppressWarnings\\(\"deprecation\"\\)\\s+@Configuration"),
         Expected.in(EXCHANGE, "@Deprecated\\s+@HttpExchange")),
 
     NESTED_CLIENT(
@@ -378,10 +378,11 @@ final class DeprecatedSignatures {
         """,
         Expected.in(
             FACADE,
-            "@Generated\\s+@SuppressWarnings\\(\"removal\"\\)\\s+"
+            "@Generated\\(\\s*origin = \"[\\w.]+\"\\s*\\)\\s+@SuppressWarnings\\(\"removal\"\\)\\s+"
                 + "public final class ChildApiClient implements Apis.ChildApi"),
         Expected.in(
-            CONFIGURATION, "@Generated\\s+@SuppressWarnings\\(\"removal\"\\)\\s+@Configuration")),
+            CONFIGURATION,
+            "@Generated\\(\\s*origin = \"[\\w.]+\"\\s*\\)\\s+@SuppressWarnings\\(\"removal\"\\)\\s+@Configuration")),
 
     TYPE_USE_TAG(
         "a type-use annotation deprecated by its javadoc tag alone",

@@ -144,6 +144,7 @@ Before it writes a class, every generator checks the class, if any, that already
 | A class of the generated name | What the generator does |
 |---|---|
 | Without HKJ's `@Generated`, as a hand-written class or another processor's is | Refuses the name: `has the name of a class no HKJ generator wrote` |
+| Carrying `@Generated` whose `origin` names another client, read from a class file, as another client's of the same simple name is in an incremental build | The `@HkjHttpClient` processor refuses the name: `a generated class of that name already exists` |
 | Carrying `@Generated`, read from a class file: this build's earlier output, or another build's, as a dependency's is | Writes over it, as javac does, which `-Xlint:processing` reports |
 | Carrying `@Generated`, declared in a source, as an earlier build's generated sources compiled again are | Cannot write it, as javac's Filer refuses: `a generated class of that name already exists` |
 

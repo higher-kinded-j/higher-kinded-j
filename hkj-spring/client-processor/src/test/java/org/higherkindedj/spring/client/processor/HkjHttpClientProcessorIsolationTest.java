@@ -158,6 +158,20 @@ class HkjHttpClientProcessorIsolationTest {
                 "com.example.UserApiClientConfiguration", List.of("com.example.UserApi")));
   }
 
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"UserApiHttpExchange", "UserApiClient", "UserApiClientConfiguration"})
+  @DisplayName("marks each class it generates with the client it was generated for")
+  void marksEachClassWithItsClient(final String generated) {
+    final Compilation compilation =
+        javac().withProcessors(new HkjHttpClientProcessor()).compile(TYPES, BASE, CLIENT);
+
+    assertThat(compilation).succeeded();
+    assertThat(compilation)
+        .generatedSourceFile("com.example." + generated)
+        .contentsAsUtf8String()
+        .containsMatch("@Generated\\(\\s*origin = \"com\\.example\\.UserApi\"\\s*\\)");
+  }
+
   @Test
   @DisplayName("looks nothing up beyond the client it is handed, and reads no other file")
   void looksNothingUpBeyondTheClient() {
@@ -180,7 +194,11 @@ class HkjHttpClientProcessorIsolationTest {
             // The names the client's own generated classes take, checked before they are written.
             // The answer can only refuse the client, never change what is written for it, so a
             // class Gradle does not recompile with the client is safe to look up here.
-            "ClassFiles.takenByUngeneratedClass");
+            "ClassFiles.takenByUngeneratedClass",
+            // The same names, for the client an earlier build generated them for. The answer can
+            // only refuse the client too.
+            "ClassFiles.recordedOrigin");
+    ;
     // Only to tell a type the client names that javac hides, as HiddenTypes says, from one no round
     // has brought: it keeps each root that reads as an error type, and reads nothing else of one.
     // The answer decides whether the client is written, waits or is refused, and never what is
@@ -315,6 +333,90 @@ class HkjHttpClientProcessorIsolationTest {
 
     assertThat(again).succeeded();
     assertThat(again.generatedSourceFile("com.example.UserApiClient")).isPresent();
+  }
+
+  @Test
+  @DisplayName(
+      "refuses, once, a client whose classes an earlier build generated for another of its name")
+  void refusesAClientWhoseClassesAnotherClientHas(@TempDir final Path previous) throws IOException {
+    // Gradle recompiles the client that gained @HkjHttpClient alone, and reads the classes an
+    // earlier build generated for the other client from their class files. A clean build compiles
+    // both, and refuses the second.
+    final Compilation first =
+        javac()
+            .withProcessors(new HkjHttpClientProcessor())
+            .compile(TYPES, nestedUserApi("Outer1"));
+    assertThat(first).succeeded();
+
+    final JavaFileObject other = nestedUserApi("Outer2");
+    final Recording processor = new Recording();
+    final Compilation again =
+        javac()
+            .withProcessors(processor)
+            .withClasspath(classpathWith(layOut(first, previous)))
+            .compile(TYPES, other);
+
+    assertThat(again).failed();
+    assertThat(again)
+        .hadErrorContaining(
+            "@HkjHttpClient: could not write the generated class 'com.example.UserApiHttpExchange':"
+                + " a generated class of that name already exists. It was generated for"
+                + " 'com.example.Outer1.UserApi' by an earlier build")
+        .inFile(other);
+    assertThat(again).hadErrorCount(1);
+    assertThat(processor.origins).isEmpty();
+  }
+
+  @Test
+  @DisplayName("writes over a class an earlier HKJ generated, which names no client")
+  void writesOverAClassThatNamesNoClient(@TempDir final Path previous) throws IOException {
+    final Compilation earlier =
+        javac()
+            .withProcessors()
+            .compile(
+                JavaFileObjects.forSourceString(
+                    "com.example.UserApiClient",
+                    """
+                    package com.example;
+
+                    @org.higherkindedj.optics.annotations.Generated
+                    public class UserApiClient {}
+                    """));
+    assertThat(earlier).succeeded();
+
+    final Compilation again =
+        javac()
+            .withProcessors(new HkjHttpClientProcessor())
+            .withClasspath(classpathWith(layOut(earlier, previous)))
+            .compile(TYPES, BASE, CLIENT);
+
+    assertThat(again).succeeded();
+    assertThat(again.generatedSourceFile("com.example.UserApiClient")).isPresent();
+  }
+
+  /** A client {@code UserApi} nested in {@code com.example.<outer>}. */
+  private static JavaFileObject nestedUserApi(final String outer) {
+    return JavaFileObjects.forSourceString(
+        "com.example." + outer,
+        """
+        package com.example;
+
+        import org.higherkindedj.hkt.effect.EitherPath;
+        import org.higherkindedj.spring.client.HkjHttpClient;
+        import org.springframework.web.bind.annotation.PathVariable;
+        import org.springframework.web.service.annotation.GetExchange;
+        import org.springframework.web.service.annotation.HttpExchange;
+
+        public final class %s {
+          @HttpExchange("/users")
+          @HkjHttpClient
+          public interface UserApi {
+            @GetExchange("/{id}")
+            EitherPath<Types.ApiErr, Types.UserDto> getUser(@PathVariable String id);
+          }
+        }
+        """
+            .formatted(outer));
   }
 
   /** A hand-written class {@code com.example.<simpleName>}, its class file laid out under dir. */

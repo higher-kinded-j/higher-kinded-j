@@ -16,7 +16,23 @@ import java.lang.annotation.Target;
  * build's generated sources are compiled again. A hand-written class must not carry it, or a
  * generator takes it for its own output. JaCoCo leaves out of its coverage report whatever carries
  * it.
+ *
+ * <p>A top-level generated class may name, in {@link #origin()}, the declaration it was generated
+ * for. A generator refuses to write over a class file whose mark names another declaration: a build
+ * recompiling only the changed file reads an earlier build's output for that declaration from its
+ * class file, where a clean build refuses the second of two declarations whose generated classes
+ * take one name.
  */
 @Retention(RetentionPolicy.CLASS)
 @Target({ElementType.TYPE, ElementType.METHOD, ElementType.CONSTRUCTOR})
-public @interface Generated {}
+public @interface Generated {
+
+  /**
+   * The canonical name of the type, or the name of the package, a top-level generated class was
+   * generated for, or empty where its generator records none, as on a nested class, a method or a
+   * constructor, and on a class an earlier HKJ generated.
+   *
+   * @return the declaration the class was generated for, or empty
+   */
+  String origin() default "";
+}

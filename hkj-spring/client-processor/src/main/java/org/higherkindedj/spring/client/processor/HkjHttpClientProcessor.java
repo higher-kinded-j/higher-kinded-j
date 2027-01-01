@@ -612,7 +612,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         TypeSpec.interfaceBuilder(nativeName)
             .addOriginatingElement(iface)
             .addModifiers(Modifier.PUBLIC)
-            .addAnnotation(GENERATED)
+            .addAnnotation(generatedFor(iface))
             .addTypeVariables(typeVars)
             .addJavadoc(
                 "Native Spring {@link $T}-style interface proxied for {@link $T}. Generated; do not edit.\n",
@@ -702,7 +702,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
             // same simple name, such as a nested Objects, is written qualified
             .avoidClashesWithNestedClasses(iface)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
-            .addAnnotation(GENERATED)
+            .addAnnotation(generatedFor(iface))
             .addAnnotations(AnnotationSpecs.suppressing(classDrawn, List.of()))
             .addTypeVariables(typeVars)
             .addSuperinterface(parameterise(ClassName.get(iface), typeVars))
@@ -1147,7 +1147,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     return TypeSpec.classBuilder(configurationNameOf(iface))
         .addOriginatingElement(iface)
         .addModifiers(Modifier.PUBLIC)
-        .addAnnotation(GENERATED)
+        .addAnnotation(generatedFor(iface))
         .addAnnotations(AnnotationSpecs.suppressing(drawnByClient(iface), List.of()))
         .addJavadoc(
             "Registers the {@link $T} HTTP Service group and the client bean. Generated; do not edit.\n",
@@ -1233,6 +1233,17 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   }
 
   /**
+   * The mark on each of a client's top-level generated types, naming the client as the declaration
+   * they were generated for, so that a later build can tell this client's earlier output from
+   * another client's.
+   */
+  private static AnnotationSpec generatedFor(TypeElement iface) {
+    return AnnotationSpec.builder(GENERATED)
+        .addMember("origin", "$S", iface.getQualifiedName().toString())
+        .build();
+  }
+
+  /**
    * Refuses each name the client's generated classes would take that a class no HKJ generator wrote
    * already has, and returns whether it refused any, before any of them is written. javac's Filer
    * refuses a name a source of this compilation declares, but only once the files before it are
@@ -1240,6 +1251,27 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * hand-written class it did not recompile with the client from its class file.
    */
   private boolean refusesTaken(TypeElement iface, List<ClassName> written) {
+    for (ClassName name : written) {
+      Optional<String> other =
+          classFiles()
+              .recordedOrigin(name.canonicalName())
+              .filter(origin -> !origin.contentEquals(iface.getQualifiedName()));
+      if (other.isPresent()) {
+        // One error, as a clean build refuses the second of two clients of one simple name once,
+        // and worded as it is there, so that one quoted fragment finds both in the book.
+        error(
+            "@HkjHttpClient: could not write the generated class '"
+                + name.canonicalName()
+                + "': a generated class of that name already exists. It was generated for '"
+                + other.get()
+                + "' by an earlier build, which this build did not recompile, and a clean build"
+                + " refuses the second of two clients of one simple name. Rename '"
+                + iface.getSimpleName()
+                + "', whose generated classes take their names from it.",
+            iface);
+        return true;
+      }
+    }
     List<String> taken =
         written.stream()
             .map(ClassName::canonicalName)
