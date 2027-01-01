@@ -85,7 +85,8 @@ Nobody wrote a line of error-handling code to produce it. The [mapping capstone]
 
 | Higher-Kinded-J | Spring Boot | Jackson | Java |
 |-----------------|-------------|---------|------|
-| 0.4.7 and later | 4.1.0+ | 3.x (`tools.jackson`) | 25; 25 or later from 0.7.0 |
+| 0.4.7 to 0.6.0 | 4.1.0+ | 3.x (`tools.jackson`) | 25 |
+| 0.7.0 and later | 4.2.0+ | 3.x (`tools.jackson`) | 25 or later |
 
 ### Gradle
 

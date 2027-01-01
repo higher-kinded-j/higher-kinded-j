@@ -367,7 +367,7 @@ element with both `hkj:right` and `hkj:just` can read a `Maybe` inside an `Eithe
 - **`PageOrFragment` is `null` where nothing fills it in**, as in a WebFlux handler. A standalone
   `MockMvc`, or an application that extends `WebMvcConfigurationSupport`, adds
   `PageOrFragmentArgumentResolver` itself.
-- **Built and tested on Thymeleaf 3.1.5 and htmx 4.0.2 today**, with Spring Boot 4.1.
+- **Built and tested on Thymeleaf 3.1.7 and htmx 4.0.2 today**, with Spring Boot 4.2.
 
 htmx 2 needs some help:
 

@@ -4,8 +4,6 @@ package org.higherkindedj.spring.openapi;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.type.TypeFactory;
 import io.swagger.v3.core.util.Json;
 import java.lang.reflect.Type;
 import java.util.List;
@@ -14,6 +12,8 @@ import org.higherkindedj.hkt.either.Either;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.ResolvableType;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.type.TypeFactory;
 
 @DisplayName("Types")
 class TypesTest {

@@ -152,7 +152,7 @@ class ValidatedExpressionsTest {
             .hasRootCauseInstanceOf(NullPointerException.class)
             .hasRootCauseMessage("#validated." + method + " needs a Validated, not null")
             .cause()
-            .hasMessageContaining("line 1");
+            .hasMessageMatching(Templates.NAMES_LINE_1);
       }
     }
   }

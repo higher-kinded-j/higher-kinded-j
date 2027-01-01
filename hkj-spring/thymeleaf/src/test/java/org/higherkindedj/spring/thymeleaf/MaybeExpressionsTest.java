@@ -149,7 +149,7 @@ class MaybeExpressionsTest {
             .hasRootCauseInstanceOf(NullPointerException.class)
             .hasRootCauseMessage("#maybe." + method + " needs a Maybe, not null")
             .cause()
-            .hasMessageContaining("line 1");
+            .hasMessageMatching(Templates.NAMES_LINE_1);
       }
       assertThatThrownBy(() -> render("<b th:text=\"${#maybe.orElse(null, 'none')}\">x</b>", JUST))
           .hasRootCauseMessage("#maybe.orElse needs a Maybe, not null");
