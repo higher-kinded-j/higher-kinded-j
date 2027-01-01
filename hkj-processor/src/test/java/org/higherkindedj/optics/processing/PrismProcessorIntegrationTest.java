@@ -305,6 +305,36 @@ public class PrismProcessorIntegrationTest {
   }
 
   @Test
+  @DisplayName("should refuse a subtype whose parameter hides one its clause also names")
+  void shouldRefuseASubtypeWhoseParameterHidesOneItsClauseNames() {
+    // Both's clause names its own T, and through Wrap, an inner class, the T of Hide. The prism
+    // would declare the two, and a method cannot. Own names only its own T, so it has a prism.
+    var sourceFile =
+        JavaFileObjects.forSourceString(
+            "com.example.Hide",
+            """
+            package com.example;
+            import org.higherkindedj.optics.annotations.GeneratePrisms;
+            public class Hide<T> {
+              @GeneratePrisms
+              public sealed interface Shape<A, B> permits Hide.Both, Hide.Own {}
+              public final class Wrap {}
+              public final class Both<T> implements Shape<T, Wrap> {}
+              public static final class Own<T> implements Shape<T, String> {}
+            }
+            """);
+
+    var compilation = javac().withProcessors(new PrismProcessor()).compile(sourceFile);
+
+    assertThat(compilation)
+        .hadErrorContaining(
+            "names the type parameter 'T' of 'Both', which hides the 'T' of its enclosing class"
+                + " 'Hide'.");
+    assertThat(compilation).hadErrorContaining("Rename the 'T' of 'Both'.");
+    assertThat(compilation).hadErrorCount(1);
+  }
+
+  @Test
   @DisplayName("should refuse an inner subtype bounded by an enclosing parameter nothing binds")
   void shouldRefuseAnInnerSubtypeBoundedByAnEnclosingParameterNothingBinds() {
     // X is written as a wildcard, so the prism has no X for Y's bound to name. Self's bound names X

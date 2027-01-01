@@ -168,6 +168,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **A record from a dependency is read by its own accessor** ([#2064](https://github.com/higher-kinded-j/higher-kinded-j/issues/2064)). Where a compiled record implements an interface whose accessor returns a wider type, javac could hand the processors the bridge method in place of the accessor, and an annotation on the accessor was missed.
 
 ---
+- **A permitted subtype whose type parameter hides one its clause also names is refused where it is declared** ([#1083](https://github.com/higher-kinded-j/higher-kinded-j/issues/1083)). The generated prism declared two type parameters of one name, and did not compile. The message names the parameter to rename. See [the message](../optics/compiler_errors.md#permitted-subtype-hides).
 
 ## Effect Paths {#effect-paths}
 
