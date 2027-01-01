@@ -166,6 +166,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **An `@ImportOptics` spec can be called `Spec`** ([#2246](https://github.com/higher-kinded-j/higher-kinded-j/issues/2246)). It generates `SpecImpl`. Taking the `Spec` suffix off used to leave no name, and `javac` stopped with a stack trace that did not say which interface it was. See [The Spec Interface](../optics/optics_spec_interfaces.md#the-spec-interface).
 - **List optics no longer read a `LinkedList` by index** ([#2293](https://github.com/higher-kinded-j/higher-kinded-j/issues/2293)). `IndexedTraversals.forList`, `ListTraversals.takingWhile` and `droppingWhile`, and the `ListPrisms` trampoline operations now copy or iterate such a list once. Each stays linear in its size.
 - **A record from a dependency is read by its own accessor** ([#2064](https://github.com/higher-kinded-j/higher-kinded-j/issues/2064)). Where a compiled record implements an interface whose accessor returns a wider type, javac could hand the processors the bridge method in place of the accessor, and an annotation on the accessor was missed.
+- **An edit can go through a `Lens`, and can clear a field** ([#1432](https://github.com/higher-kinded-j/higher-kinded-j/issues/1432)). `Edit.set`, `modify`, `setIfPresent`, `modifyIfPresent` and `parseIfPresent` now take a generated lens as well as a path, so a `@Nullable`, `Optional` or collection component no longer needs wrapping in `FocusPath.of`. `Edit.clear` writes `null` where the component is declared `@Nullable`.
 
 ---
 

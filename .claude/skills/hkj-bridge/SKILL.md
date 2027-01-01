@@ -248,17 +248,20 @@ record's paths (`EndsFocus.lo()`), the edits write onto it, and the lens sets it
 
 ### The Leaf Factories: Read This Twice
 
-The leaf factories take a **`FocusPath<S, A>` or a `Setter<S, A>`, never a raw `Lens`.** The idiomatic
+The leaf factories take a **`FocusPath<S, A>`, a `Setter<S, A>` or a `Lens<S, A>`.** The idiomatic
 source is a generated `@GenerateFocus` path (`OrderFocus.email()`): the path carries a **label**, and that
-label is what lets a parse failure locate itself in the output without a manual `.at(...)`.
+label is what lets a parse failure locate itself in the output without a manual `.at(...)`. A generated
+lens (`OrderLenses.tags()`) serves a component whose path is not a `FocusPath`, such as a `@Nullable`,
+`Optional` or collection one taken whole.
 
 | Factory | Returns | Behaviour |
 |---------|---------|-----------|
-| `Edit.set(FocusPath\|Setter, A)` | `Edit<S>` | Always writes |
-| `Edit.modify(FocusPath\|Setter, Function<A, A>)` | `Edit<S>` | Always transforms |
-| `Edit.setIfPresent(FocusPath\|Setter, @Nullable A)` | `Edit<S>` | `null` -> no-op |
-| `Edit.modifyIfPresent(FocusPath\|Setter, @Nullable B, BiFunction<B, A, A>)` | `Edit<S>` | `null` -> no-op |
-| `Edit.parseIfPresent(FocusPath\|Setter, @Nullable B, Function<B, Validated<NEL<FieldError>, A>>)` | `FallibleEdit<S>` | `null` -> no-op; otherwise parse, and a failure is located |
+| `Edit.set(FocusPath\|Setter\|Lens, A)` | `Edit<S>` | Always writes |
+| `Edit.clear(FocusPath\|Lens)` | `Edit<S>` | Writes `null`; the focus must be `@Nullable` |
+| `Edit.modify(FocusPath\|Setter\|Lens, Function<A, A>)` | `Edit<S>` | Always transforms |
+| `Edit.setIfPresent(FocusPath\|Setter\|Lens, @Nullable A)` | `Edit<S>` | `null` -> no-op |
+| `Edit.modifyIfPresent(FocusPath\|Setter\|Lens, @Nullable B, BiFunction<B, A, A>)` | `Edit<S>` | `null` -> no-op |
+| `Edit.parseIfPresent(FocusPath\|Setter\|Lens, @Nullable B, Function<B, Validated<NEL<FieldError>, A>>)` | `FallibleEdit<S>` | `null` -> no-op; otherwise parse, and a failure is located |
 
 ```java
 // PATCH body: every field nullable. Absent means "leave alone".
@@ -285,8 +288,8 @@ Order confirmed = confirm.apply(order);     // pure S -> S
 ```
 
 Only `FocusPath` carries segments, so only the `FocusPath` overloads auto-locate a failure; the `Setter`
-overloads produce an unlabelled `FieldError`. Re-label a fallible leaf explicitly with
-`FallibleEdit.at(String)`. Hand-rolling a labelled path when you have a bare `Lens`:
+and `Lens` overloads produce an unlabelled `FieldError`. Re-label a fallible leaf explicitly with
+`FallibleEdit.at(String)`. A bare `Lens` can also carry a label of its own:
 `FocusPath.of(lens, "email")`.
 
 ---
@@ -370,6 +373,6 @@ EitherPath<AppError, OrderResult> result = ForPath.from(fetchUser(id))
 1. **Using `map` for structural navigation**: `.map(User::address)` works but loses optic composability. Prefer `.focus(UserFocus.address())` to enable further `.focus()` chaining.
 2. **Forgetting error parameter for AffinePath**: `eitherPath.focus(affinePath)` won't compile; you need `eitherPath.focus(affinePath, errorValue)` because EitherPath needs an error for the absent case.
 3. **Wrong direction**: If you have data and want an effect, use `optic.toXxxPath(source)`. If you have an effect and want to navigate, use `effectPath.focus(optic)`.
-4. **Passing a raw `Lens` to an `Edit` factory**: the leaves take a `FocusPath<S, A>` or a `Setter<S, A>`. Use the generated `@GenerateFocus` path (`OrderFocus.email()`). A bare `Lens` has no label, so a parse failure cannot locate itself. If you only have a `Lens`, wrap it: `FocusPath.of(lens, "email")`.
+4. **Expecting a location from a raw `Lens`**: a `Lens` works with every `Edit` factory, but a failed parse through one has no location until you add `.at("email")`. A generated `@GenerateFocus` path (`OrderFocus.email()`), where there is one, locates it by itself.
 5. **Reaching for `Edits.combine()` when a leaf can fail**: `combine` returns `Update<S>` and has no failure channel. The moment one leaf is a `parseIfPresent`, you want `Edits.accumulate(...).applyPath(s)`.
 6. **Trying to compose a `ValidatedPrism` with a `Lens`**: not provided, by design (no total `B -> S` build). To combine sibling fields, assemble with `Validated.fields()` instead of composing optics.
