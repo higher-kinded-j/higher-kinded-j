@@ -12,6 +12,8 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.MonadError;
+import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.expression.For;
 import org.higherkindedj.hkt.future.CompletableFutureKind;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.maybe.Maybe;
@@ -73,6 +75,8 @@ import org.junit.jupiter.api.Test;
  * <p>Prerequisites: complete Tutorial 01 (When Path Isn't Enough).
  *
  * <p>Replace each placeholder with the correct code to make the tests pass.
+ *
+ * <p>The answers use {@link Unit} and {@link For}.
  */
 @DisplayName("Tutorial 02: Async with Absence")
 public class Tutorial02_AsyncWithAbsence {

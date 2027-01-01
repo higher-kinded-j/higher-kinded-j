@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.hkt.assertions.ValidatedAssert.assertThatValidated;
 
 import java.util.List;
+import java.util.Optional;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.higherkindedj.example.tutorials.mapping.Booking;
 import org.higherkindedj.example.tutorials.mapping.BookingDto;
@@ -19,6 +20,7 @@ import org.higherkindedj.example.tutorials.mapping.GuestPreferences;
 import org.higherkindedj.example.tutorials.mapping.Party;
 import org.higherkindedj.example.tutorials.mapping.PartyDto;
 import org.higherkindedj.example.tutorials.mapping.PartyMappingImpl;
+import org.higherkindedj.example.tutorials.mapping.PreferencesPatchForm;
 import org.higherkindedj.example.tutorials.mapping.PreferencesPatchMappingImpl;
 import org.higherkindedj.example.tutorials.mapping.RoomRequest;
 import org.higherkindedj.example.tutorials.mapping.RoomRequestDto;
@@ -75,6 +77,8 @@ import org.junit.jupiter.api.Test;
  * <p>Each exercise's hints climb from a nudge to the answer; stop reading as soon as you have what
  * you need. Replace each {@code answerRequired()} placeholder with the correct code to make the
  * tests pass.
+ *
+ * <p>The answers use {@link Optional} and {@link PreferencesPatchForm}.
  */
 @DisplayName("Tutorial 27: Boundary Edge Cases")
 public class Tutorial27_BoundaryEdgeCases {

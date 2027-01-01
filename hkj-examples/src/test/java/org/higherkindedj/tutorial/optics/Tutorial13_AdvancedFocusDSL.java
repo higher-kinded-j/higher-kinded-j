@@ -12,6 +12,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monoid;
+import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.list.ListKind;
 import org.higherkindedj.hkt.list.ListKindHelper;
 import org.higherkindedj.hkt.list.ListTraverse;
@@ -55,6 +56,8 @@ import org.junit.jupiter.api.Test;
  * </ul>
  *
  * <p>Prerequisites: Complete Tutorial 12 (Focus DSL basics) before this one.
+ *
+ * <p>The answers use {@link Instances}.
  */
 public class Tutorial13_AdvancedFocusDSL {
 

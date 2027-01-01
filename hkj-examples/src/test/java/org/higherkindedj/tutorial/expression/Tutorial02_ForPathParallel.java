@@ -12,6 +12,7 @@ import org.higherkindedj.hkt.effect.MaybePath;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.expression.ForPath;
+import org.higherkindedj.hkt.id.Id;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -46,6 +47,8 @@ import org.junit.jupiter.api.Test;
  * </ul>
  *
  * <p>Replace each {@code answerRequired()} call with the correct code to make the tests pass.
+ *
+ * <p>The answers use {@link Id}.
  */
 @DisplayName("Tutorial 02: ForPath Parallel Composition")
 public class Tutorial02_ForPathParallel {

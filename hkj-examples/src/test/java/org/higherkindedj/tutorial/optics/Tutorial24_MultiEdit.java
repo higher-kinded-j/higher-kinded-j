@@ -10,6 +10,8 @@ import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.validated.FieldError;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.optics.Lens;
+import org.higherkindedj.optics.edit.Edit;
+import org.higherkindedj.optics.edit.Edits;
 import org.higherkindedj.optics.focus.FocusPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -58,6 +60,8 @@ import org.junit.jupiter.api.Test;
  *
  * <p>Replace each {@code answerRequired()} placeholder with the correct code to make the tests
  * pass.
+ *
+ * <p>The answers use {@link Edit} and {@link Edits}.
  */
 @DisplayName("Tutorial 24: Multi-Edit and Sparse Updates")
 public class Tutorial24_MultiEdit {

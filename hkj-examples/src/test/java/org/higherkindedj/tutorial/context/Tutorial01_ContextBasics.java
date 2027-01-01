@@ -5,6 +5,7 @@ package org.higherkindedj.tutorial.context;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.NoSuchElementException;
 import org.higherkindedj.hkt.context.Context;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -51,6 +52,8 @@ import org.junit.jupiter.api.Test;
  * <p>Requirements: Java 25+ (ScopedValue is finalised)
  *
  * <p>Replace each placeholder with the correct code to make the tests pass.
+ *
+ * <p>The answers use {@link NoSuchElementException}.
  */
 @DisplayName("Tutorial 01: Context Basics")
 public class Tutorial01_ContextBasics {

@@ -11,11 +11,16 @@ import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Function;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.MonadZero;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.MaybePath;
+import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.either.EitherKindHelper;
+import org.higherkindedj.hkt.expression.For;
+import org.higherkindedj.hkt.expression.ForPath;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.list.ListKind;
 import org.higherkindedj.hkt.list.ListTraverse;
@@ -66,6 +71,9 @@ import org.junit.jupiter.api.Test;
  * <p>Prerequisites: Complete Tutorials 01 and 02 before this one.
  *
  * <p>Replace each {@code answerRequired()} call with the correct code to make the tests pass.
+ *
+ * <p>The answers use {@link Function}, {@link Path}, {@link EitherKindHelper}, {@link For}, and
+ * {@link ForPath}.
  */
 @DisplayName("Tutorial 03: For Traverse Comprehension")
 public class Tutorial03_ForTraverseComprehension {

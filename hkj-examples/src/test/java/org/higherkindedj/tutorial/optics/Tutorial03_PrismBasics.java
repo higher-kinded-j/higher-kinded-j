@@ -9,6 +9,7 @@ import java.util.Optional;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.optics.Prism;
 import org.higherkindedj.optics.annotations.GeneratePrisms;
+import org.higherkindedj.optics.util.Prisms;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -46,6 +47,8 @@ import org.junit.jupiter.api.Test;
  *
  * <p>When to use: - Sealed interfaces with multiple implementations - Either (Left vs Right prisms)
  * - Validated (Valid vs Invalid prisms) - Any sum type where you need to focus on one case
+ *
+ * <p>The answers use {@link Prisms}.
  */
 public class Tutorial03_PrismBasics {
 

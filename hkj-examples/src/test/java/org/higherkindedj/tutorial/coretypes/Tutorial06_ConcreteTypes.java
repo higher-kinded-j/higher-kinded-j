@@ -7,10 +7,14 @@ import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 import static org.higherkindedj.hkt.assertions.MaybeAssert.assertThatMaybe;
 import static org.higherkindedj.hkt.assertions.ValidatedAssert.assertThatValidated;
 import static org.higherkindedj.hkt.instances.Witnesses.*;
+import static org.higherkindedj.hkt.validated.ValidatedKindHelper.*;
 
 import java.util.List;
 import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.higherkindedj.hkt.Semigroups;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.validated.Validated;
 import org.junit.jupiter.api.DisplayName;
@@ -37,6 +41,8 @@ import org.junit.jupiter.api.Test;
  * <p>Common Types: - Either<L, R>: Represents a value that can be Left (error) or Right (success) -
  * Maybe<A>: Represents a value that might be absent - List<A>: Represents multiple values -
  * Validated<E, A>: Like Either, but accumulates all errors
+ *
+ * <p>The answers use {@link Collectors}, {@link Semigroups}, and {@link Instances}.
  */
 public class Tutorial06_ConcreteTypes {
 

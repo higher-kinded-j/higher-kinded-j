@@ -11,7 +11,11 @@ import java.util.List;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monad;
 import org.higherkindedj.hkt.MonadError;
+import org.higherkindedj.hkt.MonadZero;
 import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.expression.For;
+import org.higherkindedj.hkt.expression.ForState;
+import org.higherkindedj.hkt.id.Id;
 import org.higherkindedj.hkt.id.IdKind;
 import org.higherkindedj.hkt.id.IdKindHelper;
 import org.higherkindedj.hkt.instances.Instances;
@@ -19,6 +23,7 @@ import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.maybe.MaybeKind;
 import org.higherkindedj.optics.Iso;
 import org.higherkindedj.optics.Lens;
+import org.higherkindedj.optics.util.Traversals;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -48,6 +53,9 @@ import org.junit.jupiter.api.Test;
  * <p>Prerequisites: Complete Tutorials 01-03 before this one.
  *
  * <p>Replace each {@code answerRequired()} call with the correct code to make the tests pass.
+ *
+ * <p>The answers use {@link MonadZero}, {@link For}, {@link ForState}, {@link Id}, and {@link
+ * Traversals}.
  */
 public class Tutorial04_EnhancedOpticsIntegration {
 

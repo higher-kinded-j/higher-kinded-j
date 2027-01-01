@@ -11,6 +11,7 @@ import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.free.Free;
 import org.higherkindedj.hkt.free.ProgramAnalyser;
 import org.higherkindedj.hkt.free.ProgramAnalysis;
+import org.higherkindedj.hkt.free_ap.FreeAp;
 import org.higherkindedj.hkt.id.Id;
 import org.higherkindedj.hkt.id.IdKind;
 import org.higherkindedj.hkt.instances.Instances;
@@ -36,6 +37,8 @@ import org.junit.jupiter.api.Test;
  * </ul>
  *
  * <p>Replace each placeholder with the correct code to make the tests pass.
+ *
+ * <p>The answers use {@link FreeAp}.
  */
 public class Tutorial05_ProgramInspection {
 

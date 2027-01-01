@@ -5,7 +5,9 @@ package org.higherkindedj.tutorial.coretypes;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 import static org.higherkindedj.hkt.assertions.ValidatedAssert.assertThatValidated;
+import static org.higherkindedj.hkt.either.EitherKindHelper.*;
 import static org.higherkindedj.hkt.instances.Witnesses.*;
+import static org.higherkindedj.hkt.validated.ValidatedKindHelper.*;
 
 import org.higherkindedj.hkt.MonadError;
 import org.higherkindedj.hkt.Semigroup;
