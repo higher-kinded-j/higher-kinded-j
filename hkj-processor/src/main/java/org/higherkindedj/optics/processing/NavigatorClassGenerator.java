@@ -240,9 +240,13 @@ public class NavigatorClassGenerator {
    * @param focusClassBuilder the builder for the Focus class
    * @param recordElement the record being processed
    * @param currentDepth current depth in the navigation chain
+   * @param offers the components the field-list errors already offer to each list
    */
-  public void generateNavigators(
-      TypeSpec.Builder focusClassBuilder, TypeElement recordElement, int currentDepth) {
+  void generateNavigators(
+      TypeSpec.Builder focusClassBuilder,
+      TypeElement recordElement,
+      int currentDepth,
+      FocusFieldListChecks.Offers offers) {
 
     for (RecordComponentElement component : recordElement.getRecordComponents()) {
       // The reasons a component gets no navigator are told apart here, because only some of them
@@ -257,7 +261,7 @@ public class NavigatorClassGenerator {
               reportUnpublishedTargetSkipped(recordElement, component, unpublished);
           case Reach.Unseen unseen -> reportUnseenTargetSkipped(recordElement, component, unseen);
           case Reach.Hidden hidden -> reportHiddenTargetSkipped(recordElement, component, hidden);
-          default -> warnIncludedWithoutNavigator(recordElement, component);
+          default -> warnIncludedWithoutNavigator(recordElement, component, offers);
         }
         continue;
       }
@@ -2506,12 +2510,14 @@ public class NavigatorClassGenerator {
    * navigator generation reads it; the widening the fix may offer is read from {@link
    * #widenedPath}.
    */
-  private void warnIncludedWithoutNavigator(TypeElement record, RecordComponentElement component) {
+  private void warnIncludedWithoutNavigator(
+      TypeElement record, RecordComponentElement component, FocusFieldListChecks.Offers offers) {
     String name = component.getSimpleName().toString();
     // A component naming a type javac could not resolve reaches here only where that type is a
     // companion, which its record does not wait for (see WaitingOptics), and nothing can be said
     // of a navigator into it.
     if (!Arrays.asList(focusSettings(record).includeFields()).contains(name)
+        || offers.widened().contains(name)
         || reachableTarget(record, component) != null
         || unresolvedPart(component.asType()).isPresent()
         || widening(record, component).declined() != null) {
@@ -2614,7 +2620,8 @@ public class NavigatorClassGenerator {
           "Navigator generation cannot reach a @GenerateFocus record through "
               + ProcessorUtils.simpleTypeName(component.asType())
               + ". It needs a @GenerateFocus record or a supported container of one.";
-      if (hasOtherIncludedNavigator(record, component)) {
+      // A name offered in place of a misspelt one keeps includeFields written once it is followed.
+      if (!offers.included().isEmpty() || hasOtherIncludedNavigator(record, component)) {
         fix = ProcessorUtils.capitalise(removeName(record, "includeFields", name)) + ".";
       } else {
         List<String> candidates =
@@ -2837,7 +2844,13 @@ public class NavigatorClassGenerator {
    * the record left whole may be. The declaration pass reaches each component once, here, so each
    * is told once.
    */
-  private void reportPlainPath(TypeElement record, RecordComponentElement component) {
+  private void reportPlainPath(
+      TypeElement record, RecordComponentElement component, FocusFieldListChecks.Offers offers) {
+    // An error already offers this component to a list, which is the one correction to make.
+    String name = component.getSimpleName().toString();
+    if (offers.excluded().contains(name) || offers.widened().contains(name)) {
+      return;
+    }
     Target reachable = reachableTarget(record, component);
     if (reachable == null) {
       noteUnwidenedContainer(record, component);
@@ -2954,10 +2967,14 @@ public class NavigatorClassGenerator {
    * @param component the record component
    * @param recordElement the record being processed
    * @param recordTypeName the record's type name
+   * @param offers the components the field-list errors already offer to each list
    * @return the method spec
    */
-  public MethodSpec createNavigatorMethod(
-      RecordComponentElement component, TypeElement recordElement, TypeName recordTypeName) {
+  MethodSpec createNavigatorMethod(
+      RecordComponentElement component,
+      TypeElement recordElement,
+      TypeName recordTypeName,
+      FocusFieldListChecks.Offers offers) {
 
     String componentName = component.getSimpleName().toString();
 
@@ -2966,7 +2983,7 @@ public class NavigatorClassGenerator {
     // of the plain path method.
     Target target = navigatorTarget(recordElement, component);
     if (target == null) {
-      reportPlainPath(recordElement, component);
+      reportPlainPath(recordElement, component, offers);
       return null; // Not navigable, filtered out, or declined: use the standard method
     }
 

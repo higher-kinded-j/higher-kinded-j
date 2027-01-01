@@ -235,8 +235,9 @@ public class FocusProcessor extends AbstractProcessor {
     // A name in a field list that matches no component is an error, but the companion is still
     // written, as it is for a container refused at a component, so that code using its paths does
     // not fail on a missing class as well.
-    new FocusFieldListChecks(processingEnv.getMessager(), analysis, navigatorGenerator)
-        .check(recordElement);
+    FocusFieldListChecks.Offers offers =
+        new FocusFieldListChecks(processingEnv.getMessager(), analysis, navigatorGenerator)
+            .check(recordElement);
 
     // Generate FocusPath methods for each component
     Set<String> navigated = new HashSet<>();
@@ -249,7 +250,9 @@ public class FocusProcessor extends AbstractProcessor {
 
       // Try to create a navigator method if navigators are enabled
       if (generateNavigators) {
-        method = navigatorGenerator.createNavigatorMethod(component, recordElement, recordTypeName);
+        method =
+            navigatorGenerator.createNavigatorMethod(
+                component, recordElement, recordTypeName, offers);
       }
 
       // Fall back to the static FocusPath method when no navigator took the field. The one
@@ -276,7 +279,7 @@ public class FocusProcessor extends AbstractProcessor {
 
     // Generate navigator inner classes if enabled
     if (generateNavigators) {
-      navigatorGenerator.generateNavigators(focusClassBuilder, recordElement, 0);
+      navigatorGenerator.generateNavigators(focusClassBuilder, recordElement, 0, offers);
     }
 
     JavaFile javaFile =
