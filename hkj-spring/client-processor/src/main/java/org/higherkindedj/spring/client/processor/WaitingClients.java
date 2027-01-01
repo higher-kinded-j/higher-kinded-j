@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.client.processor;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -28,6 +29,7 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
+import org.higherkindedj.spring.client.OnStatus;
 
 /**
  * The {@code @HkjHttpClient} clients that wait for a later annotation-processing round, and what
@@ -465,6 +467,7 @@ final class WaitingClients {
             search.annotations(client, inherited, declarations),
             unreadable,
             search.interfaces(hierarchy),
+            search.supertypesRead(declarations),
             search.restated(client, declarations, hierarchy))
         .flatMap(found -> found)
         .toList();
@@ -526,6 +529,39 @@ final class WaitingClients {
                   foundBy(
                       copying.decide(
                           annotated.annotation(), annotated.place(), annotated.writer())));
+    }
+
+    /** A subtype check for a Map parameter or an @OnStatus error needs the whole hierarchy. */
+    Stream<Found> supertypesRead(List<ClientMethod> declarations) {
+      var pending = new ArrayDeque<TypeMirror>();
+      for (ClientMethod method : declarations) {
+        pending.addAll(method.signature().getParameterTypes());
+        for (OnStatus status : method.element().getAnnotationsByType(OnStatus.class)) {
+          pending.add(HkjHttpClientProcessor.onStatusErrorType(status));
+        }
+      }
+      Set<TypeElement> visited = new HashSet<>();
+      List<Found> found = new ArrayList<>();
+      while (!pending.isEmpty()) {
+        TypeMirror type = pending.removeFirst();
+        if (type.getKind() != TypeKind.DECLARED) {
+          continue;
+        }
+        TypeElement writer = (TypeElement) ((DeclaredType) type).asElement();
+        if (visited.add(writer)) {
+          // The class that names the missing type determines whether to wait for another round.
+          for (TypeMirror parent :
+              Stream.concat(Stream.of(writer.getSuperclass()), writer.getInterfaces().stream())
+                  .toList()) {
+            if (parent.getKind() == TypeKind.ERROR) {
+              named(parent, writer, false).ifPresent(found::add);
+            } else if (parent.getKind() == TypeKind.DECLARED) {
+              pending.add(parent);
+            }
+          }
+        }
+      }
+      return found.stream();
     }
 
     /**

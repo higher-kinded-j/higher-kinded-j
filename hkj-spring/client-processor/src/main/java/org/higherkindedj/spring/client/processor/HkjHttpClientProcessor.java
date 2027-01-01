@@ -1114,7 +1114,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   }
 
   /** Extracts the {@code error()} class of an {@link OnStatus} as a {@link TypeMirror}. */
-  private static TypeMirror onStatusErrorType(OnStatus annotation) {
+  static TypeMirror onStatusErrorType(OnStatus annotation) {
     try {
       annotation.error();
       throw new IllegalStateException("unreachable: Class member access should throw");
