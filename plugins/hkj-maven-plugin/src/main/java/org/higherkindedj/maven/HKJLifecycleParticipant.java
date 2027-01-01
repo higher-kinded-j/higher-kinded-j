@@ -8,7 +8,9 @@ import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
@@ -62,6 +64,9 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
    */
   static final String CONFIGURED = "org.higherkindedj.maven.configured";
 
+  /** The checker compiler argument this participant added, if it added one. */
+  static final String ADDED_CHECKER_ARG = "org.higherkindedj.maven.addedCheckerArg";
+
   /** The one JDK release whose preview features the opt-in module is built with. */
   static final int PREVIEW_JDK = 25;
 
@@ -112,6 +117,9 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
       HKJConfiguration config;
       try {
         config = HKJConfiguration.fromPlugin(hkjPlugin.get());
+        for (String warning : config.checks().warnings()) {
+          log.warn("HKJ: {}", warning);
+        }
         if (!config.preview() || !choosesItsOwnJdk(project, session.getUserProperties())) {
           requirePreviewJdk(config, jdk);
         } else if (jdk != PREVIEW_JDK) {
@@ -334,7 +342,7 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
     addDependency(project, "hkj-core", config.version(), "compile");
     addDependency(project, "hkj-processor-plugins", config.version(), "provided");
 
-    if (config.pathTypeMismatch()) {
+    if (config.checksEnabled()) {
       addDependency(project, "hkj-checker", config.version(), "provided");
     }
 
@@ -511,10 +519,10 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
     }
     // testCompile reads annotationProcessorPaths and compilerArgs too.
     addHkjProcessorPaths(configNode, "annotationProcessorPaths", config, /* create= */ true);
-    addHkjCompilerArgs(configNode, "compilerArgs", config, /* create= */ true);
+    addHkjCompilerArgs(project, configNode, "compilerArgs", config, /* create= */ true);
     // maven-compiler-plugin 4 reads <testCompilerArgs> in place of <compilerArgs> when it is set,
     // so HKJ joins an existing one; creating it would drop the user's <compilerArgs> from tests.
-    addHkjCompilerArgs(configNode, "testCompilerArgs", config, /* create= */ false);
+    addHkjCompilerArgs(project, configNode, "testCompilerArgs", config, /* create= */ false);
     addHkjProcessorNames(configNode, project, config);
   }
 
@@ -643,7 +651,7 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
       return;
     }
     addAnnotationProcessorPath(paths, "hkj-processor-plugins", config.version());
-    if (config.pathTypeMismatch()) {
+    if (config.checksEnabled()) {
       addAnnotationProcessorPath(paths, "hkj-checker", config.version());
     }
     // A dependency never adds to the processor path, so the starter cannot bring the processor
@@ -654,18 +662,132 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
   }
 
   private void addHkjCompilerArgs(
-      Xpp3Dom configNode, String childName, HKJConfiguration config, boolean create) {
+      MavenProject project,
+      Xpp3Dom configNode,
+      String childName,
+      HKJConfiguration config,
+      boolean create) {
     Xpp3Dom args =
         create ? getOrCreateChild(configNode, childName) : configNode.getChild(childName);
     if (args == null) {
       return;
     }
     // -parameters is unconditional (matching the Gradle plugin); the checker arg only
-    // applies when the path-type-mismatch check is enabled.
+    // applies when the checks are enabled.
     addArgIfMissing(args, "-parameters");
-    if (config.pathTypeMismatch() && !requestsChecker(args)) {
-      addArg(args, "-Xplugin:HKJChecker");
+    if (config.checksEnabled() && !requestsChecker(args)) {
+      String checkerArg = config.checks().formatCheckerArg();
+      addArg(args, checkerArg);
+      project.setContextValue(ADDED_CHECKER_ARG, checkerArg);
     }
+  }
+
+  /**
+   * Manual {@code -Xplugin:HKJChecker} arguments discovered on {@code maven-compiler-plugin}, keyed
+   * by plugin-level slot ({@code <compilerArgs>} / {@code <testCompilerArgs>}) or execution slot
+   * ({@code <execution-id> <compilerArgs>} / {@code <execution-id> <testCompilerArgs>}).
+   */
+  record CompilerCheckerState(
+      boolean allCompilesManual, Map<String, List<String>> manualArgsByTarget) {
+    boolean hasManualArgs() {
+      return !manualArgsByTarget.isEmpty();
+    }
+  }
+
+  /**
+   * Returns any manual {@code -Xplugin:HKJChecker} arguments declared on {@code project}'s {@code
+   * maven-compiler-plugin} configuration or executions, excluding an argument added by this
+   * participant.
+   */
+  static List<String> manualCheckerArgs(MavenProject project) {
+    List<String> found = new ArrayList<>();
+    for (List<String> slotArgs : compilerCheckerState(project).manualArgsByTarget().values()) {
+      for (String arg : slotArgs) {
+        if (!found.contains(arg)) {
+          found.add(arg);
+        }
+      }
+    }
+    return List.copyOf(found);
+  }
+
+  /**
+   * Inspects plugin-level configuration and every execution of {@code maven-compiler-plugin} to
+   * record manual checker arguments at their actual configuration/execution level.
+   */
+  static CompilerCheckerState compilerCheckerState(MavenProject project) {
+    String addedByPlugin =
+        project.getContextValue(ADDED_CHECKER_ARG) instanceof String s ? s : null;
+    Map<String, List<String>> byTarget = new LinkedHashMap<>();
+    Optional<Plugin> found = findPlugin(project, COMPILER_PLUGIN_KEY);
+    if (found.isEmpty()) {
+      return new CompilerCheckerState(false, byTarget);
+    }
+    Plugin compiler = found.get();
+    boolean pluginManual =
+        collectTargetManualArgs(compiler.getConfiguration(), null, addedByPlugin, byTarget);
+    List<PluginExecution> executions = compiler.getExecutions();
+    if (executions.isEmpty()) {
+      return new CompilerCheckerState(pluginManual, byTarget);
+    }
+    boolean allExecutionsManual = true;
+    for (PluginExecution execution : executions) {
+      String id = execution.getId();
+      String label = (id == null || id.isBlank()) ? "execution" : id;
+      boolean execManual =
+          collectTargetManualArgs(execution.getConfiguration(), label, addedByPlugin, byTarget);
+      if (!execManual) {
+        allExecutionsManual = false;
+      }
+    }
+    return new CompilerCheckerState(allExecutionsManual, byTarget);
+  }
+
+  private static boolean hasChild(Object configuration, String childName) {
+    return configuration instanceof Xpp3Dom config && config.getChild(childName) != null;
+  }
+
+  private static boolean collectTargetManualArgs(
+      Object configuration,
+      String executionLabel,
+      String addedByPlugin,
+      Map<String, List<String>> byTarget) {
+    if (!(configuration instanceof Xpp3Dom config)) {
+      return false;
+    }
+    boolean compilerManual =
+        collectSlotArgs(config, "compilerArgs", executionLabel, addedByPlugin, byTarget);
+    boolean hasTestArgs = hasChild(config, "testCompilerArgs");
+    boolean testManual =
+        hasTestArgs
+            && collectSlotArgs(config, "testCompilerArgs", executionLabel, addedByPlugin, byTarget);
+    return compilerManual && (!hasTestArgs || testManual);
+  }
+
+  private static boolean collectSlotArgs(
+      Xpp3Dom config,
+      String childName,
+      String executionLabel,
+      String addedByPlugin,
+      Map<String, List<String>> byTarget) {
+    Xpp3Dom args = config.getChild(childName);
+    if (args == null) {
+      return false;
+    }
+    String targetKey =
+        executionLabel == null ? "<" + childName + ">" : executionLabel + " <" + childName + ">";
+    boolean foundManual = false;
+    for (Xpp3Dom arg : args.getChildren()) {
+      String value = arg.getValue();
+      if (value != null && CHECKER_ARG.matcher(value).matches() && !value.equals(addedByPlugin)) {
+        foundManual = true;
+        List<String> slotArgs = byTarget.computeIfAbsent(targetKey, _ -> new ArrayList<>());
+        if (!slotArgs.contains(value)) {
+          slotArgs.add(value);
+        }
+      }
+    }
+    return foundManual;
   }
 
   /**

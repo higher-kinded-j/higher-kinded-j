@@ -1,0 +1,12 @@
+discarded-effect
+effect-composition
+error-type-mismatch
+free-switch-exhaustive
+kind-value-narrow
+map-nests-effect
+migration-nudge
+path-type-mismatch
+raw-kind
+transformer-missing-monad
+via-non-path
+witness-arity

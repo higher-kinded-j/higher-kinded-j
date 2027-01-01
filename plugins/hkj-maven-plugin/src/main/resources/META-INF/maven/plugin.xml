@@ -77,7 +77,14 @@
                     <type>java.lang.Boolean</type>
                     <required>false</required>
                     <editable>true</editable>
-                    <description>Whether to enable compile-time Path type checking (default: true)</description>
+                    <description>Deprecated: use checks/enabled instead. Whether to enable compile-time Path type checking (default: true)</description>
+                </parameter>
+                <parameter>
+                    <name>checks</name>
+                    <type>org.codehaus.plexus.configuration.PlexusConfiguration</type>
+                    <required>false</required>
+                    <editable>true</editable>
+                    <description>Compile-time check configuration: enabled, global severity (error or warn), and per-check severities under severities (error, warn or off)</description>
                 </parameter>
             </parameters>
             <configuration>
@@ -159,7 +166,14 @@
                     <type>java.lang.Boolean</type>
                     <required>false</required>
                     <editable>true</editable>
-                    <description>Whether to enable compile-time Path type checking (default: true)</description>
+                    <description>Deprecated: use checks/enabled instead. Whether to enable compile-time Path type checking (default: true)</description>
+                </parameter>
+                <parameter>
+                    <name>checks</name>
+                    <type>org.codehaus.plexus.configuration.PlexusConfiguration</type>
+                    <required>false</required>
+                    <editable>true</editable>
+                    <description>Compile-time check configuration: enabled, global severity (error or warn), and per-check severities under severities (error, warn or off)</description>
                 </parameter>
             </parameters>
             <configuration>

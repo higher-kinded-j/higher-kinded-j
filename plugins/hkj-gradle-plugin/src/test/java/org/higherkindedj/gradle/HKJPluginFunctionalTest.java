@@ -324,7 +324,7 @@ class HKJPluginFunctionalTest {
     assertThat(output).contains("Spring integration: disabled");
     assertThat(output).contains("Test assertions:    disabled");
     assertThat(output).doesNotContain("hkj-test:");
-    assertThat(output).contains("Path type mismatch: enabled");
+    assertThat(output).contains("Checker: enabled");
     assertThat(output).contains("hkj-core:0.3.0");
     assertThat(output).contains("hkj-processor-plugins:0.3.0");
     assertThat(output).contains("hkj-checker:0.3.0");
@@ -477,7 +477,7 @@ class HKJPluginFunctionalTest {
     BuildResult result = runner("hkjDiagnostics").build();
     String output = result.getOutput();
 
-    assertThat(output).contains("Path type mismatch: disabled");
+    assertThat(output).contains("Checker: disabled");
     assertThat(output).doesNotContain("hkj-checker");
     assertThat(output).doesNotContain("-Xplugin:HKJChecker");
     // hkj-processor-plugins is always registered on both configurations, even when
@@ -1051,7 +1051,7 @@ class HKJPluginFunctionalTest {
     for (String output : List.of(stored, reused)) {
       assertThat(output)
           .contains("Version:            0.3.0")
-          .contains("Path type mismatch: enabled")
+          .contains("Checker: enabled")
           .contains(
               "integrationTestAnnotationProcessor: io.github.higher-kinded-j:hkj-checker:0.3.0");
     }
@@ -1572,10 +1572,527 @@ class HKJPluginFunctionalTest {
     assertThat(output).contains("Preview features:   disabled");
     assertThat(output).contains("Spring integration: enabled");
     assertThat(output).contains("HKJ skills:         enabled, into .claude/skills");
-    assertThat(output).contains("Path type mismatch: disabled");
+    assertThat(output).contains("Checker: disabled");
     assertThat(output).contains("hkj-spring-boot-starter:0.3.0");
     assertThat(output).doesNotContain("hkj-checker");
     assertThat(output).doesNotContain("--enable-preview");
     assertThat(output).doesNotContain("-Xplugin:HKJChecker");
+  }
+
+  /**
+   * Compiles a minimal javac plugin named {@code HKJChecker} into {@code
+   * libs/hkj-checker-0.3.0.jar} that reads {@code severity:<id>=error|warn} and {@code
+   * disable=<id>} from its arguments and emits a matching diagnostic on any compiled class.
+   */
+  private void writeStubCheckerJar() throws IOException {
+    Path srcDir = Files.createDirectories(testProjectDir.resolve("stub-checker-src"));
+    Path outDir = Files.createDirectories(testProjectDir.resolve("stub-checker-out"));
+    Path pluginSource = srcDir.resolve("StubHKJChecker.java");
+    Files.writeString(
+        pluginSource,
+        """
+        import com.sun.source.util.JavacTask;
+        import com.sun.source.util.Plugin;
+        import com.sun.source.util.TaskEvent;
+        import com.sun.source.util.TaskListener;
+        import javax.tools.Diagnostic;
+
+        public class StubHKJChecker implements Plugin {
+          @Override
+          public String getName() {
+            return "HKJChecker";
+          }
+
+          @Override
+          public void init(JavacTask task, String... args) {
+            String joined = String.join(" ", args);
+            boolean disabled = joined.contains("disable=discarded-effect");
+            boolean error = joined.contains("severity:discarded-effect=error");
+            task.addTaskListener(
+                new TaskListener() {
+                  @Override
+                  public void finished(TaskEvent event) {
+                    if (event.getKind() != TaskEvent.Kind.ANALYZE || disabled) {
+                      return;
+                    }
+                    Diagnostic.Kind kind =
+                        error ? Diagnostic.Kind.ERROR : Diagnostic.Kind.WARNING;
+                    com.sun.source.util.Trees.instance(task)
+                        .printMessage(
+                            kind,
+                            "STUB_CHECK args=[" + joined + "]",
+                            event.getCompilationUnit(),
+                            event.getCompilationUnit());
+                  }
+                });
+          }
+        }
+        """);
+
+    var javac = ToolProvider.getSystemJavaCompiler();
+    int rc = javac.run(null, null, null, "-d", outDir.toString(), pluginSource.toString());
+    assertThat(rc).as("compile stub checker").isZero();
+
+    Path libs = Files.createDirectories(testProjectDir.resolve("libs"));
+    try (JarOutputStream jar =
+        new JarOutputStream(Files.newOutputStream(libs.resolve("hkj-checker-0.3.0.jar")))) {
+      try (Stream<Path> files = Files.list(outDir)) {
+        for (Path classFile : files.filter(p -> p.toString().endsWith(".class")).toList()) {
+          jar.putNextEntry(new JarEntry(classFile.getFileName().toString()));
+          jar.write(Files.readAllBytes(classFile));
+          jar.closeEntry();
+        }
+      }
+      jar.putNextEntry(new JarEntry("META-INF/services/com.sun.source.util.Plugin"));
+      jar.write("StubHKJChecker\n".getBytes(UTF_8));
+      jar.closeEntry();
+    }
+  }
+
+  private void writeSampleSource() throws IOException {
+    Path src = Files.createDirectories(testProjectDir.resolve("src/main/java/demo"));
+    Files.writeString(
+        src.resolve("Sample.java"),
+        """
+        package demo;
+
+        public class Sample {}
+        """);
+  }
+
+  @Test
+  @DisplayName(
+      "changing check severity from warn to error without clean reruns compileJava and fails")
+  void severityChange_invalidatesCompileJavaWithoutClean() throws IOException {
+    writeEmptyJars("hkj-core", "hkj-processor-plugins");
+    writeStubCheckerJar();
+    writeSampleSource();
+
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+            checks {
+                severity('discarded-effect', 'warn')
+            }
+        }
+
+        repositories {
+            flatDir { dirs 'libs' }
+        }
+        """);
+
+    BuildResult first = runner("compileJava").build();
+    assertThat(outcomes(first, ":compileJava")).containsExactly(TaskOutcome.SUCCESS);
+    assertThat(first.getOutput()).contains("STUB_CHECK args=[severity:discarded-effect=warn]");
+
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+            checks {
+                severity('discarded-effect', 'error')
+            }
+        }
+
+        repositories {
+            flatDir { dirs 'libs' }
+        }
+        """);
+
+    BuildResult second = runner("compileJava").buildAndFail();
+    assertThat(outcomes(second, ":compileJava")).containsExactly(TaskOutcome.FAILED);
+    assertThat(second.getOutput()).contains("STUB_CHECK args=[severity:discarded-effect=error]");
+  }
+
+  @Test
+  @DisplayName("doFirst manual checker argument is detected at execution time without duplicating")
+  void doFirst_manualCheckerArgument_isNotDuplicated() throws IOException {
+    writeEmptyJars("hkj-core", "hkj-processor-plugins");
+    writeStubCheckerJar();
+    writeSampleSource();
+
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+            checks {
+                severity('discarded-effect', 'error')
+            }
+        }
+
+        tasks.named('compileJava') {
+            doFirst {
+                options.compilerArgs.add('-Xplugin:HKJChecker severity:discarded-effect=warn')
+            }
+        }
+
+        repositories {
+            flatDir { dirs 'libs' }
+        }
+        """);
+
+    BuildResult result = runner("compileJava").build();
+    assertThat(outcomes(result, ":compileJava")).containsExactly(TaskOutcome.SUCCESS);
+    assertThat(result.getOutput()).contains("STUB_CHECK args=[severity:discarded-effect=warn]");
+  }
+
+  @Test
+  @DisplayName("checks configuration stores and reuses configuration cache")
+  void checksConfiguration_reusesConfigurationCache() throws IOException {
+    writeEmptyJars("hkj-core", "hkj-processor-plugins", "hkj-checker");
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+            checks {
+                enabled = true
+                severity('WARN')
+                severity('migration-nudge', 'off')
+                severity('discarded-effect', 'error')
+            }
+        }
+
+        repositories {
+            flatDir { dirs 'libs' }
+        }
+        """);
+
+    String stored = buildWithConfigurationCache("hkjDiagnostics").getOutput();
+    String reused = buildWithConfigurationCache("hkjDiagnostics").getOutput();
+
+    assertThat(stored).contains("Configuration cache entry stored.");
+    assertThat(reused).contains("Reusing configuration cache.");
+    for (String output : List.of(stored, reused)) {
+      assertThat(output)
+          .contains("Checker: enabled")
+          .contains("Global severity: warn")
+          .contains("discarded-effect = error")
+          .contains("migration-nudge = off")
+          .contains(
+              "-Xplugin:HKJChecker severity=warn disable=migration-nudge severity:discarded-effect=error");
+    }
+  }
+
+  @Test
+  @DisplayName("global off severity fails the build")
+  void globalOff_failsBuild() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+            checks {
+                severity('off')
+            }
+        }
+        """);
+
+    BuildResult result = runner("hkjDiagnostics").buildAndFail();
+    assertThat(result.getOutput()).contains("enabled = false");
+  }
+
+  @Test
+  @DisplayName("per-check off disables only that check and normalises warning case-insensitively")
+  void perCheckOff_andWarningNormalisation() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+            checks {
+                severity('WaRnInG')
+                severity('migration-nudge', 'OFF')
+                severity('raw-kind', 'WARNING')
+            }
+        }
+        """);
+
+    String output = runner("hkjDiagnostics").build().getOutput();
+    assertThat(output)
+        .contains("Global severity: warn")
+        .contains("migration-nudge = off")
+        .contains("raw-kind = warn")
+        .contains(
+            "-Xplugin:HKJChecker severity=warn disable=migration-nudge severity:raw-kind=warn");
+  }
+
+  @Test
+  @DisplayName("unknown check ID fails when version matches plugin version")
+  void unknownCheckId_failsWhenVersionMatchesPlugin() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            checks {
+                severity('unknown-check-xyz', 'warn')
+            }
+        }
+        """);
+
+    BuildResult result = runner("hkjDiagnostics").buildAndFail();
+    assertThat(result.getOutput())
+        .contains("Unknown HKJ check ID: unknown-check-xyz")
+        .contains("Known check IDs for HKJ");
+  }
+
+  @Test
+  @DisplayName("unknown check ID warns and passes through when version differs from plugin version")
+  void unknownCheckId_warnsWhenVersionDiffers() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+            checks {
+                severity('future-check', 'warn')
+            }
+        }
+        """);
+
+    String output = runner("hkjDiagnostics").build().getOutput();
+    assertThat(output)
+        .contains("Unknown HKJ check ID")
+        .contains("future-check")
+        .contains("Passing through to configured HKJ version 0.3.0")
+        .contains("-Xplugin:HKJChecker severity:future-check=warn");
+  }
+
+  @Test
+  @DisplayName("enabled takes precedence over deprecated pathTypeMismatch and legacy setting warns")
+  void enabled_precedence_andLegacyWarning() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+            checks {
+                enabled = true
+                pathTypeMismatch = false
+            }
+        }
+        """);
+
+    String output = runner("hkjDiagnostics").build().getOutput();
+    assertThat(output)
+        .contains("hkj.checks.pathTypeMismatch is deprecated and will be removed in 0.8.0")
+        .contains("Checker: enabled")
+        .contains("hkj-checker:0.3.0");
+  }
+
+  @Test
+  @DisplayName("deprecated pathTypeMismatch alone warns with 0.8.0 and disables checker")
+  void pathTypeMismatchAlone_warnsWith080AndFallsBack() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+            checks {
+                pathTypeMismatch = false
+            }
+        }
+        """);
+
+    String output = runner("hkjDiagnostics").build().getOutput();
+    assertThat(output)
+        .contains("hkj.checks.pathTypeMismatch is deprecated and will be removed in 0.8.0")
+        .contains("Checker: disabled")
+        .doesNotContain("hkj-checker:0.3.0");
+  }
+
+  @Test
+  @DisplayName("disabled checker diagnostics note severities are unused and detect manual args")
+  void disabledDiagnostics_andManualArgs() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+            checks {
+                enabled = false
+                severity('warn')
+            }
+        }
+
+        tasks.named('compileJava') {
+            options.compilerArgs.add('-Xplugin:HKJChecker severity=error')
+        }
+        """);
+
+    String output = runner("hkjDiagnostics").build().getOutput();
+    assertThat(output)
+        .contains("Checker: disabled")
+        .contains("configured check severities are not used while the checker is disabled")
+        .contains("a manual -Xplugin:HKJChecker argument is present on compileJava")
+        .contains("compileJava: -Xplugin:HKJChecker severity=error");
+  }
+
+  @Test
+  @DisplayName("enabled checker diagnostics report when manual arg overrides checks block")
+  void enabledDiagnostics_manualArgOverridesBlock() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+            checks {
+                enabled = true
+                severity('warn')
+            }
+        }
+
+        tasks.named('compileJava') {
+            options.compilerArgs.add('-Xplugin:HKJChecker severity=error')
+        }
+        """);
+
+    String output = runner("hkjDiagnostics").build().getOutput();
+    assertThat(output)
+        .contains("Checker: enabled")
+        .contains(
+            "manually supplied -Xplugin:HKJChecker overrides the checks block options on"
+                + " compileJava; other compile tasks still use the checks block options.")
+        .contains("-Xplugin:HKJChecker severity=warn")
+        .contains("compileJava: -Xplugin:HKJChecker severity=error");
+  }
+
+  @Test
+  @DisplayName("manual arg on only compileJava leaves compileTestJava using checks block options")
+  void manualArgOnSingleTask_keepsBlockArgForOtherTask() throws IOException {
+    writeEmptyJars("hkj-core", "hkj-processor-plugins");
+    writeStubCheckerJar();
+    writeSampleSource();
+    Path testSrc = Files.createDirectories(testProjectDir.resolve("src/test/java/demo"));
+    Files.writeString(
+        testSrc.resolve("SampleTest.java"),
+        """
+        package demo;
+
+        public class SampleTest {}
+        """);
+
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+            checks {
+                enabled = true
+                severity('discarded-effect', 'warn')
+            }
+        }
+
+        tasks.named('compileJava') {
+            options.compilerArgs.add('-Xplugin:HKJChecker severity:discarded-effect=error')
+        }
+
+        repositories {
+            flatDir { dirs 'libs' }
+        }
+        """);
+
+    String diag = runner("hkjDiagnostics").build().getOutput();
+    assertThat(diag)
+        .contains("compileJava; other compile tasks still use the checks block options.")
+        .contains("-Xplugin:HKJChecker severity:discarded-effect=warn")
+        .contains("compileJava: -Xplugin:HKJChecker severity:discarded-effect=error");
+
+    BuildResult compile = runner("compileJava").buildAndFail();
+    assertThat(compile.getOutput()).contains("STUB_CHECK args=[severity:discarded-effect=error]");
+
+    // compileTestJava compiles without compileJava when we verify provider arguments directly:
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+            checks {
+                enabled = true
+                severity('discarded-effect', 'warn')
+            }
+        }
+
+        tasks.named('compileJava') {
+            options.compilerArgs.add('-Xplugin:HKJChecker severity:discarded-effect=error')
+        }
+
+        tasks.register('printCheckerArgs') {
+            doLast {
+                println 'MAIN=' + tasks.compileJava.options.allCompilerArgs
+                println 'TEST=' + tasks.compileTestJava.options.allCompilerArgs
+            }
+        }
+
+        repositories {
+            flatDir { dirs 'libs' }
+        }
+        """);
+    String printed = runner("printCheckerArgs").build().getOutput();
+    assertThat(printed)
+        .contains("MAIN=[")
+        .contains("-Xplugin:HKJChecker severity:discarded-effect=error")
+        .contains("TEST=[")
+        .contains("-Xplugin:HKJChecker severity:discarded-effect=warn");
   }
 }

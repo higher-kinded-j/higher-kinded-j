@@ -148,8 +148,59 @@ coverage marker silently switch off every check on a file.
 
 ## Configuration
 
-Checks are configured through the plugin argument string. `javac`
-splits `-Xplugin` on whitespace into the plugin name and its arguments:
+You can configure the checker through either the HKJ Gradle/Maven plugin or directly via the `javac` plugin argument string.
+
+### Through the Gradle plugin
+
+```kotlin
+hkj {
+    checks {
+        enabled = true
+        severity("warn")
+        severity("migration-nudge", "off")
+        severity("discarded-effect", "error")
+    }
+}
+```
+
+The `checks` block provides:
+
+- `enabled` (default `true`): whether the plugin adds `hkj-checker` and runs the checker.
+- `severity(level)`: global default severity. Accepts `error` or `warn` (and `warning`, case-insensitively, normalised to `warn`). Setting `error` does **not** promote the four warn-default checks (`error-type-mismatch`, `map-nests-effect`, `migration-nudge`, `raw-kind`); override each individually with `severity(checkId, "error")` if you want errors for them. `off` is not valid globally; use `enabled = false` to disable the entire checker.
+- `severity(checkId, level)`: individual check override. Accepts `error`, `warn` (and `warning`, case-insensitively, normalised to `warn`), or `off` to disable that single check.
+
+### Through the Maven plugin
+
+```xml
+<configuration>
+    <checks>
+        <enabled>true</enabled>
+        <severity>warn</severity>
+        <severities>
+            <migration-nudge>off</migration-nudge>
+            <discarded-effect>error</discarded-effect>
+        </severities>
+    </checks>
+</configuration>
+```
+
+Each entry under `<severities>` uses the check ID as its element name so Maven merges parent and child POMs by check ID rather than by position.
+
+~~~admonish note title="Validation and shared check-ID metadata"
+The canonical list of current check IDs (`META-INF/hkj-checks.txt`) lives in `hkj-checker` and is copied into both plugins at build time; neither plugin depends on `hkj-checker` at runtime.
+
+- When the effective configured HKJ version matches the plugin's own version, an unknown check ID fails the build and lists the known IDs.
+- When the configured version differs from the plugin's version, an unknown check ID emits a warning and is passed through to the configured checker.
+- The deprecated `pathTypeMismatch` setting (Gradle `checks.pathTypeMismatch`, Maven `<pathTypeMismatch>`) is scheduled for removal in `0.8.0`. It still works as a fallback when `enabled` is absent, and emits a deprecation warning whenever explicitly configured. When `enabled` is explicitly set, it takes precedence.
+~~~
+
+~~~admonish warning title="Maven incremental rebuild limitation"
+Maven's compiler plugin may not detect a change solely to compiler plugin arguments (such as changing a check's severity in `pom.xml`) as a reason to recompile unchanged sources. Run `mvn clean compile` after changing check severities in Maven. Gradle tracks the configured `checks` options as task inputs, so changing severity reruns `compileJava` without `clean`.
+~~~
+
+### Direct `javac` plugin arguments
+
+`javac` splits `-Xplugin` on whitespace into the plugin name and its arguments:
 
 ```
 -Xplugin:HKJChecker disable=<id>[,<id>...] severity=error|warn severity:<id>=error|warn
@@ -157,11 +208,13 @@ splits `-Xplugin` on whitespace into the plugin name and its arguments:
 
 - `disable=<id>[,<id>...]`: turn the listed checks off entirely (e.g.
   `disable=map-nests-effect,discarded-effect`).
-- `severity=error|warn`: the global default for the error-default
-  checks (default `error`). It does **not** silently promote the
-  warn-default checks (`error-type-mismatch`, `map-nests-effect`,
-  `migration-nudge`, `raw-kind`). Those stay `warn` unless promoted
-  explicitly.
+- `severity=error|warn`: the global default severity (default `error`). It does **not** promote the four warn-default checks:
+  - `error-type-mismatch`
+  - `map-nests-effect`
+  - `migration-nudge`
+  - `raw-kind`
+
+  Those four checks stay `warn` unless overridden individually, for example `severity:error-type-mismatch=error`, `severity:map-nests-effect=error`, `severity:migration-nudge=error`, or `severity:raw-kind=error`.
 - `severity:<id>=error|warn`: override one check. Wins over the global
   default and over a check's built-in default, so a team can promote a
   warn-default check, e.g. `severity:error-type-mismatch=error`, or
@@ -170,24 +223,15 @@ splits `-Xplugin` on whitespace into the plugin name and its arguments:
 Resolution order for a check: an explicit `severity:<id>=…` override;
 else the warn-default checks stay `warn`; else the global `severity`.
 
-Unknown ids and unparseable values are ignored rather than failing the
-build. A typo in a compiler argument must never break compilation.
+When passed directly on `javac`, unknown IDs and unparseable values are
+ignored rather than failing the build. A typo in a raw compiler argument
+must not break compilation.
 
-Setting the checker's options through a build plugin is not supported
-yet. With a plugin applied, write the argument yourself and leave the
-dependency to the plugin:
-
-```kotlin
-tasks.withType<JavaCompile>().configureEach {
-    options.compilerArgs.add("-Xplugin:HKJChecker severity=warn")
-}
-```
-
-In Maven, put the same argument in an `<arg>` under `<compilerArgs>`,
-and under `<testCompilerArgs>` too if your build has one.
-While `pathTypeMismatch` is on, the plugin puts `hkj-checker` on the
-processor path and adds no `-Xplugin:HKJChecker` beside yours,
-wherever the build adds it, as [Build Plugins](gradle_plugin.md#defaults)
+If you supply `-Xplugin:HKJChecker` manually while a build plugin is
+applied, your manual argument overrides the plugin's `checks` block
+options for that compile task. While `enabled` is `true`, the plugin
+still puts `hkj-checker` on the processor path and adds no
+`-Xplugin:HKJChecker` beside yours, as [Build Plugins](gradle_plugin.md#defaults)
 says.
 
 ### Opting out one declaration

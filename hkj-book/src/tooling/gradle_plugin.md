@@ -79,7 +79,9 @@ hkj {
     skills = false           // install the HKJ skills (default: false)
     skillsDirs = [".claude/skills"]  // the folders the skills go into (default: .claude/skills); listOf(...) in build.gradle.kts
     checks {
-        pathTypeMismatch = true   // add the HKJ compile-time checker (default: true)
+        enabled = true                     // add the HKJ compile-time checker (default: true)
+        severity("warn")                   // global default severity: error or warn
+        severity("migration-nudge", "off") // per-check override: error, warn or off
     }
 }
 ```
@@ -94,7 +96,10 @@ hkj {
 | `testAssertions` | `false` | Adds [`hkj-test`](test_assertions.md) to `testImplementation`, at the same version. It brings AssertJ with it, which can change the AssertJ version the build uses. Only the `test` source set gets it: a test suite the build adds, such as `integrationTest`, does not |
 | `skills` | `false` | Installs the HKJ skills into each folder `skillsDirs` names, at the root of the build, before `classes` |
 | `skillsDirs` | `[".claude/skills"]` | The folders the skills go into, relative to the root of the build. Add `.agents/skills` for Codex, Gemini CLI or Antigravity, as [Skills for Other Coding Agents](claude_code_skills.md#other-agents) says. Assign the whole list, since `add` replaces the default. A list that names no folder fails the build. In a multi-project build, give every project that applies the plugin the same list: each installs into and reports on the folders its own block names |
-| `checks.pathTypeMismatch` | `true` | Adds the HKJ compile-time checker, whose [checks](compile_checks.md) explain a rejected chain step and report mistakes javac accepts |
+| `checks.enabled` | `true` | Adds the HKJ compile-time checker, whose [checks](compile_checks.md) explain a rejected chain step and report mistakes javac accepts |
+| `checks.severity(level)` | unset (`error`) | Sets the global default severity (`error` or `warn`; `warning` is accepted case-insensitively and normalised to `warn`). Does not promote the four warn-default checks (`error-type-mismatch`, `map-nests-effect`, `migration-nudge`, `raw-kind`); override each with `checks.severity(id, "error")` if you want errors. `off` is rejected globally; use `enabled = false` instead |
+| `checks.severity(id, level)` | unset | Overrides one check's severity. Accepts `error`, `warn` (`warning` is accepted case-insensitively and normalised to `warn`), or `off` to disable that check |
+| `checks.pathTypeMismatch` | deprecated (0.8.0) | Compatibility fallback when `enabled` is absent. Scheduled for removal in `0.8.0`; emits a warning whenever explicitly set. `enabled` takes precedence if both are set |
 
 With default settings, the plugin adds:
 
@@ -200,12 +205,12 @@ To leave the HKJ checker out of the build:
 ```gradle
 hkj {
     checks {
-        pathTypeMismatch = false
+        enabled = false
     }
 }
 ```
 
-This removes `hkj-checker` from the annotation processor path and omits the `-Xplugin:HKJChecker` compiler argument. To turn off one check or change its severity, keep this on and [set the checker's options](compile_checks.md#configuration).
+This removes `hkj-checker` from the annotation processor path and omits the `-Xplugin:HKJChecker` compiler argument. Configured check severities are not used while the checker is disabled. To turn off one check or change its severity, keep `enabled = true` and use `severity(checkId, "off")` or `severity(checkId, "warn")`; see [Configuration](compile_checks.md#configuration).
 
 To keep the checker's findings out of one compile task, give that task its own checker argument, whose `disable=` lists [the checks](compile_checks.md#what-the-checker-detects) to skip, and the plugin adds none beside it. A compile task outside the source sets, such as JMH's `jmhCompileGeneratedClasses`, compiles on a processor path the plugin leaves alone. Add `hkj-checker`, at the version of `hkj-core`, to that task's `options.annotationProcessorPath` as well. Taking `-Xplugin:HKJChecker` out of `options.compilerArgs` changes nothing, since the plugin passes its own through an argument provider.
 
@@ -254,7 +259,13 @@ The plugin automatically adds `hkj-core`, annotation processors and compile-time
     <skillsDirs>                         <!-- the folders the skills go into (default: .claude/skills) -->
         <skillsDir>.claude/skills</skillsDir>
     </skillsDirs>
-    <pathTypeMismatch>true</pathTypeMismatch>  <!-- add the HKJ compile-time checker (default: true) -->
+    <checks>                             <!-- compile-time checker settings -->
+        <enabled>true</enabled>          <!-- add the HKJ compile-time checker (default: true) -->
+        <severity>warn</severity>        <!-- global default severity: error or warn -->
+        <severities>                     <!-- per-check overrides: error, warn or off -->
+            <migration-nudge>off</migration-nudge>
+        </severities>
+    </checks>
 </configuration>
 ```
 
