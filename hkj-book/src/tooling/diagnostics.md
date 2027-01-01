@@ -41,7 +41,8 @@ HKJ Configuration:
   Test assertions:    disabled
   HKJ skills:         disabled
   Compile-time checks:
-    Path type mismatch: enabled
+    Checker: enabled
+    Global severity: default (error)
   Dependencies added:
     implementation:          io.github.higher-kinded-j:hkj-core:0.7.0
     annotationProcessor:     io.github.higher-kinded-j:hkj-processor-plugins:0.7.0
@@ -96,11 +97,11 @@ repositories {
 **Symptom:** The HKJ checker's lines, such as `Path type mismatch in via()`, never appear beside javac's errors.
 
 **Check:** Run `hkjDiagnostics` and verify:
-- "Path type mismatch: enabled" appears under Compile-time checks
+- "Checker: enabled" appears under Compile-time checks
 - `hkj-checker` appears in the Dependencies section
 - `-Xplugin:HKJChecker` appears in the Compiler args section
 
-If any of these are missing, check your `hkj { }` block for `checks { pathTypeMismatch = false }`. With Maven, a warning that the plugin has not configured the project means it is not declared there with `<extensions>true</extensions>`; the arguments are then listed only as what it would add.
+If any of these are missing, check your `hkj { }` block for `checks { enabled = false }` (or the deprecated `pathTypeMismatch = false`). When the checker is disabled, the report states that configured check severities are not used. If a compile task supplies `-Xplugin:HKJChecker` manually, the report notes that argument instead of claiming the checker cannot run. When the checker is enabled, a manual argument overrides the `checks` block options. With Maven, a warning that the plugin has not configured the project means it is not declared there with `<extensions>true</extensions>`; the arguments are then listed only as what it would add.
 
 If the plugin *is* running, two gates silence checks by design: the code sits inside a type annotated with `org.higherkindedj.optics.annotations.Generated`, or an enclosing class, method or variable carries `@SuppressWarnings` naming the check id (or `hkj-checker`). See [Opting out one declaration](compile_checks.md#opting-out-one-declaration).
 

@@ -4,6 +4,7 @@ package org.higherkindedj.maven;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.Mojo;
@@ -56,12 +57,17 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
       }
     }
 
+    boolean checksEnabled = config.checksEnabled();
+    HKJConfiguration.ChecksConfiguration checks = config.checks();
+    List<String> manualCheckerArgs = HKJLifecycleParticipant.manualCheckerArgs(project);
+    boolean hasManualCheckerArg = !manualCheckerArgs.isEmpty();
+
     List<String> compilerArgs = new ArrayList<>(List.of("-parameters"));
     if (config.preview()) {
       compilerArgs.add("--enable-preview");
     }
-    if (config.pathTypeMismatch()) {
-      compilerArgs.add("-Xplugin:HKJChecker");
+    if (checksEnabled && !hasManualCheckerArg) {
+      compilerArgs.add(checks.formatCheckerArg());
     }
 
     boolean configured = hasConfigured(project);
@@ -100,9 +106,36 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
                 : "disabled")
         .append("\n");
     sb.append("  Compile-time checks:\n");
-    sb.append("    Path type mismatch: ")
-        .append(config.pathTypeMismatch() ? "enabled" : "disabled")
-        .append("\n");
+    sb.append("    Checker: ").append(checksEnabled ? "enabled" : "disabled").append("\n");
+    if (checksEnabled) {
+      sb.append("    Global severity: ")
+          .append(checks.globalSeverity() != null ? checks.globalSeverity() : "default (error)")
+          .append("\n");
+      if (!checks.checkSeverities().isEmpty()) {
+        sb.append("    Per-check overrides:\n");
+        for (Map.Entry<String, String> entry : checks.checkSeverities().entrySet()) {
+          sb.append("      ")
+              .append(entry.getKey())
+              .append(" = ")
+              .append(entry.getValue())
+              .append("\n");
+        }
+      }
+      if (hasManualCheckerArg) {
+        sb.append("    Note: manually supplied -Xplugin:HKJChecker overrides the checks block")
+            .append(" options: ")
+            .append(String.join(", ", manualCheckerArgs))
+            .append("\n");
+      }
+    } else {
+      sb.append(
+          "    Note: configured check severities are not used while the checker is disabled.\n");
+      if (hasManualCheckerArg) {
+        sb.append("    Note: a manual -Xplugin:HKJChecker argument is present on the compiler: ")
+            .append(String.join(", ", manualCheckerArgs))
+            .append("\n");
+      }
+    }
 
     if (!depsAdded.isEmpty()) {
       sb.append("  Dependencies found:\n");
@@ -114,6 +147,13 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
     sb.append("  ").append(configured ? ARGS_CONFIGURED : ARGS_WOULD_ADD).append("\n");
     for (String arg : compilerArgs) {
       sb.append("    ").append(arg).append("\n");
+    }
+
+    if (hasManualCheckerArg) {
+      sb.append("  Manual checker args detected:\n");
+      for (String arg : manualCheckerArgs) {
+        sb.append("    ").append(arg).append("\n");
+      }
     }
 
     getLog().info(sb.toString().stripTrailing());

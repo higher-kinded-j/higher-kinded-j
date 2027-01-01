@@ -1380,4 +1380,151 @@ class HKJLifecycleParticipantTest {
       assertThat(HKJDiagnosticsMojo.hasConfigured(without)).isFalse();
     }
   }
+
+  @Nested
+  @DisplayName("checks configuration")
+  class ChecksWiring {
+
+    @Test
+    @DisplayName("adds checker dependency, processor path and formatted compiler arg when enabled")
+    void addsCheckerAndFormattedArgWhenEnabled() {
+      HKJConfiguration.ChecksConfiguration checks =
+          new HKJConfiguration.ChecksConfiguration(
+              true,
+              "warn",
+              java.util.Map.of("migration-nudge", "off", "discarded-effect", "error"),
+              List.of());
+      HKJConfiguration config =
+          new HKJConfiguration(
+              "0.3.7",
+              false,
+              false,
+              false,
+              false,
+              true,
+              HKJConfiguration.DEFAULT_SKILLS_DIRS,
+              checks);
+
+      compilerPlugin();
+      participant.configureDependencies(project, config);
+      participant.configureCompilerPlugin(project, config);
+
+      assertThat(project.getDependencies())
+          .extracting(d -> d.getArtifactId() + ":" + d.getScope())
+          .contains("hkj-checker:provided");
+      assertThat(annotationProcessorPaths(compilerConfig()))
+          .contains("io.github.higher-kinded-j:hkj-checker:0.3.7");
+      assertThat(compilerArgs(compilerConfig()))
+          .contains(
+              "-parameters",
+              "-Xplugin:HKJChecker severity=warn disable=migration-nudge"
+                  + " severity:discarded-effect=error");
+    }
+
+    @Test
+    @DisplayName("omits checker dependency, processor path and compiler arg when disabled")
+    void omitsCheckerWhenDisabled() {
+      HKJConfiguration.ChecksConfiguration checks =
+          new HKJConfiguration.ChecksConfiguration(
+              false, "warn", java.util.Map.of("discarded-effect", "error"), List.of());
+      HKJConfiguration config =
+          new HKJConfiguration(
+              "0.3.7",
+              false,
+              false,
+              false,
+              false,
+              false,
+              HKJConfiguration.DEFAULT_SKILLS_DIRS,
+              checks);
+
+      compilerPlugin();
+      participant.configureDependencies(project, config);
+      participant.configureCompilerPlugin(project, config);
+
+      assertThat(project.getDependencies())
+          .extracting(d -> d.getArtifactId())
+          .doesNotContain("hkj-checker");
+      assertThat(annotationProcessorPaths(compilerConfig()))
+          .noneMatch(p -> p.contains("hkj-checker"));
+      assertThat(compilerArgs(compilerConfig()))
+          .contains("-parameters")
+          .noneMatch(a -> a.contains("-Xplugin:HKJChecker"));
+    }
+
+    @Test
+    @DisplayName("leaves a manually supplied checker argument alone and does not duplicate it")
+    void preservesManualCheckerArg() {
+      Xpp3Dom compilerCfg = dom("configuration");
+      Xpp3Dom args = dom("compilerArgs");
+      Xpp3Dom manual = dom("arg");
+      manual.setValue("-Xplugin:HKJChecker severity=error");
+      args.addChild(manual);
+      compilerCfg.addChild(args);
+      compilerPlugin().setConfiguration(compilerCfg);
+
+      HKJConfiguration.ChecksConfiguration checks =
+          new HKJConfiguration.ChecksConfiguration(true, "warn", java.util.Map.of(), List.of());
+      HKJConfiguration config =
+          new HKJConfiguration(
+              "0.3.7",
+              false,
+              false,
+              false,
+              false,
+              true,
+              HKJConfiguration.DEFAULT_SKILLS_DIRS,
+              checks);
+
+      participant.configureCompilerPlugin(project, config);
+
+      assertThat(compilerArgs(compilerConfig()))
+          .filteredOn(a -> a.startsWith("-Xplugin:HKJChecker"))
+          .containsExactly("-Xplugin:HKJChecker severity=error");
+      assertThat(HKJLifecycleParticipant.manualCheckerArgs(project))
+          .containsExactly("-Xplugin:HKJChecker severity=error");
+    }
+
+    private Plugin compilerPlugin() {
+      return HKJLifecycleParticipant.findPlugin(
+              project, "org.apache.maven.plugins:maven-compiler-plugin")
+          .orElseGet(
+              () -> {
+                Plugin compiler = new Plugin();
+                compiler.setGroupId("org.apache.maven.plugins");
+                compiler.setArtifactId("maven-compiler-plugin");
+                compiler.setVersion("3.14.0");
+                project.getBuild().addPlugin(compiler);
+                return compiler;
+              });
+    }
+
+    private Xpp3Dom compilerConfig() {
+      return (Xpp3Dom) compilerPlugin().getConfiguration();
+    }
+
+    private List<String> annotationProcessorPaths(Xpp3Dom config) {
+      Xpp3Dom paths = config.getChild("annotationProcessorPaths");
+      if (paths == null) {
+        return List.of();
+      }
+      return java.util.Arrays.stream(paths.getChildren("path"))
+          .map(
+              p ->
+                  p.getChild("groupId").getValue()
+                      + ":"
+                      + p.getChild("artifactId").getValue()
+                      + ":"
+                      + p.getChild("version").getValue())
+          .toList();
+    }
+
+    private List<String> compilerArgs(Xpp3Dom config) {
+      Xpp3Dom args = config.getChild("compilerArgs");
+      if (args == null) {
+        return List.of();
+      }
+      return java.util.Arrays.stream(args.getChildren()).map(Xpp3Dom::getValue).toList();
+    }
+  }
 }

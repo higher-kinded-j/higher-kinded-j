@@ -88,8 +88,23 @@ val bundleSkills = tasks.register("bundleSkills") {
     }
 }
 
+// Copy the canonical check-ID list from hkj-checker so the plugin validates IDs without depending
+// on hkj-checker at runtime
+val generateCheckIds = tasks.register("generateCheckIds") {
+    val sourceFile = rootProject.layout.projectDirectory.file("hkj-checker/src/main/resources/META-INF/hkj-checks.txt")
+    val outputDir = layout.buildDirectory.dir("generated/resources/hkj-checks")
+    inputs.file(sourceFile)
+    outputs.dir(outputDir)
+    doLast {
+        val target = outputDir.get().asFile.resolve("META-INF/hkj-checks.txt")
+        target.parentFile.mkdirs()
+        sourceFile.asFile.copyTo(target, overwrite = true)
+    }
+}
+
 sourceSets.main {
     resources.srcDir(generateVersionProperties)
+    resources.srcDir(generateCheckIds)
     resources.srcDir(bundleSkills)
 }
 

@@ -14,11 +14,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.plugin.logging.SystemStreamLog;
 import org.apache.maven.project.MavenProject;
+import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -201,8 +203,112 @@ class AbstractHKJMojoTest {
 
       goalWith("version", "0.4.10").warnAboutExecutionSettings(read);
       goalWith("spring", null).warnAboutExecutionSettings(read);
+      goalWith("checks", null).warnAboutExecutionSettings(read);
 
       assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    @DisplayName("does not warn when execution checks match plugin checks after normalisation")
+    void noWarning_whenExecutionChecksMatchPluginChecks() throws ReflectiveOperationException {
+      HKJConfiguration.ChecksConfiguration pluginChecks =
+          new HKJConfiguration.ChecksConfiguration(
+              true, "warn", Map.of("migration-nudge", "off"), List.of());
+      HKJConfiguration read =
+          new HKJConfiguration(
+              "0.4.10",
+              false,
+              false,
+              false,
+              false,
+              true,
+              HKJConfiguration.DEFAULT_SKILLS_DIRS,
+              pluginChecks);
+
+      Xpp3Dom checks = new Xpp3Dom("checks");
+      addChild(checks, "enabled", "true");
+      addChild(checks, "severity", "WARNING");
+      Xpp3Dom severities = new Xpp3Dom("severities");
+      addChild(severities, "migration-nudge", "OFF");
+      checks.addChild(severities);
+
+      goalWith("checks", checks).warnAboutExecutionSettings(read);
+
+      assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    @DisplayName("warns when execution checks differ in enabled, severity or per-check overrides")
+    void warnsWhenExecutionChecksDiffer() throws ReflectiveOperationException {
+      HKJConfiguration.ChecksConfiguration pluginChecks =
+          new HKJConfiguration.ChecksConfiguration(
+              true, "warn", Map.of("migration-nudge", "off"), List.of());
+      HKJConfiguration read =
+          new HKJConfiguration(
+              "0.4.10",
+              false,
+              false,
+              false,
+              false,
+              true,
+              HKJConfiguration.DEFAULT_SKILLS_DIRS,
+              pluginChecks);
+
+      // Different enabled
+      Xpp3Dom diffEnabled = new Xpp3Dom("checks");
+      addChild(diffEnabled, "enabled", "false");
+      addChild(diffEnabled, "severity", "warn");
+      Xpp3Dom sameSeverities = new Xpp3Dom("severities");
+      addChild(sameSeverities, "migration-nudge", "off");
+      diffEnabled.addChild(sameSeverities);
+      goalWith("checks", diffEnabled).warnAboutExecutionSettings(read);
+
+      // Different global severity
+      Xpp3Dom diffGlobal = new Xpp3Dom("checks");
+      addChild(diffGlobal, "severity", "error");
+      Xpp3Dom sameSeverities2 = new Xpp3Dom("severities");
+      addChild(sameSeverities2, "migration-nudge", "off");
+      diffGlobal.addChild(sameSeverities2);
+      goalWith("checks", diffGlobal).warnAboutExecutionSettings(read);
+
+      // Different per-check severity
+      Xpp3Dom diffCheck = new Xpp3Dom("checks");
+      addChild(diffCheck, "severity", "warn");
+      Xpp3Dom otherSeverities = new Xpp3Dom("severities");
+      addChild(otherSeverities, "raw-kind", "off");
+      diffCheck.addChild(otherSeverities);
+      goalWith("checks", diffCheck).warnAboutExecutionSettings(read);
+
+      assertThat(warnings)
+          .hasSize(3)
+          .allSatisfy(
+              w ->
+                  assertThat(w)
+                      .contains("<checks> on this execution is not read")
+                      .contains("enabled=true, severity=warn, severities={migration-nudge=off}"));
+    }
+
+    @Test
+    @DisplayName("warns without throwing when execution checks XML is malformed")
+    void warnsWhenExecutionChecksMalformed() throws ReflectiveOperationException {
+      HKJConfiguration read = new HKJConfiguration("0.4.10", false, false, false, true);
+
+      Xpp3Dom checks = new Xpp3Dom("checks");
+      addChild(checks, "disable", "migration-nudge");
+
+      goalWith("checks", checks).warnAboutExecutionSettings(read);
+
+      assertThat(warnings)
+          .singleElement()
+          .asString()
+          .contains("<checks> on this execution is not read")
+          .contains("<disable> is not supported");
+    }
+
+    private void addChild(Xpp3Dom parent, String name, String value) {
+      Xpp3Dom child = new Xpp3Dom(name);
+      child.setValue(value);
+      parent.addChild(child);
     }
   }
 }

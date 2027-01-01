@@ -10,8 +10,11 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Optional;
+import org.apache.maven.model.InputLocation;
+import org.apache.maven.model.InputSource;
 import org.apache.maven.model.Plugin;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
+import org.codehaus.plexus.util.xml.Xpp3DomUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -296,5 +299,252 @@ class HKJConfigurationTest {
     Xpp3Dom child = new Xpp3Dom(name);
     child.setValue(value);
     parent.addChild(child);
+  }
+
+  private Xpp3Dom dom(String name, String value, int line, int column) {
+    Xpp3Dom node = new Xpp3Dom(name);
+    if (value != null) {
+      node.setValue(value);
+    }
+    InputSource source = new InputSource();
+    source.setLocation("pom.xml");
+    node.setInputLocation(new InputLocation(line, column, source));
+    return node;
+  }
+
+  @Nested
+  @DisplayName("checks configuration (A1)")
+  class ChecksConfigurationTests {
+
+    @Test
+    @DisplayName("parses enabled, global severity and nested per-check severities")
+    void parsesA1ChecksConfiguration() {
+      Xpp3Dom config = new Xpp3Dom("configuration");
+      Xpp3Dom checks = new Xpp3Dom("checks");
+      addChild(checks, "enabled", "true");
+      addChild(checks, "severity", "WARNING");
+      Xpp3Dom severities = new Xpp3Dom("severities");
+      addChild(severities, "migration-nudge", "OFF");
+      addChild(severities, "discarded-effect", "Error");
+      addChild(severities, "raw-kind", "WaRnInG");
+      checks.addChild(severities);
+      config.addChild(checks);
+      plugin.setConfiguration(config);
+
+      HKJConfiguration result = HKJConfiguration.fromPlugin(plugin);
+
+      assertThat(result.checksEnabled()).isTrue();
+      assertThat(result.checks().globalSeverity()).isEqualTo("warn");
+      assertThat(result.checks().checkSeverities())
+          .containsEntry("migration-nudge", "off")
+          .containsEntry("discarded-effect", "error")
+          .containsEntry("raw-kind", "warn");
+      assertThat(result.checks().formatCheckerArg())
+          .isEqualTo(
+              "-Xplugin:HKJChecker severity=warn disable=migration-nudge"
+                  + " severity:discarded-effect=error severity:raw-kind=warn");
+      assertThat(result.checks().warnings()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("rejects off as global severity with pom.xml line and column")
+    void rejectsGlobalOffWithLocation() {
+      Xpp3Dom config = new Xpp3Dom("configuration");
+      Xpp3Dom checks = new Xpp3Dom("checks");
+      checks.addChild(dom("severity", "off", 42, 17));
+      config.addChild(checks);
+      plugin.setConfiguration(config);
+
+      assertThatThrownBy(() -> HKJConfiguration.fromPlugin(plugin))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("pom.xml:42:17:")
+          .hasMessageContaining("<enabled>false</enabled>");
+    }
+
+    @Test
+    @DisplayName("rejects disable element inside checks")
+    void rejectsDisableElement() {
+      Xpp3Dom config = new Xpp3Dom("configuration");
+      Xpp3Dom checks = new Xpp3Dom("checks");
+      checks.addChild(dom("disable", "migration-nudge", 15, 9));
+      config.addChild(checks);
+      plugin.setConfiguration(config);
+
+      assertThatThrownBy(() -> HKJConfiguration.fromPlugin(plugin))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("pom.xml:15:9:")
+          .hasMessageContaining("<disable> is not supported");
+    }
+
+    @Test
+    @DisplayName("rejects duplicate check IDs inside severities")
+    void rejectsDuplicateCheckIds() {
+      Xpp3Dom config = new Xpp3Dom("configuration");
+      Xpp3Dom checks = new Xpp3Dom("checks");
+      Xpp3Dom severities = new Xpp3Dom("severities");
+      severities.addChild(dom("raw-kind", "warn", 20, 13));
+      severities.addChild(dom("raw-kind", "off", 21, 13));
+      checks.addChild(severities);
+      config.addChild(checks);
+      plugin.setConfiguration(config);
+
+      assertThatThrownBy(() -> HKJConfiguration.fromPlugin(plugin))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("pom.xml:21:13:")
+          .hasMessageContaining("Duplicate check ID <raw-kind>");
+    }
+
+    @Test
+    @DisplayName("rejects duplicate direct elements inside checks")
+    void rejectsDuplicateDirectElements() {
+      Xpp3Dom config = new Xpp3Dom("configuration");
+      Xpp3Dom checks = new Xpp3Dom("checks");
+      checks.addChild(dom("severity", "warn", 10, 9));
+      checks.addChild(dom("severity", "error", 11, 9));
+      config.addChild(checks);
+      plugin.setConfiguration(config);
+
+      assertThatThrownBy(() -> HKJConfiguration.fromPlugin(plugin))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("pom.xml:11:9:")
+          .hasMessageContaining("Duplicate <severity>");
+    }
+
+    @Test
+    @DisplayName("fails on unknown check ID when configured version matches plugin version")
+    void failsUnknownCheckId_whenVersionMatchesPlugin() {
+      Xpp3Dom config = new Xpp3Dom("configuration");
+      Xpp3Dom checks = new Xpp3Dom("checks");
+      Xpp3Dom severities = new Xpp3Dom("severities");
+      severities.addChild(dom("no-such-check", "warn", 30, 13));
+      checks.addChild(severities);
+      config.addChild(checks);
+      plugin.setConfiguration(config);
+
+      assertThatThrownBy(() -> HKJConfiguration.fromPlugin(plugin))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("pom.xml:30:13:")
+          .hasMessageContaining("Unknown HKJ check ID \"no-such-check\"")
+          .hasMessageContaining("migration-nudge");
+    }
+
+    @Test
+    @DisplayName("warns and passes through unknown check ID when version differs from plugin")
+    void warnsUnknownCheckId_whenVersionDiffers() {
+      Xpp3Dom config = new Xpp3Dom("configuration");
+      addChild(config, "version", "0.9.9-TEST");
+      Xpp3Dom checks = new Xpp3Dom("checks");
+      Xpp3Dom severities = new Xpp3Dom("severities");
+      severities.addChild(dom("future-check", "warn", 31, 13));
+      checks.addChild(severities);
+      config.addChild(checks);
+      plugin.setConfiguration(config);
+
+      HKJConfiguration result = HKJConfiguration.fromPlugin(plugin);
+
+      assertThat(result.checks().checkSeverities()).containsEntry("future-check", "warn");
+      assertThat(result.checks().formatCheckerArg())
+          .isEqualTo("-Xplugin:HKJChecker severity:future-check=warn");
+      assertThat(result.checks().warnings())
+          .singleElement()
+          .asString()
+          .contains("pom.xml:31:13:")
+          .contains("Unknown HKJ check ID \"future-check\"")
+          .contains("Passing through to configured HKJ version 0.9.9-TEST");
+    }
+
+    @Test
+    @DisplayName("enabled takes precedence over deprecated pathTypeMismatch and legacy warns")
+    void enabledTakesPrecedenceOverLegacy() {
+      Xpp3Dom config = new Xpp3Dom("configuration");
+      config.addChild(dom("pathTypeMismatch", "false", 9, 5));
+      Xpp3Dom checks = new Xpp3Dom("checks");
+      addChild(checks, "enabled", "true");
+      config.addChild(checks);
+      plugin.setConfiguration(config);
+
+      HKJConfiguration result = HKJConfiguration.fromPlugin(plugin);
+
+      assertThat(result.checksEnabled()).isTrue();
+      assertThat(result.checks().warnings())
+          .singleElement()
+          .asString()
+          .contains("pom.xml:9:5:")
+          .contains("<pathTypeMismatch> is deprecated");
+    }
+
+    @Test
+    @DisplayName("warns whenever deprecated pathTypeMismatch is explicitly set even to true")
+    void warnsLegacyEvenWhenTrue() {
+      Xpp3Dom config = new Xpp3Dom("configuration");
+      config.addChild(dom("pathTypeMismatch", "true", 12, 5));
+      plugin.setConfiguration(config);
+
+      HKJConfiguration result = HKJConfiguration.fromPlugin(plugin);
+
+      assertThat(result.checksEnabled()).isTrue();
+      assertThat(result.checks().warnings())
+          .singleElement()
+          .asString()
+          .contains("<pathTypeMismatch> is deprecated");
+    }
+
+    @Test
+    @DisplayName("parent per-check severities survive when child overrides only global severity")
+    void parentChildMerge_preservesPerCheckWhenChildOverridesGlobal() {
+      Xpp3Dom parentConfig = new Xpp3Dom("configuration");
+      Xpp3Dom parentChecks = new Xpp3Dom("checks");
+      addChild(parentChecks, "severity", "warn");
+      Xpp3Dom parentSeverities = new Xpp3Dom("severities");
+      addChild(parentSeverities, "migration-nudge", "off");
+      addChild(parentSeverities, "discarded-effect", "error");
+      parentChecks.addChild(parentSeverities);
+      parentConfig.addChild(parentChecks);
+
+      Xpp3Dom childConfig = new Xpp3Dom("configuration");
+      Xpp3Dom childChecks = new Xpp3Dom("checks");
+      addChild(childChecks, "severity", "error");
+      childConfig.addChild(childChecks);
+
+      Xpp3Dom merged = Xpp3DomUtils.mergeXpp3Dom(childConfig, parentConfig);
+      plugin.setConfiguration(merged);
+
+      HKJConfiguration result = HKJConfiguration.fromPlugin(plugin);
+
+      assertThat(result.checks().globalSeverity()).isEqualTo("error");
+      assertThat(result.checks().checkSeverities())
+          .containsEntry("migration-nudge", "off")
+          .containsEntry("discarded-effect", "error");
+    }
+
+    @Test
+    @DisplayName("parent per-check severities survive when child overrides one check")
+    void parentChildMerge_preservesOtherChecksWhenChildOverridesOne() {
+      Xpp3Dom parentConfig = new Xpp3Dom("configuration");
+      Xpp3Dom parentChecks = new Xpp3Dom("checks");
+      addChild(parentChecks, "severity", "warn");
+      Xpp3Dom parentSeverities = new Xpp3Dom("severities");
+      addChild(parentSeverities, "migration-nudge", "off");
+      addChild(parentSeverities, "discarded-effect", "error");
+      parentChecks.addChild(parentSeverities);
+      parentConfig.addChild(parentChecks);
+
+      Xpp3Dom childConfig = new Xpp3Dom("configuration");
+      Xpp3Dom childChecks = new Xpp3Dom("checks");
+      Xpp3Dom childSeverities = new Xpp3Dom("severities");
+      addChild(childSeverities, "discarded-effect", "warn");
+      childChecks.addChild(childSeverities);
+      childConfig.addChild(childChecks);
+
+      Xpp3Dom merged = Xpp3DomUtils.mergeXpp3Dom(childConfig, parentConfig);
+      plugin.setConfiguration(merged);
+
+      HKJConfiguration result = HKJConfiguration.fromPlugin(plugin);
+
+      assertThat(result.checks().globalSeverity()).isEqualTo("warn");
+      assertThat(result.checks().checkSeverities())
+          .containsEntry("migration-nudge", "off")
+          .containsEntry("discarded-effect", "warn");
+    }
   }
 }

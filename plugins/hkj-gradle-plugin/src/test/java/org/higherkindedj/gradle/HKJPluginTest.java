@@ -11,6 +11,7 @@ import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
@@ -22,6 +23,7 @@ import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.internal.project.ProjectInternal;
+import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.compile.JavaCompile;
@@ -459,7 +461,8 @@ class HKJPluginTest {
       HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);
 
       assertThat(ext.getChecks()).isNotNull();
-      assertThat(ext.getChecks().getPathTypeMismatch().get()).isTrue();
+      assertThat(ext.getChecks().getEnabled().get()).isTrue();
+      assertThat(ext.getChecks().getPathTypeMismatch().isPresent()).isFalse();
     }
 
     @Test
@@ -939,6 +942,161 @@ class HKJPluginTest {
       HKJPlugin.addReleaseUnlessSet(task);
 
       assertThat(writtenOptions(task)).contains("'21'").doesNotContain("'99'");
+    }
+  }
+
+  @Nested
+  @DisplayName("checks configuration")
+  class ChecksConfigurationTests {
+
+    @Test
+    @DisplayName("has no public disable method")
+    void checksExtension_hasNoDisableMethod() {
+      boolean hasDisable =
+          List.of(HKJChecksExtension.class.getMethods()).stream()
+              .anyMatch(m -> m.getName().equals("disable"));
+      assertThat(hasDisable).isFalse();
+    }
+
+    @Test
+    @DisplayName("normalises global and per-check severity values case-insensitively")
+    void severity_normalisesCaseInsensitively() {
+      applyPlugin();
+      HKJChecksExtension checks = project.getExtensions().getByType(HKJExtension.class).getChecks();
+
+      checks.severity("WARNING");
+      checks.severity("migration-nudge", "Off");
+      checks.severity("discarded-effect", "Error");
+      checks.severity("raw-kind", "WaRnInG");
+
+      assertThat(checks.globalSeverityOrNull()).isEqualTo("warn");
+      assertThat(checks.checkSeveritiesSnapshot())
+          .containsEntry("migration-nudge", "off")
+          .containsEntry("discarded-effect", "error")
+          .containsEntry("raw-kind", "warn");
+    }
+
+    @Test
+    @DisplayName("rejects off as global severity")
+    void severity_rejectsGlobalOff() {
+      applyPlugin();
+      HKJChecksExtension checks = project.getExtensions().getByType(HKJExtension.class).getChecks();
+
+      assertThatThrownBy(() -> checks.severity("off"))
+          .isInstanceOf(GradleException.class)
+          .hasMessageContaining("enabled = false");
+      assertThatThrownBy(() -> checks.severity("OFF"))
+          .isInstanceOf(GradleException.class)
+          .hasMessageContaining("enabled = false");
+    }
+
+    @Test
+    @DisplayName("rejects blank or invalid severities and blank check IDs")
+    void severity_rejectsInvalidInputs() {
+      applyPlugin();
+      HKJChecksExtension checks = project.getExtensions().getByType(HKJExtension.class).getChecks();
+
+      assertThatThrownBy(() -> checks.severity(" "))
+          .isInstanceOf(GradleException.class)
+          .hasMessageContaining("must not be blank");
+      assertThatThrownBy(() -> checks.severity("info"))
+          .isInstanceOf(GradleException.class)
+          .hasMessageContaining("Invalid HKJ global check severity");
+      assertThatThrownBy(() -> checks.severity(" ", "warn"))
+          .isInstanceOf(GradleException.class)
+          .hasMessageContaining("check ID must not be blank");
+      assertThatThrownBy(() -> checks.severity("raw-kind", "info"))
+          .isInstanceOf(GradleException.class)
+          .hasMessageContaining("Invalid HKJ check severity");
+    }
+
+    @Test
+    @DisplayName("enabled takes precedence over deprecated pathTypeMismatch")
+    void enabled_takesPrecedenceOverPathTypeMismatch() {
+      applyPlugin();
+      HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);
+      ext.getChecks().getEnabled().set(true);
+      ext.getChecks().getPathTypeMismatch().set(false);
+      evaluateProject();
+
+      assertThat(dependencyNotations("annotationProcessor"))
+          .anyMatch(dep -> dep.contains("hkj-checker"));
+    }
+
+    @Test
+    @DisplayName("falls back to deprecated pathTypeMismatch when enabled is absent")
+    void pathTypeMismatch_fallbackWhenEnabledAbsent() {
+      applyPlugin();
+      HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);
+      ext.getChecks().getPathTypeMismatch().set(false);
+      evaluateProject();
+
+      assertThat(dependencyNotations("annotationProcessor"))
+          .noneMatch(dep -> dep.contains("hkj-checker"));
+    }
+
+    @Test
+    @DisplayName("fails on unknown check ID when version matches plugin version")
+    void unknownCheckId_failsWhenVersionMatchesPlugin() {
+      applyPlugin();
+      HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);
+      ext.getChecks().severity("non-existent-check", "warn");
+
+      assertThatThrownBy(HKJPluginTest.this::evaluateProject)
+          .hasRootCauseInstanceOf(GradleException.class)
+          .hasStackTraceContaining("Unknown HKJ check ID: non-existent-check")
+          .hasStackTraceContaining("migration-nudge");
+    }
+
+    @Test
+    @DisplayName("passes unknown check ID through when version differs from plugin version")
+    void unknownCheckId_passesThroughWhenVersionDiffers() {
+      applyPlugin();
+      HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);
+      ext.getVersion().set("0.9.9-TEST");
+      ext.getChecks().severity("future-check", "warn");
+      evaluateProject();
+
+      JavaCompile compileJava = project.getTasks().named("compileJava", JavaCompile.class).get();
+      CheckerArgument provider =
+          compileJava.getOptions().getCompilerArgumentProviders().stream()
+              .filter(CheckerArgument.class::isInstance)
+              .map(CheckerArgument.class::cast)
+              .findFirst()
+              .orElseThrow();
+      assertThat(provider.asArguments())
+          .containsExactly("-Xplugin:HKJChecker severity:future-check=warn");
+    }
+
+    @Test
+    @DisplayName("CheckerArgument tracks configured options as @Input, not asArguments()")
+    void checkerArgument_annotatesConfiguredOptionsNotAsArguments() throws NoSuchMethodException {
+      assertThat(
+              CheckerArgument.class.getMethod("getGlobalSeverity").isAnnotationPresent(Input.class))
+          .isTrue();
+      assertThat(
+              CheckerArgument.class
+                  .getMethod("getCheckSeverities")
+                  .isAnnotationPresent(Input.class))
+          .isTrue();
+      assertThat(CheckerArgument.class.getMethod("asArguments").isAnnotationPresent(Input.class))
+          .isFalse();
+    }
+
+    @Test
+    @DisplayName("formatArgument emits disable and severity directives in deterministic order")
+    void formatArgument_emitsDirectives() {
+      assertThat(CheckerArgument.formatArgument(null, Map.of())).isEqualTo("-Xplugin:HKJChecker");
+      assertThat(
+              CheckerArgument.formatArgument(
+                  "warn",
+                  Map.of(
+                      "migration-nudge", "off",
+                      "raw-kind", "off",
+                      "discarded-effect", "error")))
+          .isEqualTo(
+              "-Xplugin:HKJChecker severity=warn disable=migration-nudge,raw-kind"
+                  + " severity:discarded-effect=error");
     }
   }
 }

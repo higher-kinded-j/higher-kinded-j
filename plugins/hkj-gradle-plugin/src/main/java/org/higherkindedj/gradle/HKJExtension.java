@@ -20,7 +20,9 @@ import org.gradle.api.provider.Property;
  *     skills = false
  *     skillsDirs = listOf(".claude/skills")
  *     checks {
- *         pathTypeMismatch = true
+ *         enabled = true
+ *         severity("warn")
+ *         severity("migration-nudge", "off")
  *     }
  * }
  * }</pre>

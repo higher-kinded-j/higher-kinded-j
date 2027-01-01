@@ -86,6 +86,63 @@ class HKJDiagnosticsMojoTest {
     assertThat(report(null)).contains("Test assertions:    disabled");
   }
 
+  @Test
+  @DisplayName("disabled checker note states configured severities are not used")
+  void disabledCheckerNote() throws Exception {
+    Xpp3Dom configuration = new Xpp3Dom("configuration");
+    Xpp3Dom checks = new Xpp3Dom("checks");
+    Xpp3Dom enabled = new Xpp3Dom("enabled");
+    enabled.setValue("false");
+    checks.addChild(enabled);
+    Xpp3Dom severity = new Xpp3Dom("severity");
+    severity.setValue("warn");
+    checks.addChild(severity);
+    configuration.addChild(checks);
+
+    String output = report(configuration);
+    assertThat(output)
+        .contains("Checker: disabled")
+        .contains("configured check severities are not used while the checker is disabled");
+  }
+
+  @Test
+  @DisplayName("reports when manual checker argument overrides checks block options")
+  void manualCheckerArgOverridesBlock() throws Exception {
+    Xpp3Dom configuration = new Xpp3Dom("configuration");
+    Xpp3Dom checks = new Xpp3Dom("checks");
+    Xpp3Dom severity = new Xpp3Dom("severity");
+    severity.setValue("warn");
+    checks.addChild(severity);
+    configuration.addChild(checks);
+
+    Plugin hkj = new Plugin();
+    hkj.setGroupId("io.github.higher-kinded-j");
+    hkj.setArtifactId("hkj-maven-plugin");
+    hkj.setConfiguration(configuration);
+
+    Plugin compiler = new Plugin();
+    compiler.setGroupId("org.apache.maven.plugins");
+    compiler.setArtifactId("maven-compiler-plugin");
+    Xpp3Dom compilerConfig = new Xpp3Dom("configuration");
+    Xpp3Dom args = new Xpp3Dom("compilerArgs");
+    Xpp3Dom arg = new Xpp3Dom("arg");
+    arg.setValue("-Xplugin:HKJChecker severity=error");
+    args.addChild(arg);
+    compilerConfig.addChild(args);
+    compiler.setConfiguration(compilerConfig);
+
+    MavenProject project = Sessions.project(dir);
+    project.getBuild().addPlugin(hkj);
+    project.getBuild().addPlugin(compiler);
+    project.setContextValue(HKJLifecycleParticipant.CONFIGURED, Boolean.TRUE);
+
+    String output = printedFor(project);
+    assertThat(output)
+        .contains("Checker: enabled")
+        .contains("manually supplied -Xplugin:HKJChecker overrides the checks block options")
+        .contains("-Xplugin:HKJChecker severity=error");
+  }
+
   /** What the goal prints for a project the plugin has configured with the configuration. */
   private String report(Xpp3Dom configuration) throws Exception {
     return report(configuration, true);
