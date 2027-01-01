@@ -79,7 +79,13 @@ public class TraversalProcessor extends AbstractProcessor {
   private final List<TraversableGenerator> generators = new ArrayList<>();
 
   /** The records waiting for a type a later round brings (see {@link WaitingOptics}). */
-  private final WaitingOptics waiting = new WaitingOptics(GenerateTraversals.class);
+  private final WaitingOptics waiting =
+      // A component no generator supports is asked whether it holds elements (see holdsElements).
+      new WaitingOptics(
+          GenerateTraversals.class,
+          component ->
+              !GeneratorRegistry.of(generators, processingEnv.getMessager()).supports(component),
+          Set.of("java.util.Collection"));
 
   @Override
   public synchronized void init(ProcessingEnvironment processingEnv) {
