@@ -7,6 +7,7 @@ import static org.awaitility.Awaitility.await;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import jakarta.servlet.DispatcherType;
 import jakarta.validation.ConstraintViolationException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ import org.higherkindedj.spring.web.returnvalue.EitherOrBothPathReturnValueHandl
 import org.higherkindedj.spring.web.returnvalue.EitherPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusCodeStrategy;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusResolver;
+import org.higherkindedj.spring.web.returnvalue.RequestThreadFilter;
 import org.higherkindedj.spring.web.returnvalue.VStreamPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.ValidationPathReturnValueHandler;
 import org.higherkindedj.spring.web.validation.BeanValidationExceptionResolver;
@@ -48,6 +50,7 @@ import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcRegistrations;
@@ -56,6 +59,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.MethodParameter;
+import org.springframework.core.Ordered;
 import org.springframework.core.PriorityOrdered;
 import org.springframework.core.annotation.Order;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -349,6 +353,50 @@ class HkjWebMvcAutoConfigurationTest {
                       .filteredOn(name -> !processed.contains(name))
                       .as("made before an application's BeanPostProcessor could see them")
                       .isEmpty());
+    }
+  }
+
+  @Nested
+  @DisplayName("The filter that says when the request's thread has left")
+  class RequestThreadFilterTests {
+
+    @Test
+    @DisplayName("is registered outermost, for the request, async and error dispatches")
+    void isRegisteredOutermost() {
+      contextRunner.run(
+          context -> {
+            FilterRegistrationBean<?> registration =
+                context.getBean("hkjRequestThreadFilter", FilterRegistrationBean.class);
+
+            assertThat(registration.getFilter()).isInstanceOf(RequestThreadFilter.class);
+            assertThat(registration.getOrder()).isEqualTo(Ordered.HIGHEST_PRECEDENCE);
+            assertThat(registration.determineDispatcherTypes())
+                .containsExactlyInAnyOrder(
+                    DispatcherType.REQUEST, DispatcherType.ASYNC, DispatcherType.ERROR);
+          });
+    }
+
+    @Test
+    @DisplayName("steps aside for a bean of its name")
+    void stepsAsideForABeanOfItsName() {
+      contextRunner
+          .withUserConfiguration(OwnRequestThreadFilterConfig.class)
+          .run(
+              context ->
+                  assertThat(context.getBean("hkjRequestThreadFilter"))
+                      .isSameAs(OwnRequestThreadFilterConfig.REGISTRATION));
+    }
+  }
+
+  @Configuration(proxyBeanMethods = false)
+  static class OwnRequestThreadFilterConfig {
+
+    static final FilterRegistrationBean<RequestThreadFilter> REGISTRATION =
+        new FilterRegistrationBean<>(new RequestThreadFilter());
+
+    @Bean
+    FilterRegistrationBean<RequestThreadFilter> hkjRequestThreadFilter() {
+      return REGISTRATION;
     }
   }
 

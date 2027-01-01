@@ -59,6 +59,12 @@ import tools.jackson.databind.json.JsonMapper;
  * }
  * }</pre>
  *
+ * <p>A future already settled when the controller returns is answered at once, by the request's
+ * thread. One that settles later is answered once the request's thread has left {@link
+ * RequestThreadFilter}, by that thread or by the one that settles the future, whichever is later,
+ * and no thread-local of the request is carried to it. Without that filter, it may be answered
+ * while filters still set headers.
+ *
  * @see CompletableFuturePath
  * @see DeferredResult
  */
@@ -168,30 +174,40 @@ public class CompletableFuturePathReturnValueHandler
     int successStatus =
         SuccessStatusResolver.resolveSuccessStatus(returnType, HttpStatus.OK.value());
 
-    future.whenComplete(
-        (result, throwable) ->
-            claim.byCompletion(
-                () -> {
-                  try {
-                    if (throwable != null) {
-                      Throwable cause = JsonResponses.unwrapAsyncException(throwable);
-                      int status =
-                          FailureLog.failed(
-                              log, "CompletableFuturePath failed", cause, failureStatus);
-                      writeFailureResponse(cause, response, status);
-                    } else {
-                      writeSuccessResponse(result, response, successStatus);
-                    }
-                    deferredResult.setResult(null);
-                  } catch (Throwable e) {
-                    // An Error too: the future would swallow it, and nothing else settles the
-                    // request
-                    if (!SecurityRefusal.is(e)) {
-                      log.error("Failed to write async response", e);
-                    }
-                    deferredResult.setErrorResult(e);
-                  }
-                }));
+    Runnable settled =
+        () ->
+            future.whenComplete(
+                (result, throwable) ->
+                    claim.byCompletion(
+                        () -> {
+                          try {
+                            if (throwable != null) {
+                              Throwable cause = JsonResponses.unwrapAsyncException(throwable);
+                              int status =
+                                  FailureLog.failed(
+                                      log, "CompletableFuturePath failed", cause, failureStatus);
+                              writeFailureResponse(cause, response, status);
+                            } else {
+                              writeSuccessResponse(result, response, successStatus);
+                            }
+                            deferredResult.setResult(null);
+                          } catch (Throwable e) {
+                            // An Error too: the future would swallow it, and nothing else settles
+                            // the request
+                            if (!SecurityRefusal.is(e)) {
+                              log.error("Failed to write async response", e);
+                            }
+                            deferredResult.setErrorResult(e);
+                          }
+                        }));
+    if (future.isDone()) {
+      // Answered here, by the request's thread, with its thread-locals, as a plain handler is
+      settled.run();
+    } else {
+      // The response is the request's thread's until it has left the filters
+      CompletableFuture<?> left = RequestThreadFilter.leftBy(webRequest);
+      future.whenComplete((_, _) -> left.whenComplete((_, _) -> settled.run()));
+    }
 
     // Spring dispatches a settled request again, with this container. Marked handled, it takes the
     // null result as a response already written, and looks for no view to render. The mark comes

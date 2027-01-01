@@ -1526,6 +1526,8 @@ void shouldHandleAsyncCompletableFuturePathResponse() throws Exception {
 
 Spring Boot's `MockMvc` prints every exchange, and shows the text if the test fails. The starter answers a `CompletableFuturePath`, `VTaskPath` or `VStreamPath` on a thread of its own, so the first `perform` can print while that thread writes the response. The printer then reads headers as they change, and now and then the test fails with a `NullPointerException` or a `ConcurrentModificationException` from `MockHttpServletResponse`. Put `@AutoConfigureMockMvc(print = MockMvcPrint.NONE)` on such a test class to turn the printing off.
 
+A `MockMvc` you build yourself, with `standaloneSetup` or `webAppContextSetup`, has no `RequestThreadFilter`. Add it before the others, with `.addFilters(new RequestThreadFilter(), …)`, when the test also has filters that set headers. `@WebMvcTest` and `@AutoConfigureMockMvc` add it for you.
+
 ### Slice Testing with `@WebMvcTest` {#slice-testing-with-webmvctest}
 
 For fast controller-only tests without the full application context, use Spring's `@WebMvcTest` slice. The starter joins the slice by itself, so the test needs no Higher-Kinded-J configuration:
@@ -1675,6 +1677,13 @@ Supporting collaborators:
 - **`ErrorStatusCodeStrategy`:** Functional interface that decides for a `Left` that declares nothing and that no resolver answers. The default `DefaultErrorStatusCodeStrategy` consults `hkj.web.error-status-mappings` first, then falls back to `ErrorStatusCodeMapper`'s tokenised heuristics, then to `hkj.web.either.default-error-status`. Replace the bean only to replace that whole resolution.
 - **`ErrorStatusCodeMapper`:** Token-aware heuristic resolver used by the default strategy. Exposed as a static helper so custom strategies can delegate to the same logic.
 - **`HttpHeaderCarrier`:** Mix-in interface that lets `Left`-side error payloads add response headers (`Retry-After`, `WWW-Authenticate`, and similar) to the outgoing response. Honoured by every error-bearing handler except `MaybePath`, which has no error payload. `VStreamPath` honours it only when the stream fails before its first element.
+- **`RequestThreadFilter`:** The outermost servlet filter. A path answered from another thread waits until the request's thread has left the filter chain. So a filter that sets headers on its way out, as Spring Security's does, never shares the response with the thread that writes the body.
+
+A `VTaskPath`, a `VStreamPath`, and a `CompletableFuturePath` still running when the controller returns are the paths answered from another thread. The work of the first and the last still starts at once, and one that finishes while the request's thread is in the filters is written by that thread as it leaves. A `VStreamPath` starts once the thread has left. A `CompletableFuturePath` already done when the controller returns is written there and then by the request's thread, as a plain return value is.
+
+The starter registers `RequestThreadFilter` at `Ordered.HIGHEST_PRECEDENCE`. Another filter at that order may sit outside it, and is not waited for. Spring Boot's character-encoding filter is one, and sets nothing on its way out. To register the filter yourself, declare a `FilterRegistrationBean` named `hkjRequestThreadFilter` for the `REQUEST`, `ASYNC` and `ERROR` dispatches, and the starter's steps aside. Call `setEnabled(false)` on yours to take the filter out.
+
+A `CompletableFuturePath` that settles after the controller returns is written by whichever thread comes later: the one that settles it, or the request's thread as it leaves the filters. The starter carries no thread-local to that write, so a serialiser for such a path cannot count on `SecurityContextHolder` or the MDC. Read what it needs in the controller, or return a `VTaskPath`, whose write holds [the request's context](#the-requests-context).
 
 Handlers are registered automatically and integrated seamlessly with Spring's request processing lifecycle.
 

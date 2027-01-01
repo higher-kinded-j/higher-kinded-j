@@ -63,7 +63,7 @@ final class RequestKeys {
    * request's thread, and run what it gives once.
    *
    * @param step the step that answers the request
-   * @return the step, to run on another thread
+   * @return the step, to run later, on any thread
    */
   static Runnable answering(Runnable step) {
     return answering(
@@ -85,7 +85,7 @@ final class RequestKeys {
    *
    * @param step the step that answers the request
    * @param withKeysAlone what to run, given the failure, when the thread-locals cannot be set
-   * @return the step, to run on another thread
+   * @return the step, to run later, on any thread
    */
   static Runnable answering(Runnable step, Consumer<? super Throwable> withKeysAlone) {
     AtomicBoolean began = new AtomicBoolean();

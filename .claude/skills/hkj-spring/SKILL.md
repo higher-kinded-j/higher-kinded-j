@@ -1000,6 +1000,13 @@ For full-fidelity tests (all auto-configs, properties, filters, etc.), use
 `@SpringBootTest + @AutoConfigureMockMvc` instead. A working slice-test recipe
 lives at `hkj-spring/example/src/test/java/.../UserControllerWebMvcSliceTest.java`.
 
+The starter registers `RequestThreadFilter` as the outermost servlet filter (bean
+`hkjRequestThreadFilter`), so a `VTaskPath`, a `VStreamPath`, or a `CompletableFuturePath` still
+running when the controller returns is answered only once the request's thread has left the
+filters, Spring Security's included. `@WebMvcTest` and `@AutoConfigureMockMvc` add it; a
+`MockMvc` built by hand has none, so put `.addFilters(new RequestThreadFilter())` first when the
+test has filters that set headers.
+
 ---
 
 ## EffectBoundary: Composable Effects in Spring
