@@ -4,6 +4,7 @@
 - How to add `hkj-test` to a project as a test-scope dependency
 - The shape of the assertion API for the simple types, the effect types, and the monad transformers
 - How to assert on chained, lazy, or stateful HKJ values without unwrapping by hand
+- How to check the laws of a type class instance or an optic of your own
 - How to drop into Java 25's `import module` syntax to bring every helper into scope in one line
 ~~~
 
@@ -337,6 +338,31 @@ Both modules are now in scope; no further imports are required.
 Every public assertion method on every assertion class is covered by a dedicated `*AssertContractTest` in `hkj-test/src/test/java`. Each contract spec enumerates rows of `(label, passingInput, failingInput, chain)` and the framework dispatches each row as two dynamic tests: one verifying the chain succeeds on the passing input, another verifying it throws `AssertionError` on the failing input.
 
 Coverage is enforced at 100% line and 100% instruction on the `hkj-test` bundle. Adding a new assertion method without a corresponding contract row will fail the project's `check` task, so the test surface stays exhaustive over time.
+
+---
+
+## Type Class Laws {#type-class-laws}
+
+`org.higherkindedj.hkt.laws` checks the laws of a type class instance, one you wrote yourself included. Each check takes the instance, a few values and the equality to compare with. `KindEquivalence.byEqualsAfter` builds that equality from a function that narrows both sides, or runs them:
+
+<!-- verify -->
+``` java
+import org.higherkindedj.hkt.assertions.KindEquivalence;
+import org.higherkindedj.hkt.laws.FunctorLaws;
+
+@Test
+void ioFunctorIsLawful() {
+    Functor<IOKind.Witness> functor = Instances.functor(io());
+    Kind<IOKind.Witness, Integer> price = IO_OP.widen(IO.delay(() -> 42));
+    BiPredicate<Kind<IOKind.Witness, ?>, Kind<IOKind.Witness, ?>> sameResult =
+        KindEquivalence.byEqualsAfter(kind -> IO_OP.narrow(kind).unsafeRunSync());
+
+    FunctorLaws.assertIdentity(functor, price, sameResult);
+    FunctorLaws.assertComposition(functor, price, n -> n + 1, n -> "GBP " + n, sameResult);
+}
+```
+
+[Which laws `hkj-test` checks](../hkts/laws.md#which-laws-hkj-test-checks) lists the class for each type class, and [Prove your instance](../hkts/extending-simulation.md#prove-your-instance) checks a type of your own from start to finish.
 
 ---
 
