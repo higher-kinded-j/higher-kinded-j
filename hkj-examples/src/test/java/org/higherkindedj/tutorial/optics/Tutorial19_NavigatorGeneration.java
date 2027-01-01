@@ -8,8 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.higherkindedj.optics.Lens;
+import org.higherkindedj.optics.each.EachInstances;
 import org.higherkindedj.optics.focus.AffinePath;
 import org.higherkindedj.optics.focus.FocusPath;
+import org.higherkindedj.optics.focus.FocusPaths;
 import org.higherkindedj.optics.focus.TraversalPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -59,6 +61,8 @@ import org.junit.jupiter.api.Test;
  * <p>See the documentation: Focus DSL in hkj-book
  *
  * <p>Replace each placeholder with the correct code to make the tests pass.
+ *
+ * <p>The answers use {@link EachInstances} and {@link FocusPaths}.
  */
 public class Tutorial19_NavigatorGeneration {
 

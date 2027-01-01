@@ -5,11 +5,13 @@ package org.higherkindedj.tutorial.optics;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import org.higherkindedj.hkt.effect.VStreamPath;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.optics.Each;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Traversal;
 import org.higherkindedj.optics.each.EachInstances;
+import org.higherkindedj.optics.each.VStreamTraversals;
 import org.higherkindedj.optics.focus.FocusPath;
 import org.higherkindedj.optics.focus.TraversalPath;
 import org.higherkindedj.optics.util.Traversals;
@@ -44,6 +46,8 @@ import org.junit.jupiter.api.Test;
  * <p>Prerequisites: Familiarity with VStream basics and optics (Lens, Traversal, FocusDSL)
  *
  * <p>Replace each placeholder with the correct code to make the tests pass.
+ *
+ * <p>The answers use {@link VStreamPath} and {@link VStreamTraversals}.
  */
 @DisplayName("Tutorial: VStream Optics Integration")
 public class Tutorial17_VStreamOptics {

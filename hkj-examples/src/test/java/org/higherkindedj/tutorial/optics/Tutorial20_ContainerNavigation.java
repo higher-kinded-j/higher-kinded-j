@@ -11,6 +11,8 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.focus.AffinePath;
+import org.higherkindedj.optics.focus.FocusPath;
+import org.higherkindedj.optics.util.Affines;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -54,6 +56,8 @@ import org.junit.jupiter.api.Test;
  *
  * <p>Replace each {@code answerRequired()} placeholder with the correct code to make the tests
  * pass.
+ *
+ * <p>The answers use {@link FocusPath} and {@link Affines}.
  */
 @DisplayName("Tutorial 20: Container Navigation")
 public class Tutorial20_ContainerNavigation {

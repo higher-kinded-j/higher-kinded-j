@@ -17,6 +17,7 @@ import org.higherkindedj.hkt.constant.Const;
 import org.higherkindedj.hkt.constant.ConstKind;
 import org.higherkindedj.hkt.constant.ConstKindHelper;
 import org.higherkindedj.hkt.free_ap.FreeAp;
+import org.higherkindedj.hkt.free_ap.FreeApAnalyzer;
 import org.higherkindedj.hkt.free_ap.FreeApApplicative;
 import org.higherkindedj.hkt.free_ap.FreeApKindHelper;
 import org.higherkindedj.hkt.free_ap.SelectiveAnalyzer;
@@ -55,6 +56,8 @@ import org.junit.jupiter.api.Test;
  * <p>Links to documentation: <a
  * href="https://higher-kinded-j.github.io/latest/functional/abstraction_levels.html">Applicative,
  * Selective or Monad?</a>
+ *
+ * <p>The answers use {@link FreeApAnalyzer}.
  */
 public class Tutorial11_StaticAnalysis {
 

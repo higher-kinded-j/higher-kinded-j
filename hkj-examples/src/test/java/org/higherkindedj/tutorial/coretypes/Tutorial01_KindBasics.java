@@ -5,6 +5,7 @@ package org.higherkindedj.tutorial.coretypes;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 import static org.higherkindedj.hkt.either.EitherKindHelper.EITHER;
+import static org.higherkindedj.hkt.list.ListKindHelper.*;
 
 import java.util.List;
 import org.higherkindedj.hkt.Kind;

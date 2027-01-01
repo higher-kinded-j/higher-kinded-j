@@ -14,6 +14,7 @@ import org.higherkindedj.hkt.MonadError;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.either_t.EitherT;
 import org.higherkindedj.hkt.either_t.EitherTKind;
+import org.higherkindedj.hkt.expression.For;
 import org.higherkindedj.hkt.future.CompletableFutureKind;
 import org.higherkindedj.hkt.instances.Instances;
 import org.junit.jupiter.api.BeforeEach;
@@ -73,6 +74,8 @@ import org.junit.jupiter.api.Test;
  * <p>Prerequisites: complete Tutorial 01 and 02 of the Effect Path Journey first.
  *
  * <p>Replace each placeholder with the correct code to make the tests pass.
+ *
+ * <p>The answers use {@link For}.
  */
 @DisplayName("Tutorial 01: When Path Isn't Enough")
 public class Tutorial01_WhenPathIsNotEnough {
