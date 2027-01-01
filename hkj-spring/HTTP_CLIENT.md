@@ -126,8 +126,10 @@ A cancelled call is not a typed error either: a `VTaskPath` method fails with an
 recoveries let it through. A call counts as cancelled when it fails with the thread's interrupt
 status set, whatever the request factory threw, or with an exception that reports an interrupt. A
 `withRetry` copy's retry that an interrupt stops counts too, and its `RetryExhaustedException` is
-then the cause. `unsafeRun()` wraps the interrupt in a `VTaskExecutionException`; `runSafe()` holds
-the `InterruptedException` itself. A timeout's `InterruptedIOException` subclass stays an ordinary
+then the cause. So does an error response whose body an interrupt cut off, which arrives empty with
+the status set. Under Jetty the status is clear, so there it is decoded as any empty body is.
+`unsafeRun()` wraps the interrupt in a `VTaskExecutionException`; `runSafe()` holds the
+`InterruptedException` itself. A timeout's `InterruptedIOException` subclass stays an ordinary
 failure.
 
 The runtime translators live in `HkjClientExchange`:

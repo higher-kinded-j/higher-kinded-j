@@ -9,6 +9,7 @@ import static org.higherkindedj.hkt.assertions.MaybeAssert.assertThatMaybe;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.net.ConnectException;
@@ -43,7 +44,10 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.http.client.MockClientHttpRequest;
+import org.springframework.mock.http.client.MockClientHttpResponse;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.json.JsonMapper;
@@ -471,6 +475,85 @@ class HkjClientExchangeTest {
                     .isInstanceOf(RetryExhaustedException.class)
                     .hasCause(refused);
               });
+      assertThat(Thread.interrupted()).as("the interrupt status is set").isTrue();
+    }
+
+    @Test
+    @DisplayName("eitherVTask reports an error response whose body an interrupt cut off")
+    void eitherVTaskReadsACutOffErrorBody() {
+      RestClient client = clientWhoseErrorBodyIsCutOff();
+      AtomicBoolean decoded = new AtomicBoolean();
+
+      Try<Either<UserError, UserDto>> outcome =
+          HkjClientExchange.eitherVTask(
+                  () -> client.get().uri("/users/1").retrieve().toEntity(UserDto.class),
+                  response -> {
+                    decoded.set(true);
+                    return DECODER.decode(response);
+                  })
+              .runSafe();
+
+      assertThat(decoded).as("the empty body was decoded").isFalse();
+      assertCutOff(outcome);
+    }
+
+    @Test
+    @DisplayName("eitherVTaskUnit reports an error response whose body an interrupt cut off")
+    void eitherVTaskUnitReadsACutOffErrorBody() {
+      RestClient client = clientWhoseErrorBodyIsCutOff();
+
+      Try<Either<UserError, Unit>> outcome =
+          HkjClientExchange.eitherVTaskUnit(
+                  () -> client.delete().uri("/users/1").retrieve().toBodilessEntity(), DECODER)
+              .runSafe();
+
+      assertCutOff(outcome);
+    }
+
+    @Test
+    @DisplayName("eitherVTask decodes an error response that arrived whole before the interrupt")
+    void eitherVTaskDecodesAWholeErrorBody() {
+      Supplier<ResponseEntity<UserDto>> refused =
+          () -> {
+            Thread.currentThread().interrupt();
+            return fails(HttpStatus.CONFLICT, "taken").get();
+          };
+
+      Try<Either<UserError, UserDto>> outcome =
+          HkjClientExchange.eitherVTask(refused, DECODER).runSafe();
+
+      assertThatTry(outcome).isSuccess().hasValue(Either.left(new UserError("409", "taken")));
+    }
+
+    // Spring reads an error body before it throws, and gives an empty one when the read fails
+    private static RestClient clientWhoseErrorBodyIsCutOff() {
+      InputStream cutOff =
+          new InputStream() {
+            @Override
+            public int read() throws IOException {
+              Thread.currentThread().interrupt();
+              throw new SocketException("Closed by interrupt");
+            }
+          };
+      return RestClient.builder()
+          .requestFactory(
+              (uri, method) -> {
+                MockClientHttpRequest request = new MockClientHttpRequest(method, uri);
+                request.setResponse(
+                    new MockClientHttpResponse(cutOff, HttpStatus.INTERNAL_SERVER_ERROR));
+                return request;
+              })
+          .build();
+    }
+
+    private static void assertCutOff(Try<?> outcome) {
+      assertThatTry(outcome)
+          .isFailure()
+          .hasExceptionSatisfying(
+              e ->
+                  assertThat(e)
+                      .isInstanceOf(InterruptedException.class)
+                      .hasCauseInstanceOf(RestClientResponseException.class));
       assertThat(Thread.interrupted()).as("the interrupt status is set").isTrue();
     }
 
