@@ -131,7 +131,10 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
             element);
         continue;
       }
-      if (!isUnbounded(typeElement.getTypeParameters().getFirst())) {
+      if (!isUnbounded(
+          processingEnv.getTypeUtils(),
+          processingEnv.getElementUtils(),
+          typeElement.getTypeParameters().getFirst())) {
         error(
             "Effect algebra's result type parameter must be unbounded: the generated Kind and"
                 + " Functor range over every type, so there is nowhere to carry a bound",
@@ -298,82 +301,125 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
   // Validation
   // =========================================================================
 
+  /**
+   * The operation records of an algebra, or the fault that refuses it.
+   *
+   * @param records the operations read, leaving out any a later round may bring
+   * @param hidden a permit javac shows no processor the shape of, or {@code null}
+   * @param fault why the algebra is refused, or {@code null}
+   * @param faultOn where {@code fault} is reported
+   */
+  private record Permits(
+      List<TypeElement> records, TypeMirror hidden, String fault, Element faultOn) {
+
+    static Permits refused(String fault, Element faultOn) {
+      return new Permits(List.of(), null, fault, faultOn);
+    }
+  }
+
+  /**
+   * Whether this processor refuses an algebra for its shape: a bound on its type parameter, an
+   * operation it cannot write a factory for, or a component its Functor cannot map. Shared with
+   * {@code ComposeEffectsProcessor}, which asks it of an algebra with one type parameter, and then
+   * leaves the reason to this processor's own error. A hidden permit is not asked about here: the
+   * caller refuses it first, with a message of its own.
+   */
+  static boolean refuses(
+      Types types, Elements elements, WaitingEffects waiting, TypeElement algebra) {
+    if (!isUnbounded(types, elements, algebra.getTypeParameters().getFirst())) {
+      return true;
+    }
+    Permits permits = readPermits(types, elements, waiting, algebra);
+    return permits.fault() != null
+        || (!hasMapKMethod(algebra) && !unmappable(permits.records()).isEmpty());
+  }
+
   private List<TypeElement> getPermittedRecords(TypeElement sealedInterface) {
+    Permits permits =
+        readPermits(
+            processingEnv.getTypeUtils(),
+            processingEnv.getElementUtils(),
+            waiting,
+            sealedInterface);
+    if (permits.hidden() != null) {
+      refuseHiddenPermit(sealedInterface, permits.hidden());
+      return null;
+    }
+    if (permits.fault() != null) {
+      error(permits.fault(), permits.faultOn());
+      return null;
+    }
+    return permits.records();
+  }
+
+  private static Permits readPermits(
+      Types types, Elements elements, WaitingEffects waiting, TypeElement sealedInterface) {
     List<? extends TypeMirror> permitted = sealedInterface.getPermittedSubclasses();
     if (permitted.isEmpty()) {
-      error("Sealed interface has no permitted subtypes", sealedInterface);
-      return null;
+      return Permits.refused("Sealed interface has no permitted subtypes", sealedInterface);
     }
 
     List<TypeElement> permits = new ArrayList<>();
     for (TypeMirror mirror : permitted) {
       if (waiting.stale(mirror)) {
-        refuseHiddenPermit(sealedInterface, mirror);
-        return null;
+        return new Permits(List.of(), mirror, null, null);
       }
       if (waiting.waitsFor(mirror)) {
         continue; // a later round may bring it, and the algebra waits for it (see process)
       }
-      Element permitElement = processingEnv.getTypeUtils().asElement(mirror);
+      Element permitElement = types.asElement(mirror);
       if (permitElement.getKind() != ElementKind.RECORD) {
-        error(
+        return Permits.refused(
             "Permit must be a record type: " + ProcessorUtils.qualifiedTypeName(mirror),
             sealedInterface);
-        return null;
       }
       TypeElement permitType = (TypeElement) permitElement;
       // Check for extra type params beyond the parent's <A>
       int parentParamCount = sealedInterface.getTypeParameters().size();
       if (permitType.getTypeParameters().size() > parentParamCount) {
-        error(
+        return Permits.refused(
             "Permit " + permitType.getSimpleName() + " has extra type parameters beyond <A>",
             permitType);
-        return null;
       }
       // The generated smart constructors and interpreter both write Permit<A> and assign it to
       // Algebra<A>, so a permit that drops the parameter, or that pins the algebra to a concrete
       // result, yields code that cannot compile. Say so at the declaration.
       if (permitType.getTypeParameters().size() < parentParamCount) {
-        error(
+        return Permits.refused(
             "Permit "
                 + permitType.getSimpleName()
                 + " must declare the algebra's result type parameter",
             permitType);
-        return null;
       }
-      if (!isUnbounded(permitType.getTypeParameters().getFirst())) {
-        error(
+      if (!isUnbounded(types, elements, permitType.getTypeParameters().getFirst())) {
+        return Permits.refused(
             "Permit "
                 + permitType.getSimpleName()
                 + " must declare its result type parameter unbounded, for the same reason the"
                 + " algebra must: the generated methods declare a plain <A>",
             permitType);
-        return null;
       }
-      if (!carriesResultType(permitType, sealedInterface)) {
-        error(
+      if (!carriesResultType(types, permitType, sealedInterface)) {
+        return Permits.refused(
             "Permit "
                 + permitType.getSimpleName()
                 + " must pass its own type parameter to "
                 + sealedInterface.getSimpleName()
                 + ", so that a program's result type stays open",
             permitType);
-        return null;
       }
       permits.add(permitType);
     }
-    return permits;
+    return new Permits(permits, null, null, null);
   }
 
   /** Reports whether a type parameter declares no bound beyond the implicit {@code Object}. */
-  private boolean isUnbounded(TypeParameterElement parameter) {
+  private static boolean isUnbounded(
+      Types types, Elements elements, TypeParameterElement parameter) {
     List<? extends TypeMirror> bounds = parameter.getBounds();
     return bounds.size() == 1
-        && processingEnv
-            .getTypeUtils()
-            .isSameType(
-                bounds.getFirst(),
-                processingEnv.getElementUtils().getTypeElement("java.lang.Object").asType());
+        && types.isSameType(
+            bounds.getFirst(), elements.getTypeElement("java.lang.Object").asType());
   }
 
   /**
@@ -388,16 +434,13 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
    * record is implicitly static wherever it is nested, so no enclosing parameter is in scope. That
    * is the same fact {@link #substituted} relies on.
    */
-  private boolean carriesResultType(TypeElement permitType, TypeElement sealedInterface) {
-    TypeMirror algebra = processingEnv.getTypeUtils().erasure(sealedInterface.asType());
+  private static boolean carriesResultType(
+      Types types, TypeElement permitType, TypeElement sealedInterface) {
+    TypeMirror algebra = types.erasure(sealedInterface.asType());
     return permitType.getInterfaces().stream()
         .filter(DeclaredType.class::isInstance)
         .map(DeclaredType.class::cast)
-        .filter(
-            implemented ->
-                processingEnv
-                    .getTypeUtils()
-                    .isSameType(processingEnv.getTypeUtils().erasure(implemented), algebra))
+        .filter(implemented -> types.isSameType(types.erasure(implemented), algebra))
         .anyMatch(
             implemented ->
                 implemented.getTypeArguments().size() == 1
@@ -1158,39 +1201,49 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
                             processingEnv.getTypeUtils(), operation))));
   }
 
-  private boolean refuseUnmappable(TypeElement algebra, List<TypeElement> permits) {
-    boolean refused = false;
-    for (TypeElement permit : permits) {
-      for (RecordComponentElement component : permit.getRecordComponents()) {
-        if (mappedComponent(component).isEmpty()) {
-          Diagnostics.error(
-              processingEnv.getMessager(),
-              permit,
-              "@EffectAlgebra",
-              "the Functor of '"
-                  + algebra.getSimpleName()
-                  + "' cannot map operation '"
-                  + permit.getSimpleName()
-                  + "'",
-              "Its component '"
-                  + component.getSimpleName()
-                  + "' is a '"
-                  + ProcessorUtils.simpleTypeName(component.asType())
-                  + "', and the processor maps the result type only where it stands alone or is"
-                  + " what a Function returns",
-              "Declare '<B> "
-                  + algebra.getSimpleName()
-                  + "<B> mapK(Function<? super A, ? extends B> f)' on '"
-                  + algebra.getSimpleName()
-                  + "' and implement it in each operation; the Functor then calls it.");
-          refused = true;
-        }
-      }
-    }
-    return refused;
+  /** A component of an operation that the algebra's Functor cannot map. */
+  private record Unmappable(TypeElement permit, RecordComponentElement component) {}
+
+  private static List<Unmappable> unmappable(List<TypeElement> permits) {
+    return permits.stream()
+        .flatMap(
+            permit ->
+                permit.getRecordComponents().stream()
+                    .filter(component -> mappedComponent(component).isEmpty())
+                    .map(component -> new Unmappable(permit, component)))
+        .toList();
   }
 
-  private Optional<CodeBlock> mappedComponent(RecordComponentElement component) {
+  private boolean refuseUnmappable(TypeElement algebra, List<TypeElement> permits) {
+    List<Unmappable> refused = unmappable(permits);
+    for (Unmappable found : refused) {
+      TypeElement permit = found.permit();
+      RecordComponentElement component = found.component();
+      Diagnostics.error(
+          processingEnv.getMessager(),
+          permit,
+          "@EffectAlgebra",
+          "the Functor of '"
+              + algebra.getSimpleName()
+              + "' cannot map operation '"
+              + permit.getSimpleName()
+              + "'",
+          "Its component '"
+              + component.getSimpleName()
+              + "' is a '"
+              + ProcessorUtils.simpleTypeName(component.asType())
+              + "', and the processor maps the result type only where it stands alone or is"
+              + " what a Function returns",
+          "Declare '<B> "
+              + algebra.getSimpleName()
+              + "<B> mapK(Function<? super A, ? extends B> f)' on '"
+              + algebra.getSimpleName()
+              + "' and implement it in each operation; the Functor then calls it.");
+    }
+    return !refused.isEmpty();
+  }
+
+  private static Optional<CodeBlock> mappedComponent(RecordComponentElement component) {
     TypeMirror type = component.asType();
     String name = component.getSimpleName().toString();
     if (!ProcessorUtils.namesTypeVariable(type)) {
@@ -1210,7 +1263,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
     return Optional.empty();
   }
 
-  private boolean hasMapKMethod(TypeElement sealedInterface) {
+  private static boolean hasMapKMethod(TypeElement sealedInterface) {
     for (Element enclosed : sealedInterface.getEnclosedElements()) {
       if (enclosed.getKind() == ElementKind.METHOD
           && enclosed.getSimpleName().toString().equals("mapK")) {

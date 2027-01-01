@@ -238,6 +238,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **`@ComposeEffects` wires the `BoundSet` it generates** ([#1859](https://github.com/higher-kinded-j/higher-kinded-j/issues/1859)). `AppEffectsSupport.boundSet()` gives every algebra's `Bound` over the composed functor, and `functor()` gives that functor. Before, you built both by hand from each algebra's generated classes.
 
 ---
+- **`@ComposeEffects` leaves the error to `@EffectAlgebra` when an algebra is rejected for its shape** ([#2267](https://github.com/higher-kinded-j/higher-kinded-j/issues/2267)). It used to generate its Support class all the same, which added errors about missing classes.
 
 ## Spring {#spring}
 

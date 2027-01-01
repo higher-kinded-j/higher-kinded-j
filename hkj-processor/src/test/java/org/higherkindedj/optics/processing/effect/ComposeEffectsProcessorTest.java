@@ -10,14 +10,17 @@ import com.google.testing.compile.Compilation;
 import com.google.testing.compile.CompilationSubject;
 import com.google.testing.compile.JavaFileObjects;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.tools.JavaFileObject;
+import org.higherkindedj.optics.processing.GeneratorTestHelper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -546,6 +549,141 @@ class ComposeEffectsProcessorTest {
       CompilationSubject.assertThat(compilation).hadErrorContaining("it is not a sealed interface");
       assertThat(compilation.errors().stream().map(d -> d.getMessage(null)).toList())
           .noneMatch(m -> m.contains("does not exist"));
+    }
+
+    static Stream<Arguments> refusedShapes() {
+      return Stream.of(
+          arguments("no permitted subtypes", "public sealed interface BadOp<A> {}"),
+          arguments(
+              "a bound on the algebra's type parameter",
+              "public sealed interface BadOp<A extends Number> { record Each<A extends Number>(String s) implements BadOp<A> {} }"),
+          arguments(
+              "a permitted type that is not a record",
+              "public sealed interface BadOp<A> { final class Each<A> implements BadOp<A> {} }"),
+          arguments(
+              "an operation with an extra type parameter",
+              "public sealed interface BadOp<A> { record Each<A, B>(String s) implements BadOp<A> {} }"),
+          arguments(
+              "an operation with no type parameter",
+              "public sealed interface BadOp<A> { record Each(String s) implements BadOp<String> {} }"),
+          arguments(
+              "an operation with a bound",
+              "public sealed interface BadOp<A> { record Each<A extends Number>(String s) implements BadOp<A> {} }"),
+          arguments(
+              "an operation that fixes the result type",
+              "public sealed interface BadOp<A> { record Each<A>(String s) implements BadOp<String> {} }"),
+          arguments(
+              "a component the Functor cannot map",
+              "public sealed interface BadOp<A> { record Each<A>(java.util.List<A> items) implements BadOp<A> {} }"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("refusedShapes")
+    @DisplayName("An algebra rejected for its shape gives its own error and one on the field")
+    void rejectedShapeShouldGiveTwoErrors(String shape, String declaration) {
+      var bad =
+          JavaFileObjects.forSourceString(
+              "test.pkg.BadOp",
+              """
+              package test.pkg;
+
+              import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+
+              @EffectAlgebra
+              %s
+              """
+                  .formatted(declaration));
+
+      Compilation compilation =
+          compile(bad, algebra("DbOp"), composition("BadEffects", "bad", "db"));
+
+      assertThat(compilation.errors()).hasSize(2);
+      CompilationSubject.assertThat(compilation)
+          .hadErrorContaining("field 'bad' names test.pkg.BadOp, which @EffectAlgebra rejects");
+    }
+
+    @Test
+    @DisplayName("An algebra from a class file is composed, whatever its shape")
+    void algebraFromAClassFileIsStillComposed(@TempDir Path dir) throws IOException {
+      // An older release generated classes for an operation that fixes the result type
+      Compilation library =
+          javac()
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "lib.OldOp",
+                      """
+                      package lib;
+
+                      import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+
+                      @EffectAlgebra
+                      public sealed interface OldOp<A> {
+                        record Each<A>(String s) implements OldOp<String> {}
+                      }
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "lib.OldOpKind",
+                      """
+                      package lib;
+
+                      public interface OldOpKind {
+                        final class Witness implements org.higherkindedj.hkt.WitnessArity<org.higherkindedj.hkt.TypeArity.Unary> {}
+                      }
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "lib.OldOpOps",
+                      """
+                      package lib;
+
+                      import org.higherkindedj.hkt.Functor;
+                      import org.higherkindedj.hkt.inject.Inject;
+
+                      public final class OldOpOps {
+                        public static <G extends org.higherkindedj.hkt.WitnessArity<org.higherkindedj.hkt.TypeArity.Unary>>
+                            Bound<G> boundTo(
+                            Inject<OldOpKind.Witness, G> inject, Functor<G> functor) {
+                          return null;
+                        }
+
+                        public static final class Bound<
+                            G extends org.higherkindedj.hkt.WitnessArity<org.higherkindedj.hkt.TypeArity.Unary>> {}
+                      }
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "lib.OldOpFunctor",
+                      """
+                      package lib;
+
+                      import org.higherkindedj.hkt.Functor;
+
+                      public final class OldOpFunctor {
+                        public static Functor<OldOpKind.Witness> instance() {
+                          return null;
+                        }
+                      }
+                      """));
+      CompilationSubject.assertThat(library).succeeded();
+
+      var composition =
+          JavaFileObjects.forSourceString(
+              "test.pkg.AppEffects",
+              """
+              package test.pkg;
+
+              import org.higherkindedj.hkt.effect.annotation.ComposeEffects;
+
+              @ComposeEffects
+              public record AppEffects(Class<lib.OldOp<?>> old, Class<DbOp<?>> db) {}
+              """);
+      Compilation compilation =
+          javac()
+              .withClasspath(
+                  GeneratorTestHelper.classpathWith(
+                      GeneratorTestHelper.classDirectory(library, dir)))
+              .withProcessors(new EffectAlgebraProcessor(), new ComposeEffectsProcessor())
+              .compile(algebra("DbOp"), composition);
+
+      CompilationSubject.assertThat(compilation).succeeded();
     }
 
     @Test
