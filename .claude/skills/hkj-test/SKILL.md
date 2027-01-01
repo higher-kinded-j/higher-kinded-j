@@ -1,6 +1,6 @@
 ---
 name: hkj-test
-description: "Write tests against Higher-Kinded-J types with hkj-test: AssertJ assertions (assertThatEither, assertThatMaybe, assertThatTry, assertThatIO, assertThatVTask, assertThatVStream, assertThatLazy, assertThatValidated, assertThatNonEmptyList, assertThatEitherOrBoth, assertThatReader, assertThatWriter, assertThatStateTuple, assertThatFree, assertThatEitherF; transformer assertions (assertThatEitherT/MaybeT/OptionalT/ReaderT/StateT/WriterT); Kind-narrowing wrappers (List, OptionalKind, Stream, Id); Path and context assertions (VTaskPath, VStreamPath, VTaskContext, VResultPath); validation-accumulation and FieldError assertions (assertThatFieldError, assertThatErrorEnvelope); type class laws (Functor, Applicative, Selective, Monad, MonadError, Traverse, Bifunctor, KindHelper); optic and mapping laws (IsoLaws, LensLaws, PrismLaws, AffineLaws, TraversalLaws, ValidatedPrismLaws, MappingLaws); SteppableClock for deterministic time; JEP 511 module imports; the AssertContract pattern for testing custom AssertJ assertions"
+description: "Write tests against Higher-Kinded-J types with hkj-test: AssertJ assertions (assertThatEither, assertThatMaybe, assertThatTry, assertThatIO, assertThatVTask, assertThatVStream, assertThatLazy, assertThatValidated, assertThatNonEmptyList, assertThatEitherOrBoth, assertThatReader, assertThatWriter, assertThatStateTuple, assertThatFree, assertThatEitherF); transformer assertions (assertThatEitherT/MaybeT/OptionalT/ReaderT/StateT/WriterT); Kind-narrowing wrappers (List, OptionalKind, Stream, Id); Path and context assertions (VTaskPath, VStreamPath, VTaskContext, VResultPath); validation-accumulation and FieldError assertions (assertThatFieldError, assertThatErrorEnvelope); type class laws (Functor, Applicative, Selective, Monad, MonadError, Traverse, Bifunctor, KindHelper); optic and mapping laws (IsoLaws, LensLaws, PrismLaws, AffineLaws, TraversalLaws, ValidatedPrismLaws, MappingLaws); SteppableClock for deterministic time; JEP 511 module imports; the AssertContract pattern for testing custom AssertJ assertions"
 ---
 
 # Higher-Kinded-J Test Assertions
@@ -320,7 +320,7 @@ assertThatEitherF(EitherF.left(maybeKind)).isLeft();
 
 ## Type Class Law Harness
 
-Package `org.higherkindedj.hkt.laws` ships one final class of static asserts per type class, for checking that an instance you wrote, or one the library ships, keeps its laws. Each check takes the instance, a few values and the equality to compare with. A failure names the violated law with the offending values.
+Package `org.higherkindedj.hkt.laws` ships one final class of static asserts per type class, for checking that an instance you wrote, or one the library ships, keeps its laws. Each check takes the instance, a few values and the equality to compare with. A failure names the violated law.
 
 | Type class | Class | Asserts |
 |------------|-------|---------|
