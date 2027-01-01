@@ -362,8 +362,28 @@ public class FoldProcessor extends AbstractProcessor {
                         packageName,
                         Stream.of(Reachability.Crossing.member("the element", element)))
                     .isEmpty())
-        .filter(
-            element -> WrittenType.partsOf(element).allMatch(part -> writable(part, component)));
+        .filter(element -> WrittenType.partsOf(element).allMatch(part -> writable(part, component)))
+        .filter(element -> handsOut(component, element));
+  }
+
+  /**
+   * Whether the component is an {@code Iterable} of the element once that is written out. Each part
+   * of an element can be writable while the whole is not what the component hands out. A wildcard
+   * can land where the element is not covariant in it, as {@code Grid<?>} gives {@code
+   * List<List<?>>} where {@code Grid<T> implements Iterable<List<List<T>>>}. The bound a wildcard
+   * stands for can name a type parameter the generated class does not have, as {@code Ranked<?>}
+   * does where {@code Ranked<T extends Comparable<T>> implements Iterable<Class<? extends T>>}.
+   */
+  private boolean handsOut(RecordComponentElement component, TypeMirror element) {
+    // A wildcard element is folded as the type it stands for, and cannot be wrapped in another.
+    if (element.getKind() == TypeKind.WILDCARD) {
+      return true;
+    }
+    Types typeUtils = processingEnv.getTypeUtils();
+    TypeElement iterable = processingEnv.getElementUtils().getTypeElement("java.lang.Iterable");
+    return typeUtils.isAssignable(
+        component.asType(),
+        typeUtils.getDeclaredType(iterable, typeUtils.getWildcardType(element, null)));
   }
 
   /**

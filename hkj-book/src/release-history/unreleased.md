@@ -168,6 +168,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **A record from a dependency is read by its own accessor** ([#2064](https://github.com/higher-kinded-j/higher-kinded-j/issues/2064)). Where a compiled record implements an interface whose accessor returns a wider type, javac could hand the processors the bridge method in place of the accessor, and an annotation on the accessor was missed.
 
 ---
+- **`@GenerateFolds` compiles for more wildcard components** ([#2188](https://github.com/higher-kinded-j/higher-kinded-j/issues/2188)). Where `Grid<T>` is an `Iterable<List<List<T>>>`, the fold of a `Grid<?>` did not compile. Nor did one where the type parameter's bound names a type parameter, as `T extends Comparable<T>` does. Each is now a fold of `Object`.
 
 ## Effect Paths {#effect-paths}
 
