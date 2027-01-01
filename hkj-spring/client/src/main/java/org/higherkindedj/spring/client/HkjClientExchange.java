@@ -50,7 +50,8 @@ import tools.jackson.databind.json.JsonMapper;
  * fails with the thread's interrupt status set, as a client that closes the socket leaves it, or
  * with a failure that reports an interrupt, as a client that clears the status reports one. A
  * timeout's {@code InterruptedIOException} subclass reports no interrupt and stays an ordinary
- * failure.
+ * failure. An error response with an empty body and the status set counts as cancelled too, since
+ * that is what is left of a body an interrupt cut off.
  *
  * <p><b>Empty bodies.</b> A {@code Right} always holds a value, so {@link #either} and {@link
  * #eitherVTask} treat a 2xx response with no body as a fault in the exchange, like an undecodable
@@ -149,7 +150,7 @@ public final class HkjClientExchange {
           } catch (ExchangeRetry.Decoded ex) {
             return Either.left(ex.error());
           } catch (RestClientResponseException ex) {
-            return Either.left(decoded(decoder, ex));
+            return Either.left(decodedUnlessCutOff(decoder, ex));
           } catch (RuntimeException ex) {
             throwIfInterrupt(ex);
             throw ex;
@@ -182,7 +183,7 @@ public final class HkjClientExchange {
           } catch (ExchangeRetry.Decoded ex) {
             return Either.left(ex.error());
           } catch (RestClientResponseException ex) {
-            return Either.left(decoded(decoder, ex));
+            return Either.left(decodedUnlessCutOff(decoder, ex));
           } catch (RuntimeException ex) {
             throwIfInterrupt(ex);
             throw ex;
@@ -458,6 +459,19 @@ public final class HkjClientExchange {
       throw new EmptyResponseBodyException(response.getStatusCode(), response.getHeaders());
     }
     return body;
+  }
+
+  /**
+   * Decodes an error response for a deferred call, unless an interrupt cut its body off. Spring
+   * gives a body it could not read as an empty one, so an empty body with the thread's interrupt
+   * status set counts as a cancelled call. Jetty's client clears that status, and leaves no sign.
+   */
+  private static <E> E decodedUnlessCutOff(
+      ResponseErrorDecoder<E> decoder, RestClientResponseException ex) throws InterruptedException {
+    if (ex.getResponseBodyAsByteArray().length == 0) {
+      throwIfInterrupt(ex);
+    }
+    return decoded(decoder, ex);
   }
 
   /** Decodes a failed response, enforcing the {@link ResponseErrorDecoder} non-null contract. */
