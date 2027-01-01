@@ -83,7 +83,8 @@ class BookingPagesTest {
     @Test
     @DisplayName("As the form alone for htmx, which swaps a 422 in")
     void formAlone() {
-      assertThat(post(WITH_ERRORS).header("HX-Request-Type", "partial"))
+      assertThat(
+              post(WITH_ERRORS).header("HX-Request", "true").header("HX-Request-Type", "partial"))
           .hasStatus(422)
           .bodyText()
           .startsWith("<form id=\"booking\"")
@@ -103,7 +104,7 @@ class BookingPagesTest {
     @Test
     @DisplayName("An error at a path the form does not have shows above the form, path first")
     void notAField() {
-      assertThat(post(TOO_MANY).header("HX-Request-Type", "partial"))
+      assertThat(post(TOO_MANY).header("HX-Request", "true").header("HX-Request-Type", "partial"))
           .hasStatus(422)
           .bodyText()
           .contains("<li>seats: only 2 seats are left</li>")
@@ -137,7 +138,11 @@ class BookingPagesTest {
     @Test
     @DisplayName("htmx, which follows the redirect, gets the line alone")
     void lineAlone() {
-      assertThat(mvc.get().uri("/bookings/done").header("HX-Request-Type", "partial"))
+      assertThat(
+              mvc.get()
+                  .uri("/bookings/done")
+                  .header("HX-Request", "true")
+                  .header("HX-Request-Type", "partial"))
           .hasStatusOk()
           .bodyText()
           .startsWith("<p class=\"panel\" id=\"booked\">")

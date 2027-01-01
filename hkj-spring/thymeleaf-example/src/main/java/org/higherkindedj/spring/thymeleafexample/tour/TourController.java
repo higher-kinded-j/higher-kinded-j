@@ -3,9 +3,9 @@
 package org.higherkindedj.spring.thymeleafexample.tour;
 
 // ANCHOR: imports
+import io.github.wimdeblauwe.htmx.spring.boot.mvc.HtmxRequest;
 import java.util.Map;
 import org.higherkindedj.hkt.either.Either;
-import org.higherkindedj.spring.thymeleaf.htmx.PageOrFragment;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -70,12 +70,12 @@ public class TourController {
    * alone for htmx.
    *
    * @param number the step's place in the tour
-   * @param asked whether the request wants the whole page or the panel
+   * @param htmx whether the request wants the whole page or the panel
    * @return the page or the panel, or the step that is not there
    */
   @GetMapping("/steps/{number}")
-  public Either<StepNotFound, ModelAndView> step(@PathVariable int number, PageOrFragment asked) {
-    String view = asked.view("tour", "panel"); // "tour", or "tour :: panel"
+  public Either<StepNotFound, ModelAndView> step(@PathVariable int number, HtmxRequest htmx) {
+    String view = htmx.isPartialRequest() ? "tour :: panel" : "tour";
     return tour.page(number)
         .toEither(new StepNotFound(number, view))
         .map(page -> new ModelAndView(view, Map.of("page", page)));

@@ -12,6 +12,7 @@ dependencies {
   // Spring Boot Web MVC and Thymeleaf
   implementation(libs.spring.boot.starter.webmvc)
   implementation(libs.spring.boot.starter.thymeleaf)
+  implementation(libs.htmx.spring.boot)
 
   // htmx, served from its webjar at /webjars/htmx.org/dist/htmx.min.js without its version
   runtimeOnly(libs.webjars.htmx)

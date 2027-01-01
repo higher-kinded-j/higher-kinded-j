@@ -36,7 +36,11 @@ class TourSliceTest {
   @Test
   @DisplayName("Renders a Left at 404, in the view it names")
   void rendersALeft() {
-    assertThat(mvc.get().uri("/steps/99").header("HX-Request-Type", "partial"))
+    assertThat(
+            mvc.get()
+                .uri("/steps/99")
+                .header("HX-Request", "true")
+                .header("HX-Request-Type", "partial"))
         .hasStatus(404)
         .bodyText()
         .startsWith("<section id=\"panel\" class=\"panel\">")

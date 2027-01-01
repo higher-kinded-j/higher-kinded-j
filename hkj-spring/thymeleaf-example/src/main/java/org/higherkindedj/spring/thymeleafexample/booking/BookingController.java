@@ -3,8 +3,8 @@
 package org.higherkindedj.spring.thymeleafexample.booking;
 
 // ANCHOR: imports
+import io.github.wimdeblauwe.htmx.spring.boot.mvc.HtmxRequest;
 import org.higherkindedj.hkt.either.Either;
-import org.higherkindedj.spring.thymeleaf.htmx.PageOrFragment;
 import org.higherkindedj.spring.web.validation.BindingResults;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -45,13 +45,13 @@ public class BookingController {
    *
    * @param form the form as posted
    * @param result the result Spring made for the form, which gets the errors
-   * @param asked whether the request wants the whole page or the form alone
+   * @param htmx whether the request wants the whole page or the form alone
    * @return a redirect once booked, or the form's errors and the view that shows them
    */
   @PostMapping
   public Either<FormRejected, String> book(
-      @ModelAttribute("booking") BookingForm form, BindingResult result, PageOrFragment asked) {
-    String view = asked.view("bookings", "form"); // "bookings", or "bookings :: form"
+      @ModelAttribute("booking") BookingForm form, BindingResult result, HtmxRequest htmx) {
+    String view = htmx.isPartialRequest() ? "bookings :: form" : "bookings";
     return Bookings.parse(form)
         .toEither()
         .mapLeft(errors -> new FormRejected(BindingResults.reject(result, errors), view))
@@ -63,13 +63,13 @@ public class BookingController {
   /**
    * Says the table is booked, where the redirect lands.
    *
-   * @param asked whether the request wants the whole page or the line alone
+   * @param htmx whether the request wants the whole page or the line alone
    * @param model the model, which says the table is booked
    * @return the whole page, or the line alone
    */
   @GetMapping("/done")
-  public String done(PageOrFragment asked, Model model) {
+  public String done(HtmxRequest htmx, Model model) {
     model.addAttribute("booked", true);
-    return asked.view("bookings", "booked");
+    return htmx.isPartialRequest() ? "bookings :: booked" : "bookings";
   }
 }

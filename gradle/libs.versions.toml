@@ -48,6 +48,8 @@ springdoc = "3.2.0"
 
 # htmx for the hkj-spring-boot-thymeleaf showcase, served from its webjar (htmx 4 swaps a 4xx response)
 htmx = "4.0.2"
+# htmx-spring-boot reads htmx requests and sets htmx response headers, for the showcase
+htmx-spring-boot = "6.1.2"
 
 # JOOQ - Database access library (for spec interface examples)
 jooq = "3.21.9"
@@ -146,6 +148,7 @@ thymeleaf-spring6 = { module = "org.thymeleaf:thymeleaf-spring6" }
 
 # Web assets for the Thymeleaf showcase: htmx, and the locator that serves a webjar without its version
 webjars-htmx = { module = "org.webjars.npm:htmx.org", version.ref = "htmx" }
+htmx-spring-boot = { module = "io.github.wimdeblauwe:htmx-spring-boot", version.ref = "htmx-spring-boot" }
 webjars-locator-lite = { module = "org.webjars:webjars-locator-lite" }
 
 # Spring Framework

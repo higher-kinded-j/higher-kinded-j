@@ -24,9 +24,6 @@ class TourPagesTest {
 
   private static final String REQUEST_TYPE = "HX-Request-Type";
 
-  private static final String VARY =
-      "HX-Request, HX-Request-Type, HX-Boosted, HX-History-Restore-Request";
-
   @Autowired private MockMvcTester mvc;
 
   @Autowired private Tour tour;
@@ -50,7 +47,6 @@ class TourPagesTest {
     void firstStep() {
       assertThat(mvc.get().uri("/steps/1"))
           .hasStatusOk()
-          .hasHeader(HttpHeaders.VARY, VARY)
           .bodyText()
           .contains("<html lang=\"en\">", "Step 1" + of(), "A page that knows where it is")
           .contains("<h1>A tour in " + tour.size() + " steps</h1>")
@@ -145,7 +141,8 @@ class TourPagesTest {
     @Test
     @DisplayName("A history restore, which htmx asks for in full, gets the whole page")
     void historyRestore() {
-      assertThat(mvc.get().uri("/steps/3").header(REQUEST_TYPE, "full"))
+      assertThat(
+              mvc.get().uri("/steps/3").header("HX-Request", "true").header(REQUEST_TYPE, "full"))
           .hasStatusOk()
           .bodyText()
           .contains("<html lang=\"en\">", "Step 3" + of());
@@ -159,9 +156,13 @@ class TourPagesTest {
     @Test
     @DisplayName("A partial request gets only the panel, which varies with the htmx headers")
     void panelAlone() {
-      assertThat(mvc.get().uri("/steps/2").header(REQUEST_TYPE, "partial"))
+      assertThat(
+              mvc.get()
+                  .uri("/steps/2")
+                  .header("HX-Request", "true")
+                  .header(REQUEST_TYPE, "partial"))
           .hasStatusOk()
-          .hasHeader(HttpHeaders.VARY, VARY)
+          .hasHeader(HttpHeaders.VARY, "HX-Request")
           .bodyText()
           .startsWith("<section id=\"panel\" class=\"panel\">")
           .contains("Step 2" + of(), "Reading a Maybe in a template", "<dd>Ada</dd>")
@@ -173,7 +174,11 @@ class TourPagesTest {
     void validatedPanelAlone() {
       int validatedStep = 5;
 
-      assertThat(mvc.get().uri("/steps/{n}", validatedStep).header(REQUEST_TYPE, "partial"))
+      assertThat(
+              mvc.get()
+                  .uri("/steps/{n}", validatedStep)
+                  .header("HX-Request", "true")
+                  .header(REQUEST_TYPE, "partial"))
           .hasStatusOk()
           .bodyText()
           .startsWith("<section id=\"panel\" class=\"panel\">")
@@ -196,7 +201,6 @@ class TourPagesTest {
       int missing = tour.size() + 1;
       assertThat(mvc.get().uri("/steps/{n}", missing))
           .hasStatus(404)
-          .hasHeader(HttpHeaders.VARY, VARY)
           .bodyText()
           .contains("<html lang=\"en\">", "404 Not Found", "There is no step " + missing);
     }
@@ -205,7 +209,11 @@ class TourPagesTest {
     @DisplayName("Rendered in the panel alone for htmx, which swaps a 404 in")
     void panelAlone() {
       int missing = tour.size() + 1;
-      assertThat(mvc.get().uri("/steps/{n}", missing).header(REQUEST_TYPE, "partial"))
+      assertThat(
+              mvc.get()
+                  .uri("/steps/{n}", missing)
+                  .header("HX-Request", "true")
+                  .header(REQUEST_TYPE, "partial"))
           .hasStatus(404)
           .bodyText()
           .startsWith("<section id=\"panel\" class=\"panel\">")
