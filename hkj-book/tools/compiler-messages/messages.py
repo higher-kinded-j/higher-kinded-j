@@ -1935,6 +1935,20 @@ sealed interface LookupError<T> {
   }
 }"""),
     ]),
+    ("Your build's Java level", "java-level", [
+        dict(id="below-java-16",
+             heading="this compilation is at Java 8, where javac reads a record as a plain class",
+             fragment="where javac reads a record as a plain class",
+             display="this compilation is at Java 8",
+             release="8",
+             meaning="The build compiles at Java 15 or earlier, whatever JDK runs it, so the processor refuses every `@GenerateMapping` and `@GenerateMerge` in it. A Maven build that sets neither a release nor a source compiles at Java 8.",
+             fix="Compile at Java 25 or later: `<maven.compiler.release>25</maven.compiler.release>` in the POM's properties, or javac's `--release 25`.",
+             rule=("A spec is compiled at the release the library is built on", "rules.md#java-level"),
+             code="""final class Order {}
+final class OrderDto {}
+
+@GenerateMapping interface OrderMapping extends MappingSpec<Order, OrderDto> {}"""),
+    ]),
     ("At your call site", "at-your-call-site", [
         dict(id="no-impl-class",
              heading="cannot find symbol: class XMappingImpl",
