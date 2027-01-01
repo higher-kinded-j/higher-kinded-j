@@ -370,6 +370,17 @@ public final class GeneratorRegistry {
   }
 
   /**
+   * Whether any generator supports {@code type}, whichever of them {@link #generatorFor} would
+   * choose.
+   *
+   * @param type the container type to ask about
+   * @return whether a generator supports it
+   */
+  public boolean supports(TypeMirror type) {
+    return generators.stream().anyMatch(generator -> generator.supports(type));
+  }
+
+  /**
    * The highest-priority generator that supports {@code type}, or null when none does.
    *
    * <p>A tie at the winning priority is reported as a warning against {@code component} and the

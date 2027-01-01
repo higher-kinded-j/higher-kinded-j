@@ -15,7 +15,9 @@ import java.lang.annotation.Target;
  * VTaskPath<Either<E, T>>}, {@code MaybePath<T>}) alongside the standard Spring exchange
  * annotations ({@code @HttpExchange}, {@code @GetExchange}, …). The annotation processor generates
  * a client that folds each HTTP outcome into the declared Path, decoding a typed error {@code E}
- * from non-2xx responses via an injected {@link ResponseErrorDecoder}.
+ * from non-2xx responses via an injected {@link ResponseErrorDecoder}. Beside an {@code E}, a
+ * success type {@code Maybe<T>} is for a lookup that may find nothing: a 404, or a 2xx with no
+ * body, gives {@code Right(Nothing)}.
  *
  * <pre>{@code
  * @HttpExchange("/users")

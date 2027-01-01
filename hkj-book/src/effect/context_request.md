@@ -829,7 +829,7 @@ VTaskPath<Order> order(@PathVariable String id) {
 }
 ```
 
-[Register a key of your own](../monads/context_scoped.md#a-key-of-your-own), and the starter carries it too. It carries a `ThreadLocal` only once it is registered, as [A thread-local of your own](../monads/context_scoped.md#a-thread-local-of-your-own) shows, so the logging MDC is empty in the path until then. Register the MDC in a bean, as [The Request's Context](../spring/spring_boot_integration.md#the-requests-context) does, or fill it from the keys inside a step, as [Bridging to SLF4J MDC](#bridging-to-slf4j-mdc) shows.
+[Register a key of your own](../monads/context_scoped.md#a-key-of-your-own), and the starter carries it too. It carries a `ThreadLocal` once it is registered, as [A thread-local of your own](../monads/context_scoped.md#a-thread-local-of-your-own) shows, and it registers the logging MDC itself, as [The Request's Context](../spring/spring_boot_integration.md#the-requests-context) says. To log the keys themselves, fill the MDC from them inside a step, as [Bridging to SLF4J MDC](#bridging-to-slf4j-mdc) shows.
 
 The starter runs a returned `IOPath` on the request's thread, where every binding and `ThreadLocal` is in place.
 

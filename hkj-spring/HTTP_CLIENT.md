@@ -107,14 +107,19 @@ signature, and sorted), so repeated builds produce byte-identical sources.
 | `EitherPath<E, T>` | `Right(body)` on 2xx, `Left(decoded)` on a 4xx/5xx envelope | Eager: the call runs when the method is invoked. |
 | `VTaskPath<Either<E, T>>` | the same `Either`, deferred on a virtual thread | Lazy: layer `timeout` / `withCircuitBreaker` on the returned path before running it. For retry, see [Retrying What Is Safe to Repeat](#retrying-what-is-safe-to-repeat). |
 | `MaybePath<T>` | `Just(body)` on 2xx, `Nothing` on 404 or empty body | Other failures propagate as the original exception. |
+| `EitherPath<E, Maybe<T>>`, `VTaskPath<Either<E, Maybe<T>>>` | `Right(Just(body))` on 2xx, `Right(Nothing)` on 404 or empty body, `Left(decoded)` on any other 4xx/5xx | For a lookup that can also fail with a typed error. The 404 is not decoded, unless the method has an `@OnStatus(404)`, which makes it a `Left`. A `Maybe<Unit>` holds `Unit.INSTANCE` on 2xx, whatever the body. |
 | `EitherPath<E, Unit>`, `VTaskPath<Either<E, Unit>>` | `Right(Unit.INSTANCE)` on 2xx, whatever the body | For an endpoint that sends no body. The native method returns `ResponseEntity<Void>`; declaring `Void`, or a wildcard or type variable bounded by `Void`, is a compile error. |
 | `MaybePath<Unit>` | `Just(Unit.INSTANCE)` on 2xx, whatever the body, `Nothing` on 404 | For an endpoint that sends no body and may answer 404. |
 | `EitherPath<Unit, T>`, `VTaskPath<Either<Unit, T>>` | `Left(Unit.INSTANCE)` on a 4xx/5xx, whatever the body | For an endpoint whose errors carry nothing, with the default decoder. Declaring `Void` as the error type, or in an `@OnStatus`, is a compile error. |
 
-A `Right` always holds a value, so `EitherPath<E, T>` and `VTaskPath<Either<E, T>>` refuse a 2xx
-response with no body: it propagates as an `EmptyResponseBodyException`, a `RestClientException`
+A `Right` always holds a value, so where `T` is not a `Maybe`, `EitherPath<E, T>` and
+`VTaskPath<Either<E, T>>` refuse a 2xx response with no body: it propagates as an `EmptyResponseBodyException`, a `RestClientException`
 that carries the response's status and headers. The request has already been made by then, so
 exclude that type from a retry policy that retries every throwable.
+
+Changing a method's `T` to `Maybe<T>` turns its 404 from a `Left` into `Nothing`, even where a
+variant of the error type declares 404 with `@ErrorStatus`, or `hkj.client.status-error-mappings`
+maps it. Only an `@OnStatus(404)` on the method keeps the `Left`.
 
 A cancelled call is not a typed error either: a `VTaskPath` method fails with an
 `InterruptedException` whose cause is the client's exception, so `handleError` and the other
@@ -134,11 +139,15 @@ HkjClientExchange.maybe(Supplier<ResponseEntity<T>>) → MaybePath<T>
 HkjClientExchange.eitherUnit(Supplier<? extends ResponseEntity<?>>, ResponseErrorDecoder<E>) → EitherPath<E, Unit>
 HkjClientExchange.eitherVTaskUnit(Supplier<? extends ResponseEntity<?>>, ResponseErrorDecoder<E>) → VTaskPath<Either<E, Unit>>
 HkjClientExchange.maybeUnit(Supplier<? extends ResponseEntity<?>>) → MaybePath<Unit>
+HkjClientExchange.maybeBody(Supplier<ResponseEntity<T>>) → Supplier<ResponseEntity<Maybe<T>>>
+HkjClientExchange.maybeUnitBody(Supplier<? extends ResponseEntity<?>>) → Supplier<ResponseEntity<Maybe<Unit>>>
+HkjClientExchange.nothingOn404(Supplier<ResponseEntity<Maybe<T>>>) → Supplier<ResponseEntity<Maybe<T>>>
 HkjClientExchange.vstream(Supplier<InputStream>, Class<T>, JsonMapper) → VStreamPath<T>
 ```
 
 The generated facade calls these for you; they are also usable directly when you want a translator
-without codegen.
+without codegen. The three that return a `Supplier` read a lookup's response as a `Maybe`, for
+`either` or `eitherVTask` to fold.
 
 ## Error Decoding
 
@@ -334,7 +343,8 @@ hkj:
 
 For each method, a configured status whose type is **assignable** to that method's declared error
 type decodes into the subtype; a non-assignable mapping or an unmapped status decodes as it would
-with no mapping. A class that cannot be resolved, `java.lang.Void` or a primitive such as `int` fails fast at startup, as does
+with no mapping. A mapping of 404 does not reach a method that returns a `Maybe` inside an `Either`,
+which reads a 404 as `Nothing`. A class that cannot be resolved, `java.lang.Void` or a primitive such as `int` fails fast at startup, as does
 a status outside 100 to 999. A status from 100 to 399 or from 600 to 999 is logged as a warning, by the
 rule for `@OnStatus`. Full key reference:
 [CONFIGURATION.md](CONFIGURATION.md#hkjclientstatus-error-mappings).
@@ -431,8 +441,9 @@ PayApi payments =
 
 - **The error rule reads every error of its type**, one of a subtype included, whatever the status.
 - **The `otherwise` rule reads the raw response where there is no such error to read.** That is a body
-  that does not decode, a method with another error type, or a `MaybePath` method. With no
-  `otherwise`, such a response is never repeated.
+  that does not decode, a method with another error type, a `MaybePath` method, or a 404 that means
+  `Nothing` to a method that returns a `Maybe` inside an `Either`. With no `otherwise`, such a
+  response is never repeated.
 - **The error an `@OnUndecodable` method gives is read like any other.**
 - **Allow for null components.** JSON of another shape can bind to a record, with nulls for what it
   lacks.

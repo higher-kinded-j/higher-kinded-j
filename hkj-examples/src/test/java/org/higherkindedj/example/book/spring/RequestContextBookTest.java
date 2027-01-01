@@ -11,7 +11,6 @@ import org.higherkindedj.hkt.vtask.VTask;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.slf4j.MDC;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,45 +19,47 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 /**
  * Holds what the Spring page's "The Request's Context" says about a thread-local: registered in a
- * bean, the MDC is carried while the application context is open, and Spring Security's {@code
- * getContext} makes a context on a thread that holds none.
+ * bean, one of the application's own is carried while the application context is open, and Spring
+ * Security's {@code getContext} makes a context on a thread that holds none.
  */
 @DisplayName("Spring Boot Integration: the request's context")
 class RequestContextBookTest {
 
+  /** The application's own thread-local, which holds an immutable value. */
+  static final ThreadLocal<String> TENANT = new ThreadLocal<>();
+
   @Configuration
-  static class MdcInForks {
-    // ANCHOR: mdc_bean
+  static class TenantInForks {
+    // ANCHOR: thread_local_bean
     // In any @Configuration class: Spring closes the registration with the context
     @Bean
-    ContextPropagation.Registration mdcInForks() {
-      return ContextPropagation.registerThreadLocal(
-          MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear);
+    ContextPropagation.Registration tenantInForks() {
+      return ContextPropagation.registerThreadLocal(TENANT);
     }
 
-    // ANCHOR_END: mdc_bean
+    // ANCHOR_END: thread_local_bean
   }
 
-  // The trace id a forked task's MDC holds
-  private static final VTask<String> TRACE_ID_IN_A_FORK =
+  // The tenant a forked task holds
+  private static final VTask<String> TENANT_IN_A_FORK =
       Par.map2(
-          VTask.of(() -> "" + MDC.get("traceId")),
+          VTask.of(() -> "" + TENANT.get()),
           VTask.succeed("held in a fork"),
-          (traceId, where) -> traceId);
+          (tenant, where) -> tenant);
 
   @Test
-  @DisplayName("the MDC, registered in a bean, reaches a fork until the context closes")
-  void theBeanCarriesTheMdcWhileTheContextIsOpen() {
-    MDC.put("traceId", "req-7");
+  @DisplayName("a thread-local, registered in a bean, reaches a fork until the context closes")
+  void theBeanCarriesTheThreadLocalWhileTheContextIsOpen() {
+    TENANT.set("acme");
     try {
       try (AnnotationConfigApplicationContext _ =
-          new AnnotationConfigApplicationContext(MdcInForks.class)) {
-        assertThat(TRACE_ID_IN_A_FORK.run()).isEqualTo("req-7");
+          new AnnotationConfigApplicationContext(TenantInForks.class)) {
+        assertThat(TENANT_IN_A_FORK.run()).isEqualTo("acme");
       }
 
-      assertThat(TRACE_ID_IN_A_FORK.run()).isEqualTo("null");
+      assertThat(TENANT_IN_A_FORK.run()).isEqualTo("null");
     } finally {
-      MDC.clear();
+      TENANT.remove();
     }
   }
 
