@@ -167,7 +167,7 @@ public class EitherOrBothPathReturnValueHandler implements BodyWritingHandler {
 
     eob.<Void>fold(
         warnings -> {
-          writeErrorResponse(warnings, response);
+          writeErrorResponse(warnings, returnType, response);
           return null;
         },
         value -> {
@@ -175,7 +175,7 @@ public class EitherOrBothPathReturnValueHandler implements BodyWritingHandler {
           return null;
         },
         (warnings, value) -> {
-          writeBothResponse(warnings, value, response, successStatus);
+          writeBothResponse(warnings, value, returnType, response, successStatus);
           return null;
         });
   }
@@ -190,7 +190,8 @@ public class EitherOrBothPathReturnValueHandler implements BodyWritingHandler {
     return null;
   }
 
-  private void writeErrorResponse(Object warnings, HttpServletResponse response) {
+  private void writeErrorResponse(
+      Object warnings, MethodParameter returnType, HttpServletResponse response) {
     try {
       // A one-shot Iterable Left would be exhausted by status resolution / header application and
       // reach the body writer empty; materialise it once (single values and re-traversable
@@ -211,7 +212,12 @@ public class EitherOrBothPathReturnValueHandler implements BodyWritingHandler {
       }
       JsonResponses.setJsonContentType(response);
 
-      Map<String, Object> errorBody = Map.of("success", false, "error", materialised);
+      Map<String, Object> errorBody =
+          Map.of(
+              "success",
+              false,
+              "error",
+              JsonResponses.errorTree(objectWriter, returnType, materialised));
       objectWriter.writeValue(response.getWriter(), errorBody);
     } catch (Exception e) {
       throw new RuntimeException("Failed to write error response", e);
@@ -231,11 +237,19 @@ public class EitherOrBothPathReturnValueHandler implements BodyWritingHandler {
   }
 
   private void writeBothResponse(
-      Object warnings, Object value, HttpServletResponse response, int status) {
+      Object warnings,
+      Object value,
+      MethodParameter returnType,
+      HttpServletResponse response,
+      int status) {
     try {
       response.setStatus(status);
       // Warnings are surfaced as a header so the success body stays the bare value.
-      writeWarnings(headerWriter.writeValueAsString(warnings), response);
+      Object materialised = JsonResponses.materialiseErrors(warnings);
+      writeWarnings(
+          headerWriter.writeValueAsString(
+              JsonResponses.errorTree(objectWriter, returnType, materialised)),
+          response);
       if (JsonResponses.hasSuccessBody(status, value)) {
         JsonResponses.setJsonContentType(response);
         objectWriter.writeValue(response.getWriter(), value);

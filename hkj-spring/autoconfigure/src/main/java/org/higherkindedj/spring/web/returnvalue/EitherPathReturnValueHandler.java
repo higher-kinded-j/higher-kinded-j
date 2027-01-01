@@ -339,7 +339,7 @@ public class EitherPathReturnValueHandler implements BodyWritingHandler {
     // Fold to HTTP response
     either.fold(
         error -> {
-          writeErrorResponse(error, response);
+          writeErrorResponse(error, returnType, response);
           return null;
         },
         value -> {
@@ -507,9 +507,11 @@ public class EitherPathReturnValueHandler implements BodyWritingHandler {
    * Writes an error (Left) value to the HTTP response.
    *
    * @param error the error value
+   * @param returnType the handler method's return type, which declares the error's type
    * @param response the HTTP response
    */
-  private void writeErrorResponse(Object error, HttpServletResponse response) {
+  private void writeErrorResponse(
+      Object error, MethodParameter returnType, HttpServletResponse response) {
     try {
       // A one-shot Iterable Left would be exhausted by status resolution / header application and
       // reach the body writer empty; materialise it once (single errors and re-traversable
@@ -523,7 +525,12 @@ public class EitherPathReturnValueHandler implements BodyWritingHandler {
       }
       JsonResponses.setJsonContentType(response);
 
-      Map<String, Object> errorBody = Map.of("success", false, "error", materialised);
+      Map<String, Object> errorBody =
+          Map.of(
+              "success",
+              false,
+              "error",
+              JsonResponses.errorTree(objectWriter, returnType, materialised));
       objectWriter.writeValue(response.getWriter(), errorBody);
     } catch (Exception e) {
       throw new RuntimeException("Failed to write error response", e);

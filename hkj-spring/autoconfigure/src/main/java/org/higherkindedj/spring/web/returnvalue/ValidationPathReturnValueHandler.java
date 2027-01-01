@@ -220,7 +220,7 @@ public class ValidationPathReturnValueHandler implements BodyWritingHandler {
     // Fold to HTTP response
     validated.fold(
         errors -> {
-          writeInvalidResponse(errors, response);
+          writeInvalidResponse(errors, returnType, response);
           return null;
         },
         value -> {
@@ -250,9 +250,11 @@ public class ValidationPathReturnValueHandler implements BodyWritingHandler {
    * Writes an invalid (errors) response to the HTTP response.
    *
    * @param errors the accumulated validation errors
+   * @param returnType the handler method's return type, which declares the errors' type
    * @param response the HTTP response
    */
-  private void writeInvalidResponse(Object errors, HttpServletResponse response) {
+  private void writeInvalidResponse(
+      Object errors, MethodParameter returnType, HttpServletResponse response) {
     try {
       // A one-shot Iterable (neither Collection nor NonEmptyList) would be exhausted by the first
       // of applyTo/countErrors/Jackson, dropping errors from the later passes. Materialise it once;
@@ -273,7 +275,10 @@ public class ValidationPathReturnValueHandler implements BodyWritingHandler {
       }
       JsonResponses.setJsonContentType(response);
 
-      Object renderedErrors = fieldErrorItems == null ? materialised : fieldErrorItems;
+      Object renderedErrors =
+          fieldErrorItems == null
+              ? JsonResponses.errorTree(objectWriter, returnType, materialised)
+              : fieldErrorItems;
       Map<String, Object> body =
           Map.of("valid", false, "errors", renderedErrors, "errorCount", errorCount);
 
