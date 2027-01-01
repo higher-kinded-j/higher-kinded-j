@@ -43,7 +43,7 @@ jackson = "3.1.9"
 jackson-databind-nullable = "0.2.12"
 
 # springdoc-openapi for hkj-spring-boot-openapi (compile and test only; an application brings its own).
-# From 3.2.1 it targets Spring Boot 4.2 and swagger-core 3 (Jackson 3); 3.2.0 was for Spring Boot 4.1
+# From 3.2.1 it targets Spring Boot 4.2 and swagger-core 3 (Jackson 3)
 springdoc = "3.3.1"
 
 # htmx for the hkj-spring-boot-thymeleaf showcase, served from its webjar (htmx 4 swaps a 4xx response)
