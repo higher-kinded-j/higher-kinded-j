@@ -706,6 +706,8 @@ With the default decoder, a `Unit` error type reads no body: every error respons
 
 An error record gets its HTTP status with `@JacksonInject(ClientErrorResponse.STATUS) int status`; the component may be an `int`, `Integer`, `long` or `HttpStatusCode`, and any other type fails the decode. Add `useInput = OptBoolean.FALSE` where the body has a property of that name: the response's status wins either way, but a body value that is not a number, as in `{"status":"error"}`, fails the decode without it. Only the client's decoder supplies the status, so a mapper that binds the record anywhere else, as in a `@JsonTest`, fails. Add `optional = OptBoolean.TRUE` with an `Integer` component, and that mapper reads the status from the JSON; or give it `injectableValues(new InjectableValues.Std().addValue(ClientErrorResponse.STATUS, 404))`.
 
+It gets the server's wait the same way, with `@JacksonInject(ClientErrorResponse.RETRY_AFTER) @Nullable Duration retryAfter`. Implement `RetryAfterHint` on the record, returning `Optional.ofNullable(retryAfter)`, and a retry reads it. The component is a `Duration` or an `Optional<Duration>`; any other type fails the decode of every response, with the header or without it. With no header, a `Duration` is null, or the value of a body property with its name, and an `Optional<Duration>` is empty. The wait is worked out once, as the error is decoded. Leave a type shared with the server alone, and copy `response.retryAfter()` in a custom decoder.
+
 ### Shared error types: `@ErrorStatus` picks the variant
 
 Where the client shares the server's sealed error type, do not restate its statuses in `@OnStatus`. A status that exactly one variant declares with `@ErrorStatus` decodes into that variant:
@@ -824,10 +826,13 @@ Either<ApiError, UserDto> result =
         .unsafeRun();
 ```
 
-Write a retry by hand around one call only to read a wait the body carries, and only around a call that is safe to repeat:
+Write a retry by hand around one call only where the copy's does not fit, such as one with a breaker inside it, and only around a call that is safe to repeat. Give its policy `delayFrom(HkjHttpClients::retryAfter)`, which reads a thrown failure and a decoded error alike. What it finds depends on how the error arrives:
 
-- **A body that decodes** becomes a `Left` carrying what the server sent, such as `MfaThrottledError(int retryAfterSeconds)`. Read its wait with the typed retry: `EitherPath.withRetry(() -> userClientApi.getUser(id), retryOn, delayHint, policy)` for an `EitherPath` method, or `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)` for a `VTaskPath<Either<E, T>>` one.
-- **A body that leaves the wait out** needs a custom decoder copying `ClientErrorResponse.retryAfter()` into the error. A JSON object body usually decodes, so a gateway's JSON 429 needs one too. For a body that cannot be decoded, an `@OnUndecodable` method can copy it.
+- **Spring's own exception**, from a `MaybePath` method (any error but a 404) or a stream as it opens. `RetryAfterHint::read` finds no wait there, so the retry would follow its backoff. A date is worked out when the retry asks.
+- **A `ResponseErrorDecodeException`**, for a body that cannot be decoded.
+- **A `Left` whose error asks for `ClientErrorResponse.RETRY_AFTER`**, as above, or otherwise implements `RetryAfterHint`. Any other `Left` gives it nothing, so the backoff decides.
+- **A wait in the body** comes back in the `Left`, as in `MfaThrottledError(int retryAfterSeconds)`. Read its wait with the typed retry: `EitherPath.withRetry(() -> userClientApi.getUser(id), retryOn, delayHint, policy)` for an `EitherPath` method, or `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)` for a `VTaskPath<Either<E, T>>` one.
+- **A JSON object body usually decodes**, so a gateway's JSON 429 is a `Left` too. Let its type ask for the wait, or copy `ClientErrorResponse.retryAfter()` into it in a custom decoder. For a body that cannot be decoded, an `@OnUndecodable` method can copy it.
 
 Consume an SSE endpoint with `HkjClientExchange.vstream(source, ElementType.class, jsonMapper)` -> `VStreamPath<T>` (draining it, a failure, or stopping early with `take(n)`, `headOption()` or `find(...)` closes the response).
 

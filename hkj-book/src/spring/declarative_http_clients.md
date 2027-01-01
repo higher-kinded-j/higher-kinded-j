@@ -314,6 +314,38 @@ Two settings of the annotation matter:
 - **`useInput = OptBoolean.FALSE` where the body has a `status` of its own.** The response's status is used either way. Jackson still reads the body's property, though, so one that is not a number, as in `{"status":"error"}`, fails the decode. With this setting Jackson does not read it.
 - **`optional = OptBoolean.TRUE` where anything but the client reads the record.** Only the client's decoder supplies the status, so any other mapper, such as a test's or a cache's, fails for want of it. With this setting that mapper reads the status from the JSON the record wrote. Type the component `Integer`, which is null where the JSON has none.
 
+### Asking for the `Retry-After` {#asking-for-the-retry-after}
+
+**The problem:** a 429 or a 503 can say how long to wait in its `Retry-After` header, and its JSON body rarely repeats it. The decoded error then has no wait to give a retry, or to show a user.
+
+**The solution:** the error record asks for it, as it asks for the status. Let the record implement `RetryAfterHint` too, and a retry can read it:
+
+<!-- verify -->
+```java
+record Busy(
+    String message,
+    @JacksonInject(ClientErrorResponse.RETRY_AFTER) @Nullable Duration retryAfter)
+    implements RetryAfterHint {
+
+  @Override
+  public Optional<Duration> retryAfterHint() {
+    return Optional.ofNullable(retryAfter);
+  }
+}
+```
+
+The component is a `Duration` or an `Optional<Duration>`. Any other type fails the decode of every response, with the header or without it, so your first test shows the mistake. The two differ where the response has no header:
+
+| The response | A `Duration` is | An `Optional<Duration>` holds |
+|---|---|---|
+| Has the header | The header's wait | The header's wait |
+| Has no header | null | Nothing |
+| Has no header, but a body property with the component's name | The body's value | Nothing |
+
+- **The wait is worked out once, as the error is decoded.** A header can hold a date. The component is then the time that was left at that moment, and it does not count down.
+- **`useInput` and `optional` do here what they do for the status.** A body property that is not a duration, as in `{"retryAfter":"soon"}`, fails the decode unless `useInput` is `FALSE`. Put `optional` on a `Duration`: an `Optional<Duration>` is null where another mapper finds no value.
+- **An error type shared with the server is better left alone.** To ask, it would need Jackson's annotation and the client module. Copy the wait in a [custom decoder](#3-wholesale-a-custom-decoder-bean) instead.
+
 Without type information, the response's status can pick the subtype, as the next section shows.
 
 ### When the status picks the variant {#status-picks-the-variant}
@@ -654,14 +686,36 @@ Either<ApiError, UserDto> result =
         .unsafeRun();
 ```
 
-A copy from [`withRetry`](#retrying-what-is-safe-to-repeat) whose policy is given `delayFrom(RetryAfterHint::read)` waits as any response it repeats asks, whatever its body. Write a retry around one call yourself only to read a wait the body carries, and only around a call that is safe to repeat.
+A copy from [`withRetry`](#retrying-what-is-safe-to-repeat) whose policy is given `delayFrom(RetryAfterHint::read)` waits as any response it repeats asks, whatever its body. Write a retry around one call yourself only where the copy's does not fit, such as one with a breaker inside it, and only around a call that is safe to repeat. Give its policy `HkjHttpClients::retryAfter`, which reads a thrown failure and a decoded error alike:
 
-The wait usually comes back in the error itself. A server error such as [`MfaThrottledError(int retryAfterSeconds)`](spring_boot_integration.md#response-header-injection) sends it in the body, beside the header. The typed retry takes any function from the error to its wait, as [A Wait the Typed Error Carries](../resilience/retry.md#a-wait-the-typed-error-carries) shows:
+<!-- verify -->
+```java
+RetryPolicy asTheServerAsks = policy.delayFrom(HkjHttpClients::retryAfter);
+
+MaybePath<UserDto> found =
+    Retry.execute(asTheServerAsks, () -> directoryApi.find("42"));
+
+EitherPath<Busy, UserDto> looked =
+    EitherPath.withRetry(() -> directoryApi.look("42"), _ -> true, asTheServerAsks);
+```
+
+Your retry sees a response after the client has read it. So where the wait is depends on how the response reaches you:
+
+| The error response | Reaches your retry as | `HkjHttpClients::retryAfter` reads |
+|---|---|---|
+| To a `MaybePath` method, except a 404, or as a [stream](#streaming-with-vstreampath) opens | Spring's own exception | Its `Retry-After`, where `RetryAfterHint::read` finds no wait |
+| With a body that cannot be decoded | `ResponseErrorDecodeException` | Its `Retry-After` |
+| Decoded into an error that [asks for the `Retry-After`](#asking-for-the-retry-after) | A `Left` | The wait it was given |
+| Decoded into any other error | A `Left` | The wait its own `RetryAfterHint` gives; with none, the backoff decides |
+
+The function works a date out when the retry asks. A decoded error, and a `ResponseErrorDecodeException`, hold the time that was left when the response was decoded. Around one call, the two are moments apart.
+
+An error can also carry the wait in its body. A server error such as [`MfaThrottledError(int retryAfterSeconds)`](spring_boot_integration.md#response-header-injection) sends it there, beside the header. The typed retry takes any function from the error to its wait, as [A Wait the Typed Error Carries](../resilience/retry.md#a-wait-the-typed-error-carries) shows:
 
 - **An `EitherPath` method's call goes in the static form.** Write `EitherPath.withRetry(() -> call, retryOn, delayHint, policy)`.
 - **A `VTaskPath<Either<E, T>>` method's result becomes a `VResultPath` first.** Write `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)`.
 
-An error whose body leaves the wait out needs a custom decoder, which copies `ClientErrorResponse.retryAfter()` into it. For a body that cannot be decoded, an [`@OnUndecodable`](#undecodable-bodies) method can copy it.
+Where the body leaves the wait out and the error type cannot ask for it, a custom decoder copies `ClientErrorResponse.retryAfter()` into the error. For a body that cannot be decoded, an [`@OnUndecodable`](#undecodable-bodies) method can copy it.
 
 ~~~admonish info title="Hands-On Learning"
 The runnable [end-to-end test](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/client-example/src/test/java/org/higherkindedj/spring/clientexample/UserClientApiEndToEndTest.java) drives the generated client against a `MockRestServiceServer`: a 200 becomes `Right`, a 404 envelope becomes `Left(ApiError)`, and the deferred `create` posts a body and yields `Right` when run. An empty 401 becomes a `Left` too, and a 502 page still throws. The [retry test](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/client-example/src/test/java/org/higherkindedj/spring/clientexample/UserClientApiWithRetryTest.java) gives the same client to `HkjHttpClients.withRetry`, and counts the requests: its GET is repeated after a 503, and its POST is sent once.

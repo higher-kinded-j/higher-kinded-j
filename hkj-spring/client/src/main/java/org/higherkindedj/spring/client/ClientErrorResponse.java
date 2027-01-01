@@ -54,6 +54,44 @@ public record ClientErrorResponse(
   public static final String STATUS = "hkj.client.status";
 
   /**
+   * The id under which {@link JsonResponseErrorDecoder} offers the response's {@code Retry-After}
+   * to the error type it binds. A record component that asks for it by this id is given the wait
+   * the server sent, which a retry of your own around the call can then read:
+   *
+   * <pre>{@code
+   * record Busy(
+   *     String message,
+   *     @JacksonInject(ClientErrorResponse.RETRY_AFTER) @Nullable Duration retryAfter)
+   *     implements RetryAfterHint {
+   *   @Override
+   *   public Optional<Duration> retryAfterHint() {
+   *     return Optional.ofNullable(retryAfter);
+   *   }
+   * }
+   * }</pre>
+   *
+   * <p>The component is a {@code Duration}, or an {@code Optional<Duration>}. Where the response
+   * has no {@code Retry-After}, the first is null and the second is empty. A component of any other
+   * type fails the decode of every response, with the header or without it, so that the first test
+   * shows the mistake.
+   *
+   * <p>The wait is what {@link #retryAfter()} gives when the error is decoded, and it stands still
+   * from then: a date is resolved once.
+   *
+   * <p>The header is used even where the body has a property under the component's name. Where
+   * there is no header, a {@code Duration} takes that property's value, and an {@code
+   * Optional<Duration>} stays empty. Jackson reads the property either way, so one that is not a
+   * duration, as in {@code {"retryAfter":"soon"}}, fails the decode. Add {@code useInput =
+   * OptBoolean.FALSE} so that Jackson does not read it.
+   *
+   * <p>Only that decoder offers it, as with {@link #STATUS}, so a mapper that binds the record
+   * anywhere else fails for want of it. Add {@code optional = OptBoolean.TRUE} to a {@code
+   * Duration}, and such a mapper reads the wait from the JSON, and gives null where the JSON has
+   * none.
+   */
+  public static final String RETRY_AFTER = "hkj.client.retry-after";
+
+  /**
    * Canonical constructor; headers are snapshotted then wrapped read-only so the record is deeply
    * immutable and unaffected by later mutation of the caller's {@link HttpHeaders} instance.
    */
@@ -81,12 +119,18 @@ public record ClientErrorResponse(
    * {@code "Wed, 21 Oct 2026 07:28:00 GMT"}), the latter resolved against the current time and
    * never negative. The default decoder keeps it on the {@link ResponseErrorDecodeException} it
    * raises for a body it cannot decode, which a {@code RetryPolicy} given {@code
-   * delayFrom(RetryAfterHint::read)} reads. A custom {@link ResponseErrorDecoder} can copy it into
-   * the typed error, for a railway-aware {@code withRetry} to read.
+   * delayFrom(RetryAfterHint::read)} reads. An error type asks that decoder for it with {@link
+   * #RETRY_AFTER}, and a custom {@link ResponseErrorDecoder} can copy it into the typed error, for
+   * a railway-aware {@code withRetry} to read.
    *
    * @return the retry-after duration, or empty when the header is absent or unparseable
    */
   public Optional<Duration> retryAfter() {
+    return retryAfterIn(headers);
+  }
+
+  /** The {@code Retry-After} in a response's headers, as {@link #retryAfter()} reads it. */
+  static Optional<Duration> retryAfterIn(@Nullable HttpHeaders headers) {
     return parseRetryAfter(headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER));
   }
 

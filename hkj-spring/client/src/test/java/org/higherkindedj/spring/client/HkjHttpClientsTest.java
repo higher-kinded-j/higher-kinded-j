@@ -17,13 +17,22 @@ import java.lang.reflect.Proxy;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
+import java.time.Duration;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Predicate;
+import org.higherkindedj.hkt.resilience.RetryAfterHint;
+import org.higherkindedj.hkt.resilience.RetryEvent;
+import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.spring.client.ExchangeRetryTest.Exchange;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
@@ -288,6 +297,118 @@ class HkjHttpClientsTest {
 
       assertThat(HkjHttpClients.neverSent(new ResourceAccessException("I/O error", interrupted)))
           .isFalse();
+    }
+  }
+
+  @Nested
+  @DisplayName("retryAfter")
+  class RetryAfter {
+
+    /** An application's own exception, which names a wait the header does not. */
+    private static final class Limited extends RestClientResponseException
+        implements RetryAfterHint {
+
+      private final Optional<Duration> hint;
+
+      Limited(Optional<Duration> hint, RestClientResponseException response) {
+        super("limited", 429, "Too Many Requests", response.getResponseHeaders(), null, null);
+        this.hint = hint;
+      }
+
+      @Override
+      public Optional<Duration> retryAfterHint() {
+        return hint;
+      }
+    }
+
+    @Test
+    @DisplayName("reads the Retry-After of an error response Spring threw")
+    void readsAResponse() {
+      assertThat(HkjHttpClients.retryAfter(response(HttpStatus.TOO_MANY_REQUESTS, "30")))
+          .contains(Duration.ofSeconds(30));
+    }
+
+    @Test
+    @DisplayName("resolves a date when it is asked, and never to a negative wait")
+    void resolvesADate() {
+      String nextHour =
+          DateTimeFormatter.RFC_1123_DATE_TIME.format(
+              ZonedDateTime.now(ZoneOffset.UTC).plusHours(1));
+
+      assertThat(HkjHttpClients.retryAfter(response(HttpStatus.SERVICE_UNAVAILABLE, nextHour)))
+          .hasValueSatisfying(
+              wait ->
+                  assertThat(wait).isBetween(Duration.ofSeconds(3540), Duration.ofSeconds(3600)));
+      assertThat(
+              HkjHttpClients.retryAfter(
+                  response(HttpStatus.SERVICE_UNAVAILABLE, "Wed, 21 Oct 2015 07:28:00 GMT")))
+          .contains(Duration.ZERO);
+    }
+
+    @Test
+    @DisplayName("is empty for a response with no Retry-After, or with no headers")
+    void emptyWithoutTheHeader() {
+      assertThat(HkjHttpClients.retryAfter(response(HttpStatus.SERVICE_UNAVAILABLE, ""))).isEmpty();
+      assertThat(
+              HkjHttpClients.retryAfter(
+                  new RestClientResponseException("none", 503, "none", null, null, null)))
+          .isEmpty();
+    }
+
+    @Test
+    @DisplayName("reads what RetryAfterHint.read reads, a thrown failure or a decoded error")
+    void readsAHint() {
+      HttpHeaders headers = new HttpHeaders();
+      headers.add(HttpHeaders.RETRY_AFTER, "12");
+      ClientErrorResponse page = new ClientErrorResponse(HttpStatus.BAD_GATEWAY, "<html>", headers);
+      RetryAfterHint error = () -> Optional.of(Duration.ofSeconds(7));
+
+      assertThat(HkjHttpClients.retryAfter(new ResponseErrorDecodeException(page, null)))
+          .contains(Duration.ofSeconds(12));
+      assertThat(HkjHttpClients.retryAfter(error)).contains(Duration.ofSeconds(7));
+      assertThat(HkjHttpClients.retryAfter(new IOException("reset"))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("reads an exception's own hint before its header")
+    void anOwnHintComesFirst() {
+      RestClientResponseException asks30 = response(HttpStatus.TOO_MANY_REQUESTS, "30");
+
+      assertThat(HkjHttpClients.retryAfter(new Limited(Optional.of(Duration.ofSeconds(7)), asks30)))
+          .contains(Duration.ofSeconds(7));
+      assertThat(HkjHttpClients.retryAfter(new Limited(Optional.empty(), asks30)))
+          .contains(Duration.ofSeconds(30));
+    }
+
+    @Test
+    @DisplayName("gives a copy's policy the wait of a response the copy selected")
+    void readsASelectedResponse() {
+      Exchange exchange = new Exchange(response(HttpStatus.SERVICE_UNAVAILABLE, "30"));
+      List<RetryEvent> events = new ArrayList<>();
+      RetryPolicy policy =
+          THREE_TIMES
+              .delayFrom(HkjHttpClients::retryAfter)
+              .withMaxDelay(Duration.ofMillis(1))
+              .onRetry(events::add);
+
+      assertThat(ExchangeRetry.of(UNAVAILABLE, policy).repeating(exchange).get())
+          .isEqualTo("answer");
+      assertThat(events)
+          .singleElement()
+          .satisfies(
+              event -> {
+                assertThat(event.delaySource()).isEqualTo(RetryEvent.DelaySource.HINT);
+                assertThat(HkjHttpClients.retryAfter(event.lastException()))
+                    .contains(Duration.ofSeconds(30));
+              });
+    }
+
+    @Test
+    @DisplayName("refuses a null value")
+    void refusesNull() {
+      assertThatThrownBy(() -> HkjHttpClients.retryAfter(null))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("value must not be null");
     }
   }
 

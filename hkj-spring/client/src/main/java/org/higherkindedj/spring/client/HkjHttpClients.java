@@ -6,13 +6,17 @@ import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.net.ConnectException;
 import java.net.UnknownHostException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientResponseException;
 
 /**
  * Retry for a generated {@link HkjHttpClient} client, applied to the calls that are safe to repeat.
@@ -256,6 +260,32 @@ public final class HkjHttpClients {
                     cause instanceof ResourceAccessException
                         || cause instanceof IOException
                         || isNamed(cause, NETTY_TIMEOUT));
+  }
+
+  /**
+   * The wait that a failure, or a decoded error, asks for before the call is sent again. It is a
+   * hint function for a retry of your own around one call, {@code
+   * delayFrom(HkjHttpClients::retryAfter)}.
+   *
+   * <p>It reads what {@link RetryAfterHint#read} reads, and also the {@code Retry-After} of an
+   * error response that Spring throws as a {@link RestClientResponseException}. A {@code MaybePath}
+   * method throws that for every error response but a 404, and a stream's source throws it as the
+   * stream opens. A policy given {@code RetryAfterHint::read} finds no wait there, and follows its
+   * backoff.
+   *
+   * <p>A {@code Retry-After} that is a date is resolved against the time this is called, which is
+   * when the retry asks. A copy from {@code withRetry} reads the header for itself, given either
+   * function.
+   *
+   * @param value the failure or the decoded error to read; must not be null
+   * @return the wait, or empty when {@code value} asks for none
+   * @throws NullPointerException if value is null, or is a {@link RetryAfterHint} that returns null
+   */
+  public static Optional<Duration> retryAfter(Object value) {
+    Optional<Duration> hint = RetryAfterHint.read(value);
+    return hint.isEmpty() && value instanceof RestClientResponseException response
+        ? ClientErrorResponse.retryAfterIn(response.getResponseHeaders())
+        : hint;
   }
 
   /**

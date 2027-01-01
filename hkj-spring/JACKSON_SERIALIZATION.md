@@ -279,7 +279,8 @@ A `Unit` error type needs nothing, since the default decoder reads no body for i
 **An error that needs its HTTP status** asks Jackson for it, since the body rarely says. The decoder
 offers it as an injectable value: `@JacksonInject(ClientErrorResponse.STATUS) int status`. Add
 `optional = OptBoolean.TRUE`, with an `Integer` component, where another mapper reads the record
-too: only the client's decoder has the value. See the
+too: only the client's decoder has the value. It offers the response's `Retry-After` the same way,
+as `ClientErrorResponse.RETRY_AFTER`, to a `Duration` or an `Optional<Duration>`. See the
 [HTTP Client Reference](HTTP_CLIENT.md#error-decoding).
 
 Which type the body decodes into is the method's declared error type, narrowed by any `@OnStatus`

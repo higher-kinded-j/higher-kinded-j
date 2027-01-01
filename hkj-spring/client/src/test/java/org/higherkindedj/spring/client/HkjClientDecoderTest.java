@@ -14,10 +14,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.higherkindedj.hkt.Unit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -29,6 +32,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import tools.jackson.databind.InjectableValues;
+import tools.jackson.databind.exc.InvalidDefinitionException;
 import tools.jackson.databind.exc.MissingInjectableValueException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -295,11 +299,169 @@ class HkjClientDecoderTest {
     void survivesASnapshot() {
       JsonMapper given =
           JsonMapper.builder()
-              .injectableValues(new JsonResponseErrorDecoder.StatusBeside(null, 410))
+              .injectableValues(new JsonResponseErrorDecoder.ResponseBeside(null, gone("{}")))
               .build();
 
       assertThat(given.readValue("{\"message\":\"m\"}", OrderError.class))
           .isEqualTo(new OrderError(410, "m"));
+    }
+  }
+
+  @Nested
+  @DisplayName("JsonResponseErrorDecoder for an error that asks for the Retry-After")
+  class InjectedRetryAfter {
+
+    record Limited(
+        String message, @JacksonInject(ClientErrorResponse.RETRY_AFTER) Duration retryAfter) {}
+
+    record MaybeLimited(
+        String message,
+        @JacksonInject(ClientErrorResponse.RETRY_AFTER) Optional<Duration> retryAfter) {}
+
+    /** A body with a wait of its own, which Jackson is told not to read. */
+    record HeaderOnly(
+        String message,
+        @JacksonInject(value = ClientErrorResponse.RETRY_AFTER, useInput = OptBoolean.FALSE)
+            Duration retryAfter) {}
+
+    /** A wait that a mapper with no value for the id reads from the JSON. */
+    record Shared(
+        String message,
+        @JacksonInject(value = ClientErrorResponse.RETRY_AFTER, optional = OptBoolean.TRUE)
+            Duration retryAfter) {}
+
+    record Everything(
+        @JacksonInject(ClientErrorResponse.STATUS) int status,
+        @JacksonInject(ClientErrorResponse.RETRY_AFTER) Duration retryAfter,
+        @JacksonInject("tenant") String tenant,
+        String message) {}
+
+    record AsSeconds(
+        @JacksonInject(ClientErrorResponse.RETRY_AFTER) Long retryAfter, String message) {}
+
+    record AsInstant(
+        @JacksonInject(ClientErrorResponse.RETRY_AFTER) Instant retryAfter, String message) {}
+
+    record AsObject(
+        @JacksonInject(ClientErrorResponse.RETRY_AFTER) Object retryAfter, String message) {}
+
+    record AsOptionalSeconds(
+        @JacksonInject(ClientErrorResponse.RETRY_AFTER) Optional<Long> retryAfter,
+        String message) {}
+
+    private static final Duration THIRTY_SECONDS = Duration.ofSeconds(30);
+
+    private static ClientErrorResponse limited(String error, String retryAfter) {
+      HttpHeaders headers = new HttpHeaders();
+      if (!retryAfter.isEmpty()) {
+        headers.add(HttpHeaders.RETRY_AFTER, retryAfter);
+      }
+      return new ClientErrorResponse(
+          HttpStatus.TOO_MANY_REQUESTS, "{\"success\":false,\"error\":" + error + "}", headers);
+    }
+
+    private <E> E decode(Class<E> errorType, String error, String retryAfter) {
+      return new JsonResponseErrorDecoder<>(mapper, errorType).decode(limited(error, retryAfter));
+    }
+
+    @Test
+    @DisplayName("gives the header's wait to a Duration, and to an Optional<Duration>")
+    void givesTheHeadersWait() {
+      assertThat(decode(Limited.class, "{\"message\":\"m\"}", "30"))
+          .isEqualTo(new Limited("m", THIRTY_SECONDS));
+      assertThat(decode(MaybeLimited.class, "{\"message\":\"m\"}", "30"))
+          .isEqualTo(new MaybeLimited("m", Optional.of(THIRTY_SECONDS)));
+    }
+
+    @Test
+    @DisplayName("gives null and an empty Optional where there is no header, or none it can read")
+    void givesNoneWithoutTheHeader() {
+      for (String none : List.of("", "soon")) {
+        assertThat(decode(Limited.class, "{\"message\":\"m\"}", none))
+            .isEqualTo(new Limited("m", null));
+        assertThat(decode(MaybeLimited.class, "{\"message\":\"m\"}", none))
+            .isEqualTo(new MaybeLimited("m", Optional.empty()));
+      }
+    }
+
+    @Test
+    @DisplayName("resolves a date once, when the error is decoded")
+    void resolvesADate() {
+      String nextHour =
+          DateTimeFormatter.RFC_1123_DATE_TIME.format(
+              ZonedDateTime.now(ZoneOffset.UTC).plusHours(1));
+
+      assertThat(decode(Limited.class, "{\"message\":\"m\"}", nextHour).retryAfter())
+          .isBetween(Duration.ofSeconds(3540), Duration.ofSeconds(3600));
+    }
+
+    @Test
+    @DisplayName("wins over the body's own, which only a Duration takes where there is no header")
+    void aBodyPropertyOfTheSameName() {
+      String error = "{\"message\":\"m\",\"retryAfter\":5}";
+
+      assertThat(decode(Limited.class, error, "30").retryAfter()).isEqualTo(THIRTY_SECONDS);
+      assertThat(decode(MaybeLimited.class, error, "30").retryAfter()).contains(THIRTY_SECONDS);
+      assertThat(decode(Limited.class, error, "").retryAfter()).isEqualTo(Duration.ofSeconds(5));
+      assertThat(decode(MaybeLimited.class, error, "").retryAfter()).isEmpty();
+      assertThat(decode(HeaderOnly.class, error, "").retryAfter()).isNull();
+    }
+
+    @Test
+    @DisplayName("a body property that is no duration fails the decode, unless useInput is FALSE")
+    void aBodyPropertyThatIsNoDuration() {
+      String error = "{\"message\":\"m\",\"retryAfter\":\"soon\"}";
+
+      for (Class<?> read : List.of(Limited.class, MaybeLimited.class)) {
+        assertThatThrownBy(() -> decode(read, error, "30"))
+            .isInstanceOf(ResponseErrorDecodeException.class);
+      }
+      assertThat(decode(HeaderOnly.class, error, "30"))
+          .isEqualTo(new HeaderOnly("m", THIRTY_SECONDS));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        classes = {AsSeconds.class, AsInstant.class, AsObject.class, AsOptionalSeconds.class})
+    @DisplayName("refuses a component of any other type, with the header or without it")
+    void refusesAnyOtherType(Class<?> errorType) {
+      for (String retryAfter : List.of("30", "")) {
+        assertThatThrownBy(() -> decode(errorType, "{\"message\":\"m\"}", retryAfter))
+            .isInstanceOf(ResponseErrorDecodeException.class)
+            .cause()
+            .isInstanceOf(InvalidDefinitionException.class)
+            .hasMessageContaining(
+                "'retryAfter' asks for ClientErrorResponse.RETRY_AFTER, which is a Duration or an"
+                    + " Optional<Duration>, not a java.");
+      }
+    }
+
+    @Test
+    @DisplayName("is offered beside the status, and the mapper's own injectable values")
+    void besideTheOthers() {
+      JsonMapper withTenant =
+          JsonMapper.builder()
+              .injectableValues(new InjectableValues.Std().addValue("tenant", "acme"))
+              .build();
+
+      assertThat(
+              new JsonResponseErrorDecoder<>(withTenant, Everything.class)
+                  .decode(limited("{\"message\":\"m\"}", "30")))
+          .isEqualTo(new Everything(429, THIRTY_SECONDS, "acme", "m"));
+    }
+
+    @Test
+    @DisplayName("another mapper has none to give, and with optional TRUE reads what was written")
+    void anotherMapper() {
+      assertThatThrownBy(() -> mapper.readValue("{\"message\":\"m\"}", Limited.class))
+          .isInstanceOf(MissingInjectableValueException.class);
+
+      Shared decoded = decode(Shared.class, "{\"message\":\"m\"}", "30");
+      assertThat(decoded).isEqualTo(new Shared("m", THIRTY_SECONDS));
+      assertThat(mapper.readValue(mapper.writeValueAsString(decoded), Shared.class))
+          .isEqualTo(decoded);
+      assertThat(mapper.readValue("{\"message\":\"m\"}", Shared.class))
+          .isEqualTo(new Shared("m", null));
     }
   }
 
