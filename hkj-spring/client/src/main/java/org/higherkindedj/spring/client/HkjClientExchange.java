@@ -17,6 +17,7 @@ import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VStreamPath;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.jspecify.annotations.Nullable;
@@ -54,7 +55,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <p><b>Empty bodies.</b> A {@code Right} always holds a value, so {@link #either} and {@link
  * #eitherVTask} treat a 2xx response with no body as a fault in the exchange, like an undecodable
  * body: it propagates as an {@link EmptyResponseBodyException}, after the request has been made.
- * Declare {@code MaybePath<T>} where the body may be missing, and use {@link #eitherUnit}, {@link
+ * Declare {@code MaybePath<T>} where the body may be missing, or give the call to {@link
+ * #maybeBody} first where it may also fail with a typed error, and use {@link #eitherUnit}, {@link
  * #eitherVTaskUnit} or {@link #maybeUnit} where the endpoint sends none.
  */
 public final class HkjClientExchange {
@@ -74,7 +76,8 @@ public final class HkjClientExchange {
    * Folds a blocking HTTP call into an {@link EitherPath}: 2xx → {@code Right(body)}, 4xx/5xx →
    * {@code Left(decoded error)}. A {@code Right} always holds a value, so a 2xx response with no
    * body throws an {@link EmptyResponseBodyException}. For an endpoint that sends no body, use
-   * {@link #eitherUnit}; for one whose body may be missing, {@link #maybe}.
+   * {@link #eitherUnit}; for one whose body may be missing, {@link #maybe}, or give the call to
+   * {@link #maybeBody} first.
    *
    * @param call performs the HTTP call and returns the response entity
    * @param decoder decodes a failed response into a typed error
@@ -123,7 +126,8 @@ public final class HkjClientExchange {
    *
    * <p>A {@code Right} always holds a value, so a 2xx response with no body fails the task with an
    * {@link EmptyResponseBodyException}. For an endpoint that sends no body, use {@link
-   * #eitherVTaskUnit}.
+   * #eitherVTaskUnit}; for one whose body may be missing, give the call to {@link #maybeBody}
+   * first.
    *
    * <p>A cancelled call, one that fails with the thread's interrupt status set or with a failure
    * that reports an interrupt, fails the task with an {@link InterruptedException} whose cause is
@@ -199,7 +203,7 @@ public final class HkjClientExchange {
       // Path.maybe folds null (an empty 2xx body) to Nothing and a present body to Just.
       return Path.maybe(call.get().getBody());
     } catch (RestClientResponseException ex) {
-      if (ex.getStatusCode().value() == 404) {
+      if (isNotFound(ex)) {
         return Path.nothing();
       }
       throw ex;
@@ -219,11 +223,64 @@ public final class HkjClientExchange {
       call.get();
       return Path.just(Unit.INSTANCE);
     } catch (RestClientResponseException ex) {
-      if (ex.getStatusCode().value() == 404) {
+      if (isNotFound(ex)) {
         return Path.nothing();
       }
       throw ex;
     }
+  }
+
+  /**
+   * Reads the body of an HTTP call as a {@link Maybe}, for a lookup that can also fail with a typed
+   * error: 2xx with a body → {@code Just(body)}, and an empty 2xx body → {@code Nothing}. An error
+   * response propagates as it is. Give the call this returns to {@link #either} or {@link
+   * #eitherVTask}, by way of {@link #nothingOn404} where a 404 finds nothing too.
+   *
+   * @param call performs the HTTP call and returns the response entity
+   * @param <T> the success body type
+   * @return a call whose response holds the {@code Maybe}
+   */
+  public static <T> Supplier<ResponseEntity<Maybe<T>>> maybeBody(Supplier<ResponseEntity<T>> call) {
+    return () -> {
+      ResponseEntity<T> response = call.get();
+      return withBody(response, Maybe.fromNullable(response.getBody()));
+    };
+  }
+
+  /**
+   * Reads the outcome of an HTTP call to an endpoint that sends no body as a {@link Maybe}, as
+   * {@link #maybeBody} does for one that sends a body: 2xx → {@code Just(Unit.INSTANCE)}, whatever
+   * the body.
+   *
+   * @param call performs the HTTP call and returns the response entity
+   * @return a call whose response holds the {@code Maybe}
+   */
+  public static Supplier<ResponseEntity<Maybe<Unit>>> maybeUnitBody(
+      Supplier<? extends ResponseEntity<?>> call) {
+    return () -> withBody(call.get(), Maybe.just(Unit.INSTANCE));
+  }
+
+  /**
+   * Reads a 404 as finding nothing, for a call that {@link #maybeBody} or {@link #maybeUnitBody}
+   * gave: 404 → {@code Nothing}, whatever the body, which is not decoded. Any other error response
+   * propagates as it is.
+   *
+   * @param call performs the HTTP call and returns the response that holds the {@code Maybe}
+   * @param <T> the success body type
+   * @return a call whose response holds {@code Nothing} where the server answers 404
+   */
+  public static <T> Supplier<ResponseEntity<Maybe<T>>> nothingOn404(
+      Supplier<ResponseEntity<Maybe<T>>> call) {
+    return () -> {
+      try {
+        return call.get();
+      } catch (RestClientResponseException ex) {
+        if (isNotFound(ex)) {
+          return new ResponseEntity<>(Maybe.nothing(), ex.getStatusCode());
+        }
+        throw ex;
+      }
+    };
   }
 
   /**
@@ -407,6 +464,14 @@ public final class HkjClientExchange {
   static <E> E decoded(ResponseErrorDecoder<E> decoder, RestClientResponseException ex) {
     return Objects.requireNonNull(
         decoder.decode(toErrorResponse(ex)), "ResponseErrorDecoder returned null");
+  }
+
+  private static <T> ResponseEntity<T> withBody(ResponseEntity<?> response, T body) {
+    return new ResponseEntity<>(body, response.getHeaders(), response.getStatusCode());
+  }
+
+  static boolean isNotFound(RestClientResponseException response) {
+    return response.getStatusCode().value() == 404;
   }
 
   static ClientErrorResponse toErrorResponse(RestClientResponseException ex) {
