@@ -742,7 +742,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       List<StatusOverride> overrides = decoding.overrides();
       builder.addField(
           FieldSpec.builder(
-                  ParameterizedTypeName.get(RESPONSE_ERROR_DECODER, rawClass(error)),
+                  ParameterizedTypeName.get(RESPONSE_ERROR_DECODER, rawClass(iface, error)),
                   fieldName,
                   Modifier.PRIVATE,
                   Modifier.FINAL)
@@ -757,7 +757,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       }
       constructorDrawn.addAll(
           Deprecations.drawnBy(decoding.fallback().stream().map(Fallback::method), elements));
-      constructor.addStatement("this.$L = $L", fieldName, decoderExpression(error, decoding));
+      constructor.addStatement(
+          "this.$L = $L", fieldName, decoderExpression(iface, error, decoding));
       copy.addStatement("this.$L = client.$L", fieldName, fieldName);
       decoderFields.add(fieldName);
     }
@@ -900,16 +901,18 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * chain when the method carries {@link org.higherkindedj.spring.client.OnStatus} overrides. The
    * error type's {@link Fallback}, where it has one, wraps the whole of either.
    */
-  private static CodeBlock decoderExpression(TypeMirror error, ErrorDecoding decoding) {
-    CodeBlock decoder = dispatchExpression(error, decoding.overrides());
+  private CodeBlock decoderExpression(TypeElement iface, TypeMirror error, ErrorDecoding decoding) {
+    CodeBlock decoder = dispatchExpression(iface, error, decoding.overrides());
     return decoding
         .fallback()
-        .map(fallback -> CodeBlock.join(List.of(decoder, fallback.call(rawClass(error))), ""))
+        .map(
+            fallback -> CodeBlock.join(List.of(decoder, fallback.call(rawClass(iface, error))), ""))
         .orElse(decoder);
   }
 
-  private static CodeBlock dispatchExpression(TypeMirror error, List<StatusOverride> overrides) {
-    ClassName errorRaw = rawClass(error);
+  private CodeBlock dispatchExpression(
+      TypeElement iface, TypeMirror error, List<StatusOverride> overrides) {
+    ClassName errorRaw = rawClass(iface, error);
     if (overrides.isEmpty()) {
       return CodeBlock.of("decoderFactory.create($T.class)", errorRaw);
     }
@@ -921,7 +924,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                 errorRaw,
                 errorRaw);
     for (StatusOverride override : overrides) {
-      builder.add(".on($L, $T.class)", override.status(), rawClass(override.errorType()));
+      builder.add(".on($L, $T.class)", override.status(), rawClass(iface, override.errorType()));
     }
     return builder.add(".build()").build();
   }
@@ -2223,14 +2226,11 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /**
    * The raw {@link ClassName} of an error type, for use in {@code decoderFactory.create(E.class)}.
    */
-  private static ClassName rawClass(TypeMirror error) {
+  private ClassName rawClass(TypeElement iface, TypeMirror error) {
     // Not TypeNames.typeNameOf: this name is emitted as a class literal, and `@Nullable E.class`
     // does not compile. The raw class is the whole point here, annotations included.
-    TypeName name = TypeName.get(error);
-    if (name instanceof ParameterizedTypeName parameterized) {
-      return parameterized.rawType();
-    }
-    return (ClassName) name;
+    return TypeNames.classNameOf(
+        (TypeElement) ((DeclaredType) error).asElement(), iface, processingEnv.getElementUtils());
   }
 
   /**

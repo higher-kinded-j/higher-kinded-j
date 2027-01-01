@@ -533,6 +533,103 @@ class HkjHttpClientProcessorIdempotencyTest {
           .contains("org.higherkindedj.spring.client.ExchangeRetry retry");
     }
 
+    @ParameterizedTest(name = "{0}")
+    @DisplayName("writes a name in full where a member type of the client hides its first part")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            the class around a parameter's type | '' | record Map(String id) {} \
+              | one(java.util.Map.Entry<String, String> entry)
+            a class of the same package | '' | record Item(int other) {} \
+              | EitherPath<UserError, com.example.Item> item()
+            a class a type of the base hides | record Item(int other) {} \
+              | @GetExchange("/own") EitherPath<UserError, com.example.Item> own(); \
+              | EitherPath<UserError, com.example.Item> own()
+            a class nested in one of the same package | '' | record Shop(int other) {} \
+              | EitherPath<UserError, com.example.Shop.Order> order()
+            an inner class of one of the same package | '' | record Shop(int other) {} \
+              | shelf(com.example.Shop.Shelf shelf)
+            an inner class of a generic one | '' | record Crate(int other) {} \
+              | slot(com.example.Crate<String>.Slot slot)
+            a class with @Nullable on it | '' | record Item(int other) {} \
+              | EitherPath<UserError, com.example. @Nullable Item> nullable()
+            an annotation on a type | '' | record Checked(int other) {} \
+              | EitherPath<UserError, @com.example.Checked("id") UserDto> checked()
+            a method's error class | '' | record ItemError(int other) {} \
+              | decoderFactory.create(com.example.ItemError.class)
+            the error class of an @OnStatus | '' | record ItemError(int other) {} \
+              | on(404, com.example.ItemError.class)
+            the class that declares an @OnUndecodable method | '' | record ItemError(int other) {} \
+              | com.example.ItemError.unread(response)
+            the bound of a method's type parameter | '' | record Item(int other) {} \
+              | <T extends com.example.Item>
+            the bound of the client's type parameter | '' | record Shop(int other) {} \
+              | UserApiClient<S extends com.example.Shop>
+            a class that nothing hides | '' | record Other(int other) {} \
+              | EitherPath<UserError, Item> item()
+            """)
+    void hiddenNamesAreWrittenInFull(String what, String inBase, String inClient, String expected) {
+      String facade =
+          facade(
+              compile(
+                  source(
+                      "Base",
+                      "public interface Base {",
+                      inBase,
+                      "  @PostExchange(\"/one\")",
+                      "  EitherPath<UserError, Unit> one(java.util.Map.Entry<String, String> entry);",
+                      "  @GetExchange(\"/item\") EitherPath<UserError, com.example.Item> item();",
+                      "  @GetExchange(\"/order\") EitherPath<UserError, Shop.Order> order();",
+                      "  @PostExchange(\"/shelf\") EitherPath<UserError, Unit> shelf(Shop.Shelf shelf);",
+                      "  @PostExchange(\"/slot\")",
+                      "  EitherPath<UserError, Unit> slot(Crate<String>.Slot slot);",
+                      "  @GetExchange(\"/nullable\")",
+                      "  EitherPath<UserError, com.example.@org.jspecify.annotations.Nullable Item>",
+                      "      nullable();",
+                      "  @GetExchange(\"/checked\")",
+                      "  EitherPath<UserError, @Checked(\"id\") UserDto> checked();",
+                      "  @GetExchange(\"/failing\") EitherPath<ItemError, UserDto> failing();",
+                      "  @GetExchange(\"/status\")",
+                      "  @org.higherkindedj.spring.client.OnStatus(value = 404, error = ItemError.class)",
+                      "  EitherPath<Problem, UserDto> status();",
+                      "  @GetExchange(\"/bound\")",
+                      "  <T extends com.example.Item> EitherPath<UserError, Unit> bound(T item);",
+                      "}"),
+                  source(
+                      "UserApi",
+                      "@HkjHttpClient",
+                      "public interface UserApi<S extends Shop> extends Base {",
+                      inClient,
+                      "}"),
+                  source("Item", "public class Item {}"),
+                  source("Problem", "public interface Problem {}"),
+                  source(
+                      "ItemError",
+                      "public record ItemError(String message) implements Problem {",
+                      "  @org.higherkindedj.spring.client.OnUndecodable",
+                      "  static ItemError unread(",
+                      "      org.higherkindedj.spring.client.ClientErrorResponse response) {",
+                      "    return new ItemError(\"unread\");",
+                      "  }",
+                      "}"),
+                  source(
+                      "Shop",
+                      "public class Shop {",
+                      "  public record Order(String id) {}",
+                      "  public class Shelf {}",
+                      "}"),
+                  source("Crate", "public class Crate<T> {", "  public class Slot {}", "}"),
+                  source(
+                      "Checked",
+                      "@java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)",
+                      "public @interface Checked {",
+                      "  String value();",
+                      "}")));
+
+      Assertions.assertThat(facade.replaceAll("\\s+", " ")).contains(expected);
+    }
+
     @Test
     @DisplayName("shares the client's decoders and holds the retry, for a generic client too")
     void sharesTheDecoders() {
