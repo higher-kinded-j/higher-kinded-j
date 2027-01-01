@@ -191,6 +191,8 @@ For an interface `UserClientApi`, the annotation processor generates three sibli
 - **`UserClientApiClientConfiguration`** : a `@Configuration` that registers the native interface as an `@ImportHttpServices` group and exposes the client as a bean.
 ~~~
 
+An annotation on the client itself is copied to the native interface only where Spring can read it at run time. One that another processor reads, with source or class retention, stays on your interface alone.
+
 Every supported return type maps to the same native method shape, `ResponseEntity<T>`, where `T` is the Path's success type. The one exception is `Unit`, which says the endpoint sends no body:
 
 | Your method returns | Generated native method |

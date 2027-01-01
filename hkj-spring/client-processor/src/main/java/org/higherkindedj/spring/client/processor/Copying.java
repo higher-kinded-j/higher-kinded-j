@@ -199,6 +199,12 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
       // javac refuses this one itself where the source carries it, and no round brings a constant.
       case AnnotationSpecs.UnknownTargetKind _ when fromSource -> LEAVE_OFF;
       case AnnotationSpecs.Writability _ when readInPlace(annotation, place) -> LEAVE_OFF;
+      // Another processor meets a copy on the native interface as it met the client.
+      case AnnotationSpecs.Writable _
+          when place == AnnotationSpecs.Place.TYPE
+              && !isSuppressWarnings(annotation)
+              && !seenBySpring(annotation, writer) ->
+          LEAVE_OFF;
       case AnnotationSpecs.Writable(Set<Lint> warnings) -> new Copy(warnings);
       // Of those on a type, Spring reads only jspecify's @Nullable, so no request changes.
       case AnnotationSpecs.Refusable _ when place == AnnotationSpecs.Place.TYPE_USE -> LEAVE_OFF;
@@ -286,8 +292,14 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
         ((TypeElement) annotation.getAnnotationType().asElement()).getQualifiedName().toString();
     return READ_IN_PLACE.contains(type)
         || type.equals(Override.class.getCanonicalName())
-        || (place != AnnotationSpecs.Place.TYPE
-            && type.equals(SuppressWarnings.class.getCanonicalName()));
+        || (place != AnnotationSpecs.Place.TYPE && isSuppressWarnings(annotation));
+  }
+
+  /** Whether an annotation is {@code @SuppressWarnings}, which the native interface needs. */
+  private static boolean isSuppressWarnings(AnnotationMirror annotation) {
+    return ((TypeElement) annotation.getAnnotationType().asElement())
+        .getQualifiedName()
+        .contentEquals(SuppressWarnings.class.getCanonicalName());
   }
 
   /**

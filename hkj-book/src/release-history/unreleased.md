@@ -305,6 +305,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **An `@HkjHttpClient` with overloaded methods waits for a parameter type another processor writes** ([#1998](https://github.com/higher-kinded-j/higher-kinded-j/issues/1998)). Where two methods shared a name and parameter count, and another processor wrote either parameter type, the client was generated without them and failed to compile. The processor now waits for the parameter types of every overload, a `default` or private one included.
 
 ---
+- **An `@HkjHttpClient` keeps to itself an annotation only another processor reads** ([#1801](https://github.com/higher-kinded-j/higher-kinded-j/issues/1801)). An annotation of source or class retention on the client was copied to the generated native interface, where its own processor ran again and could write its file twice. Annotations Spring can read are still copied.
 
 ## Testing {#testing}
 
