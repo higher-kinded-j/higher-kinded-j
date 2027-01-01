@@ -144,7 +144,7 @@ final class JsonResponses {
                     GenericTypeResolver.resolveType(genericType, returnType.getContainingClass()))
                 .getGeneric(0);
     JavaType errorType =
-        declared.getType() == null
+        declared == ResolvableType.NONE
             ? null
             : writer.typeFactory().constructType(declared.getType());
     if (errorType == null

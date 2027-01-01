@@ -164,7 +164,8 @@ class TypedErrorBodyTest {
   @Test
   @DisplayName("a Left keeps kind, however its error type is declared")
   void leftKeepsKind() throws Exception {
-    assertThat(eitherBody("eitherPath")).isEqualTo("{\"success\":false,\"error\":" + TYPED + "}");
+    assertThat(mapper.readTree(eitherBody("eitherPath")))
+        .isEqualTo(mapper.readTree("{\"success\":false,\"error\":" + TYPED + "}"));
     assertThat(eitherBody("either")).contains(TYPED);
     assertThat(eitherBody("eitherList")).contains("[" + TYPED + "]");
     assertThat(eitherBody("eitherIterable")).contains("[" + TYPED + "]");
@@ -182,7 +183,15 @@ class TypedErrorBodyTest {
   @Test
   @DisplayName("a method inherited from a generic base keeps kind")
   void inheritedKeepsKind() throws Exception {
-    assertThat(eitherBody(mapper, Inherited.class, "inherited")).contains("[" + TYPED + "]");
+    Method declared = Base.class.getDeclaredMethod("inherited");
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    new EitherPathReturnValueHandler(mapper, 400)
+        .handleReturnValue(
+            declared.invoke(new Inherited()),
+            new MethodParameter(declared, -1).withContainingClass(Inherited.class),
+            new ModelAndViewContainer(),
+            new ServletWebRequest(new MockHttpServletRequest(), response));
+    assertThat(response.getContentAsString()).contains("[" + TYPED + "]");
   }
 
   @Test
@@ -201,8 +210,8 @@ class TypedErrorBodyTest {
   @Test
   @DisplayName("a sealed error with no JsonTypeInfo is written as before")
   void plainErrorUnchanged() throws Exception {
-    assertThat(eitherBody("eitherPlain"))
-        .isEqualTo("{\"success\":false,\"error\":{\"id\":\"a\"}}");
+    assertThat(mapper.readTree(eitherBody("eitherPlain")))
+        .isEqualTo(mapper.readTree("{\"success\":false,\"error\":{\"id\":\"a\"}}"));
   }
 
   @Test
@@ -252,7 +261,6 @@ class TypedErrorBodyTest {
             .build();
     assertThat(eitherBody(other, Methods.class, "either"))
         .contains("\"success\":false")
-        .contains("\"error\":")
-        .contains(TYPED);
+        .contains("\"error\":{\"kind\":\"NotFound\",\"Id\":\"a\"}");
   }
 }
