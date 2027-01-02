@@ -55,6 +55,13 @@ public class Tour {
               Maybe.just("branches")),
           new Step(
               7,
+              "Showing a form's errors",
+              "The booking form's parser reports every problem at once, each at its path, as a"
+                  + " mapper does. BindingResults.reject puts them in the form's BindingResult, so"
+                  + " each shows beside its field, and htmx swaps the form back in at 422:",
+              Maybe.just("booking")),
+          new Step(
+              8,
               "Asking for a step that is not there",
               "Ask for the step after the last one, below. The controller's Either is a Left,"
                   + " which the starter renders at 404, and htmx 4 swaps that in too.",

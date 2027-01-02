@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.higherkindedj.hkt.instances.Witnesses.maybe;
 import static org.higherkindedj.hkt.list.ListKindHelper.LIST;
 import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
+import static org.higherkindedj.hkt.validated.ValidatedKindHelper.VALIDATED;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -25,7 +26,10 @@ import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.maybe.MaybeKind;
 import org.higherkindedj.hkt.test.contract.Category;
 import org.higherkindedj.hkt.test.contract.TypeClassContract;
+import org.higherkindedj.hkt.test.fixtures.CopyCountingSemigroup;
 import org.higherkindedj.hkt.test.fixtures.CountingListMonoid;
+import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.hkt.validated.ValidatedKind;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -87,6 +91,25 @@ class ListTraverseTest extends ListTestBase {
   @Nested
   @DisplayName("traverse method")
   class TraverseTests {
+
+    @Test
+    @DisplayName(
+        "traverse with Validated over 5,000 failures keeps every error in order, copying few")
+    void traverseValidatedFailuresCopyFewElements() {
+      CopyCountingSemigroup<String> errors = new CopyCountingSemigroup<>();
+      List<Integer> elements = IntStream.range(0, 5_000).boxed().toList();
+      Function<Integer, Kind<ValidatedKind.Witness<List<String>>, Integer>> f =
+          i -> VALIDATED.widen(Validated.invalid(List.of("e" + i)));
+
+      List<String> gathered =
+          VALIDATED
+              .narrow(listTraverse.traverse(Instances.validated(errors), f, LIST.widen(elements)))
+              .getError();
+
+      assertThat(gathered).hasSize(5_000).startsWith("e0").endsWith("e4999");
+      // Joined one at a time, 5,000 failures copy 12,502,499 elements
+      assertThat(errors.copies()).isLessThan(200_000);
+    }
 
     private final Function<Integer, Kind<MaybeKind.Witness, String>> intToJustString =
         i -> MAYBE.widen(Maybe.just("v" + i));

@@ -127,11 +127,13 @@ spring-boot-autoconfigure-processor = { module = "org.springframework.boot:sprin
 spring-boot-configuration-processor = { module = "org.springframework.boot:spring-boot-configuration-processor" }
 spring-boot-starter-webmvc = { module = "org.springframework.boot:spring-boot-starter-webmvc", version.ref = "spring-boot" }
 spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
+spring-boot-starter-tomcat = { module = "org.springframework.boot:spring-boot-starter-tomcat" }
 spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
 spring-boot-starter-validation = { module = "org.springframework.boot:spring-boot-starter-validation" }
 spring-boot-actuator = { module = "org.springframework.boot:spring-boot-actuator" }
 spring-boot-actuator-autoconfigure = { module = "org.springframework.boot:spring-boot-actuator-autoconfigure" }
 spring-boot-health = { module = "org.springframework.boot:spring-boot-health" }
+spring-boot-micrometer-metrics = { module = "org.springframework.boot:spring-boot-micrometer-metrics" }
 spring-boot-webmvc = { module = "org.springframework.boot:spring-boot-webmvc" }
 spring-boot-jackson = { module = "org.springframework.boot:spring-boot-jackson" }
 spring-boot-restclient = { module = "org.springframework.boot:spring-boot-restclient", version.ref = "spring-boot" }
@@ -149,6 +151,10 @@ webjars-locator-lite = { module = "org.webjars:webjars-locator-lite" }
 # Spring Framework
 spring-web = { module = "org.springframework:spring-web" }
 spring-webmvc = { module = "org.springframework:spring-webmvc" }
+netty-handler = { module = "io.netty:netty-handler" }
+reactor-netty-http = { module = "io.projectreactor.netty:reactor-netty-http" }
+jetty-client = { module = "org.eclipse.jetty:jetty-client" }
+httpclient5 = { module = "org.apache.httpcomponents.client5:httpclient5" }
 
 # Spring Security
 spring-security-core = { module = "org.springframework.security:spring-security-core" }

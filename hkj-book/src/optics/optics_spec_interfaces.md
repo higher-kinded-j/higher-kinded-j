@@ -71,7 +71,7 @@ Prism<JsonNode, BooleanNode> bool    = JsonNodeOptics.bool();
 ```
 
 ~~~admonish note title="The generated class name"
-An interface whose name ends in `Spec` loses that suffix: `JsonNodeOpticsSpec` generates `JsonNodeOptics`. Any other name gains `Impl` instead, so `JsonOptics` would generate `JsonOpticsImpl`. Naming the interface `...Spec` is the convention worth following: it keeps the name you actually call short.
+An interface whose name ends in `Spec` loses that suffix: `JsonNodeOpticsSpec` generates `JsonNodeOptics`. Any other name gains `Impl` instead, so `JsonOptics` would generate `JsonOpticsImpl`, and an interface called just `Spec` generates `SpecImpl`. Naming the interface `...Spec` is the convention worth following: it keeps the name you actually call short.
 ~~~
 
 A spec can also inherit optic methods, so several specs share one declaration: see [Sharing Optics Between Specs](#sharing-optics-between-specs).

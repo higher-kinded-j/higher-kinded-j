@@ -103,9 +103,9 @@ public class Tutorial02_LensComposition {
    * Exercise 1: Composing two lenses.
    *
    * <pre>
-   *   // Nudge:    andThen plumbs the second lens through the first.
-   *   // Strategy: personToCompany.andThen(companyToName)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Chain two lenses from outer to inner to focus on the nested field.
+   *   // Strategy: Compose personToCompany and companyToName with andThen(...).
+   *   // Spoiler:  personToCompany.andThen(companyToName)
    * </pre>
    */
   @Test
@@ -120,8 +120,7 @@ public class Tutorial02_LensComposition {
     Lens<Person, Company> personToCompany = PersonLenses.company();
     Lens<Company, String> companyToName = CompanyLenses.name();
 
-    // TODO: Replace null with code that composes the two lenses
-    // Hint: personToCompany.andThen(companyToName)
+    // TODO: Compose the two lenses into a single Lens<Person, String>
     Lens<Person, String> personToCompanyName = answerRequired();
 
     String companyName = personToCompanyName.get(person);
@@ -135,9 +134,10 @@ public class Tutorial02_LensComposition {
    * Exercise 2: Deep composition across three levels.
    *
    * <pre>
-   *   // Nudge:    Three levels of nesting -&gt; three andThen calls.
-   *   // Strategy: PersonLenses.company().andThen(CompanyLenses.address()).andThen(AddressLenses.city())
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Three levels of nesting compose step by step from outer to inner.
+   *   // Strategy: Chain PersonLenses.company(), CompanyLenses.address(), and AddressLenses.city()
+   *   //           using andThen(...).
+   *   // Spoiler:  PersonLenses.company().andThen(CompanyLenses.address()).andThen(AddressLenses.city())
    * </pre>
    */
   @Test
@@ -149,9 +149,7 @@ public class Tutorial02_LensComposition {
             30,
             new Company("Acme Corp", new Address("123 Main St", "Springfield", "12345")));
 
-    // TODO: Replace null with composed lenses that go:
-    // Person -> Company -> Address -> city
-    // Hint: Use PersonLenses.company().andThen(...).andThen(...)
+    // TODO: Compose lenses along Person -> Company -> Address -> city
     Lens<Person, String> personToCity = answerRequired();
 
     String city = personToCity.get(person);
@@ -169,9 +167,9 @@ public class Tutorial02_LensComposition {
    * Exercise 3: Modifying through composed lenses.
    *
    * <pre>
-   *   // Nudge:    A composed lens has the same modify method as a simple lens.
-   *   // Strategy: personToStreet.modify(String::toUpperCase, person)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    A composed lens supports the same transformation operation as a single-level lens.
+   *   // Strategy: Call personToStreet.modify(...) with String::toUpperCase and person.
+   *   // Spoiler:  personToStreet.modify(String::toUpperCase, person)
    * </pre>
    */
   @Test
@@ -186,8 +184,7 @@ public class Tutorial02_LensComposition {
     Lens<Person, String> personToStreet =
         PersonLenses.company().andThen(CompanyLenses.address()).andThen(AddressLenses.street());
 
-    // TODO: Replace null with code that modifies the street to uppercase
-    // Hint: personToStreet.modify(String::toUpperCase, person)
+    // TODO: Uppercase the street name through personToStreet
     Person updated = answerRequired();
 
     assertThat(updated.company().address().street()).isEqualTo("123 MAIN ST");
@@ -197,9 +194,9 @@ public class Tutorial02_LensComposition {
    * Exercise 4: Multiple updates with composed lenses.
    *
    * <pre>
-   *   // Nudge:    Two nested updates -&gt; two lens.set calls in sequence.
-   *   // Strategy: cityLens.set("Capital City", companyNameLens.set("MegaCorp", person))
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Two nested updates -&gt; feed the result of the first update into the second.
+   *   // Strategy: Call companyNameLens.set(...) first, then pass the result to cityLens.set(...).
+   *   // Spoiler:  cityLens.set("Capital City", companyNameLens.set("MegaCorp", person))
    * </pre>
    */
   @Test
@@ -215,7 +212,7 @@ public class Tutorial02_LensComposition {
     Lens<Person, String> cityLens =
         PersonLenses.company().andThen(CompanyLenses.address()).andThen(AddressLenses.city());
 
-    // TODO: Replace null with chained lens updates:
+    // TODO: Apply both nested updates in sequence:
     // 1. Set company name to "MegaCorp"
     // 2. Set city to "Capital City"
     Person updated = answerRequired();
@@ -228,9 +225,10 @@ public class Tutorial02_LensComposition {
    * Exercise 5: Reusable composed lenses.
    *
    * <pre>
-   *   // Nudge:    Compose appToDb -&gt; dbToConfig -&gt; configToHost / configToPort once each.
-   *   // Strategy: appToDb.andThen(dbToConfig).andThen(configToHost)
-   *   // Spoiler:  same shape for the port; just swap the leaf lens.
+   *   // Nudge:    Compose the three levels once for the host and once for the port.
+   *   // Strategy: Chain appToDb, dbToConfig, and each leaf lens with andThen(...).
+   *   // Spoiler:  appToDb.andThen(dbToConfig).andThen(configToHost)
+   *   //           appToDb.andThen(dbToConfig).andThen(configToPort)
    * </pre>
    */
   @Test
@@ -274,10 +272,10 @@ public class Tutorial02_LensComposition {
     Lens<Config, String> configToHost = ConfigLenses.host();
     Lens<Config, Integer> configToPort = ConfigLenses.port();
 
-    // TODO: Replace null with a composed lens for Application -> Database -> Config -> host
+    // TODO: Compose a lens for Application -> Database -> Config -> host
     Lens<Application, String> appToHost = answerRequired();
 
-    // TODO: Replace null with a composed lens for Application -> Database -> Config -> port
+    // TODO: Compose a lens for Application -> Database -> Config -> port
     Lens<Application, Integer> appToPort = answerRequired();
 
     Application app = new Application("MyApp", new Database("mydb", new Config("localhost", 5432)));
@@ -290,20 +288,21 @@ public class Tutorial02_LensComposition {
   }
 
   /**
-   * Exercise 6: Lens composition vs generated {@code with*} helpers.
+   * Exercise 6: Lens composition vs rebuilding by hand.
    *
    * <pre>
-   *   // Nudge:    Generated companions expose with* methods that mirror the lens.set call.
-   *   // Strategy: PersonLenses.withCompany(person,
-   *   //              CompanyLenses.withAddress(person.company(),
-   *   //                  AddressLenses.withCity(person.company().address(), "New City")))
-   *   // Spoiler:  the helper version is fine for one-off updates; the composed lens reuses
-   *   //           better.
+   *   // Nudge:    Without a composed lens, updating a nested field means rebuilding each enclosing
+   *   //           record from inside out.
+   *   // Strategy: Call the Person, Company and Address constructors, copying every other field across.
+   *   // Spoiler:  new Person(person.name(), person.age(),
+   *   //               new Company(person.company().name(),
+   *   //                   new Address(person.company().address().street(), "New City",
+   *   //                       person.company().address().zipCode())))
    * </pre>
    */
   @Test
-  @DisplayName("Exercise 6: composed lens vs generated with* helpers")
-  void exercise6_helperMethods() {
+  @DisplayName("Exercise 6: composed lens vs rebuilding by hand")
+  void exercise6_rebuildingByHand() {
     Person person =
         new Person(
             "Alice",
@@ -315,9 +314,8 @@ public class Tutorial02_LensComposition {
         PersonLenses.company().andThen(CompanyLenses.address()).andThen(AddressLenses.city());
     Person updated1 = cityLens.set("New City", person);
 
-    // Using helper methods (more discoverable in IDE)
-    // TODO: Replace null with the equivalent update using with* helper methods
-    // Hint: PersonLenses.withCompany(person, CompanyLenses.with...)
+    // Using nested record construction (more verbose than composed lenses)
+    // TODO: Perform the equivalent city update without a composed lens
     Person updated2 = answerRequired();
 
     assertThat(updated1.company().address().city()).isEqualTo("New City");
@@ -329,10 +327,9 @@ public class Tutorial02_LensComposition {
    *
    * <pre>
    *   // Nudge:    Three levels: User -&gt; PaymentInfo -&gt; Address -&gt; city.
-   *   // Strategy: UserLenses.paymentInfo()
-   *   //               .andThen(PaymentInfoLenses.billingAddress())
-   *   //               .andThen(AddressLenses.city())
-   *   // Spoiler:  exactly that.
+   *   // Strategy: Chain UserLenses.paymentInfo(), PaymentInfoLenses.billingAddress(), and
+   *   //           AddressLenses.city() with andThen(...).
+   *   // Spoiler:  UserLenses.paymentInfo().andThen(PaymentInfoLenses.billingAddress()).andThen(AddressLenses.city())
    * </pre>
    */
   @Test
@@ -347,13 +344,34 @@ public class Tutorial02_LensComposition {
     @GenerateLenses
     record User(String id, String name, PaymentInfo paymentInfo) {}
 
+    // Manual lens implementations (annotation processor would generate these classes)
+    class AddressLenses {
+      public static Lens<Address, String> city() {
+        return Lens.of(Address::city, (a, newCity) -> new Address(a.street(), newCity));
+      }
+    }
+
+    class PaymentInfoLenses {
+      public static Lens<PaymentInfo, Address> billingAddress() {
+        return Lens.of(
+            PaymentInfo::billingAddress, (p, newAddr) -> new PaymentInfo(p.cardNumber(), newAddr));
+      }
+    }
+
+    class UserLenses {
+      public static Lens<User, PaymentInfo> paymentInfo() {
+        return Lens.of(
+            User::paymentInfo, (u, newPayment) -> new User(u.id(), u.name(), newPayment));
+      }
+    }
+
     User user =
         new User(
             "user123",
             "Alice",
             new PaymentInfo("1234-5678", new Address("456 Oak St", "Springfield")));
 
-    // TODO: Replace null with a composed lens that accesses:
+    // TODO: Compose a lens that accesses:
     // User -> PaymentInfo -> billingAddress -> city
     Lens<User, String> billingCityLens = answerRequired();
 
@@ -369,8 +387,8 @@ public class Tutorial02_LensComposition {
    *
    * <p>You now understand: ✓ How to compose lenses with andThen ✓ How to access deeply nested
    * structures type-safely ✓ How to modify nested values without verbose copying ✓ How to create
-   * reusable composed lenses ✓ How composition eliminates boilerplate in complex updates ✓ How to
-   * use generated with* helpers as an alternative
+   * reusable composed lenses ✓ How composition eliminates boilerplate in complex updates ✓ What an
+   * update costs when you rebuild every record by hand
    *
    * <p>Next: Tutorial 03 - Prism Basics
    */

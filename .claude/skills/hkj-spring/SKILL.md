@@ -400,6 +400,15 @@ class UserForms {
 }
 ```
 
+Errors from a mapper go the other way. `BindingResults.reject(result, errors)` puts each `FieldError`
+in the form's `BindingResult` and returns the errors, so it fits in
+`mapLeft(errors -> new FormRejected(BindingResults.reject(result, errors), view))`. A path is
+written as Spring writes one (`guests[0].email`, and `notes[diet]` for a `Map`). An error with an
+empty path, or at a path the form does not have, becomes a global error, its path first. Every error
+has the code `invalid`, so `messages.properties` replaces a message by path
+(`invalid.booking.email`), never by which check failed. Give a record form's lists and maps an empty
+default in its compact constructor, or `th:field` cannot read through a post that left one out.
+
 ### EitherOrBothPath: Success That Still Carries Warnings
 
 `EitherOrBoth` is the inclusive-or: `Left` (fatal), `Right` (clean success), `Both` (success **plus**
@@ -477,19 +486,18 @@ filter bound to `RequestContext.TRACE_ID` or `SecurityContext.PRINCIPAL` (both i
   registered thread-locals: read the value in an earlier step and bind or set it again inside that work
   (for the MDC, `MDC.getCopyOfContextMap()`, or `Map.of()` when it gives null, then
   `MDC.setContextMap` first and `MDC.clear()` in a `finally`).
-- A `ThreadLocal` crosses only once registered with `ContextPropagation.registerThreadLocal`: the
-  `ThreadLocal` itself, or the three functions that read, write and clear it, such as
-  `MDC::getCopyOfContextMap`, `MDC::setContextMap` and `MDC::clear`. Register it in a `@Bean` method returning
-  the `ContextPropagation.Registration`, and Spring closes it with the context. Unregistered, as the logging
-  MDC and, by default, Spring Security's `SecurityContextHolder` are, it is empty in the path: read it in
-  the controller method, before building the path. The path and each fork hold the very object `read` gives; a
-  `read` that gives the thread's own object, as `get` does, shares it with the request's thread,
-  which goes on to serve other requests while the path runs, so copy a mutable value, as
-  `getCopyOfContextMap` does. Call `registerThreadLocal` once per value: each call adds another
-  registration. `SecurityContextHolder`
-  does not suit a registration as it is: `getContext` makes an empty context when the thread holds
-  none, where `read` must give null, and the context can change. Read the user in the controller
-  method, or bind the library's `SecurityContext` keys in a filter.
+- The starter registers the logging MDC and Spring Security's `SecurityContextHolder`, when SLF4J
+  and Spring Security are on the class path, so the path and its forks log the request's MDC and a
+  `@PreAuthorize` method there admits the request's user. Each fork gets a security context of its
+  own. `hkj.propagation.mdc=false` and `hkj.propagation.security-context=false` turn each off.
+- Any other `ThreadLocal` crosses only once registered with `ContextPropagation.registerThreadLocal`:
+  the `ThreadLocal` itself, or the three functions that read, write and clear it. Register it in a
+  `@Bean` method returning the `ContextPropagation.Registration`, and Spring closes it with the
+  context. Unregistered, it is empty in the path: read it in the controller method, before building
+  the path. The path and each fork hold the very object `read` gives; a `read` that gives the
+  thread's own object, as `get` does, shares it with the request's thread, which goes on to serve
+  other requests while the path runs, so copy a mutable value. Call `registerThreadLocal` once per
+  value: each call adds another registration.
 - A returned `IOPath` or `FreePath` runs on the request's thread. Nothing is carried to a
   `CompletableFuturePath`, whose work has already started.
 
@@ -619,13 +627,20 @@ Read a value inside an expression with an expression object:
 - **`hkj.thymeleaf.enabled=false` registers no dialect.** `hkj:just` then neither guards nor
   binds. An application that builds its own
   template engine calls `engine.addDialect(new HkjDialect())`.
-- **htmx fragments pair with view-returning controllers.** Return `Either<E, String>` or
-  `Either<E, ModelAndView>` with the fragment as the view (`"tour :: panel"`), and give the `Left`
-  a `ViewCarrier` naming the same view. htmx 4 sends `HX-Request-Type: partial` when it wants part
-  of a page, so `@GetMapping(value = "/steps/{n}", headers = "HX-Request-Type=partial")` serves the
-  panel and a second mapping without the header serves the whole page. Set
-  `Vary: HX-Request-Type` on both, so a cache keeps them apart. htmx 2 sends no
-  `HX-Request-Type`: map on `HX-Request=true` and `!HX-History-Restore-Request` instead.
+- **One handler serves a page and its htmx fragment.** Take a `PageOrFragment` parameter
+  (`org.higherkindedj.spring.thymeleaf.htmx`) and return `Either<E, ModelAndView>` with the view
+  `asked.view("tour", "panel")`: `"tour"` for a visit, `"tour :: panel"` for an htmx request that
+  targets the panel. Give the `Left` a `ViewCarrier` naming the same view. Where the two need
+  different work, `switch (asked)` on `PAGE` and `FRAGMENT`. The module reads htmx 4's
+  `HX-Request-Type` and htmx 2's headers, and sets `Vary`. Never read `HX-Request` alone: htmx 4
+  sends it when it wants the whole page too. On htmx 2, give an element with `hx-select` or
+  `hx-target="body"` `hx-headers='{"HX-Request-Type": "full"}'`, or it gets the fragment.
+- **A handler that sets an `ETag` needs a different one for each**, as in
+  `webRequest.checkNotModified(version + "-" + asked)`, or a 304 can show the fragment to a visit.
+- **Test the fragment as well as the page.** A misspelt fragment name renders an empty 200, with no
+  error.
+- **`PageOrFragment` is for Spring MVC.** It is `null` in a WebFlux handler. A standalone `MockMvc`
+  adds `PageOrFragmentArgumentResolver` itself.
 
 The `hkj-spring/thymeleaf-example` showcase runs this as a tour in a browser
 (`./gradlew :hkj-spring:thymeleaf-example:bootRun`, port 8082).
@@ -676,17 +691,38 @@ The starter bundles `spring-boot-restclient`, which binds `spring.http.servicecl
 | `EitherPath<E, T>` | eager, blocks the caller | `Left(decoded)` | a plain request/response call |
 | `VTaskPath<Either<E, T>>` | deferred on a virtual thread | `Left(decoded)` | you want `withCircuitBreaker` / `timeout` on the call |
 | `MaybePath<T>` | eager, blocks the caller | 404 -> `Nothing` (others propagate) | absence is normal and untyped |
+| `EitherPath<E, Maybe<T>>` / `VTaskPath<Either<E, Maybe<T>>>` | as above | 404 -> `Right(Nothing)`, others `Left(decoded)` | a lookup that may miss and may fail: 2xx gives `Right(Just(body))`, or `Right(Nothing)` with no body |
 | `EitherPath<E, Unit>` / `VTaskPath<Either<E, Unit>>` | as above | `Left(decoded)` | the endpoint sends no body: 2xx gives `Right(Unit.INSTANCE)` |
 | `MaybePath<Unit>` | eager, blocks the caller | 404 -> `Nothing` | no body, may be missing: 2xx gives `Just(Unit.INSTANCE)` |
 | `EitherPath<Unit, T>` / `VTaskPath<Either<Unit, T>>` | as above | `Left(Unit.INSTANCE)`, body ignored | the caller needs to know only that the call failed |
 
-Empty 2xx body: a `Right` always holds a value, so `EitherPath`/`VTaskPath` refuse it with an `EmptyResponseBodyException` (the request has already been made, so exclude it from retries); `MaybePath` yields `Nothing`. Declare `Unit`, never `Void`, for an endpoint with no body. Transport failures (connection refused, timeout) are **not** typed errors, and nor is an undecodable body unless the error type's `@OnUndecodable` method (below) gives an error for it. They propagate synchronously from the eager variants, and as a failed task from the deferred ones. A transport failure that reports an interrupt, such as a cancelled call, fails the deferred task with an `InterruptedException` whose cause is the client's exception, so recoveries let it through; a timeout stays a failure. The generated client is a stateless, thread-safe singleton.
+Empty 2xx body: a `Right` always holds a value, so `EitherPath`/`VTaskPath` refuse it with an `EmptyResponseBodyException` (the request has already been made, so exclude it from retries); `MaybePath`, and a `Maybe` inside the `Either`, yield `Nothing`. Declare `Unit`, never `Void`, for an endpoint with no body. Transport failures (connection refused, timeout) are **not** typed errors, and nor is an undecodable body unless the error type's `@OnUndecodable` method (below) gives an error for it. They propagate synchronously from the eager variants, and as a failed task from the deferred ones. A cancelled call (one that fails with the thread's interrupt status set, or with an exception that reports an interrupt) fails the deferred task with an `InterruptedException` whose cause is the client's exception, so recoveries let it through; a timeout stays a failure. The generated client is a stateless, thread-safe singleton.
+
+A `Maybe` inside an `Either` reads a 404 as `Nothing` without decoding it. Only an `@OnStatus(404)` on that method makes it a `Left`; a 404 in `hkj.client.status-error-mappings`, or a variant's `@ErrorStatus(404)`, does not. So changing a method's `T` to `Maybe<T>` turns its 404 from a `Left` into `Nothing`. `Maybe<Unit>` gives `Right(Just(Unit.INSTANCE))` for any 2xx. The processor refuses a raw `Maybe` or a `Maybe<?>` there.
 
 ### Decoding errors: concrete vs sealed
 
-With the default decoder, a `Unit` error type reads no body: every error response gives `Left(Unit.INSTANCE)`, whatever its body. Declare `Unit`, never `Void`, for errors that carry nothing: a `Void` error type is a compile error, as is `@OnStatus(error = Void.class)` where the error type is `Object`. An `@OnStatus` type must still be assignable to the declared error type, so `Unit.class` fits there only on an `Object` error type; on a typed error, map the status to a subtype. A **concrete** error type binds with no extra annotations. A **sealed** `DomainError` needs `@JsonTypeInfo(use = Id.NAME, property = "type")` + `@JsonSubTypes` so Jackson can pick the subtype. **Never use `Id.CLASS` / `Id.MINIMAL_CLASS` or `ObjectMapper` default typing** on a mapper that decodes responses from a server you do not fully trust: those put a class name on the wire that Jackson loads and instantiates (the classic deserialisation-gadget vector). `Id.NAME` only resolves your registered subtype names.
+With the default decoder, a `Unit` error type reads no body: every error response gives `Left(Unit.INSTANCE)`, whatever its body. Declare `Unit`, never `Void`, for errors that carry nothing: a `Void` error type is a compile error, as is `@OnStatus(error = Void.class)` where the error type is `Object`. An `@OnStatus` type must still be assignable to the declared error type, so `Unit.class` fits there only on an `Object` error type; on a typed error, map the status to a subtype. A **concrete** error type binds with no extra annotations. A **sealed** `DomainError` needs `@JsonTypeInfo(use = Id.NAME, property = "type")` + `@JsonSubTypes` so Jackson can pick the subtype, or variants whose `@ErrorStatus` picks it (below). **Never use `Id.CLASS` / `Id.MINIMAL_CLASS` or `ObjectMapper` default typing** on a mapper that decodes responses from a server you do not fully trust: those put a class name on the wire that Jackson loads and instantiates (the classic deserialisation-gadget vector). `Id.NAME` only resolves your registered subtype names.
 
 An error record gets its HTTP status with `@JacksonInject(ClientErrorResponse.STATUS) int status`; the component may be an `int`, `Integer`, `long` or `HttpStatusCode`, and any other type fails the decode. Add `useInput = OptBoolean.FALSE` where the body has a property of that name: the response's status wins either way, but a body value that is not a number, as in `{"status":"error"}`, fails the decode without it. Only the client's decoder supplies the status, so a mapper that binds the record anywhere else, as in a `@JsonTest`, fails. Add `optional = OptBoolean.TRUE` with an `Integer` component, and that mapper reads the status from the JSON; or give it `injectableValues(new InjectableValues.Std().addValue(ClientErrorResponse.STATUS, 404))`.
+
+### Shared error types: `@ErrorStatus` picks the variant
+
+Where the client shares the server's sealed error type, do not restate its statuses in `@OnStatus`. A status that exactly one variant declares with `@ErrorStatus` decodes into that variant:
+
+<!-- verify -->
+```java
+public sealed interface SignUpError {
+    @ErrorStatus(409) record EmailTaken(String email) implements SignUpError {}      // a 409 decodes into this
+    @ErrorStatus(422) record WeakPassword(String reason) implements SignUpError {}   // a 422 into this
+}
+```
+
+- **It applies only where Jackson cannot read the declared type itself.** Type information, a registered deserialiser or a concrete declared class means the body decides.
+- **A status two variants declare decodes into the declared type**, one `@ErrorStatus` on a sealed sub-interface that permits two records included. Use `@OnStatus` or type information.
+- **A `non-sealed` abstract variant is never picked, but it counts** as declaring its status.
+- **An `HttpStatusCarrier` variant is left out**, since its status is in the value. Use `@OnStatus`.
+- **Only the default factory does this.** A `ResponseErrorDecoderFactory` bean of your own replaces it.
 
 ### Undecodable bodies: `@OnUndecodable`
 
@@ -715,12 +751,12 @@ public sealed interface AppError {
 - **Put it on the error type the client's method declares.** One on a supertype, on a subtype or on an `@OnStatus` class is not asked. It covers `@OnStatus` and global mappings too.
 - **It must be static and not private, take one `ClientErrorResponse`, return `AppError` or `Maybe<AppError>`, throw nothing checked and be visible to the client**, one per type. The processor reports another shape at the method, naming each rule it breaks. It must not return null.
 - **It may take the `ResponseErrorDecodeException` as a second parameter**, whose cause says why the body did not decode.
-- **It also hides a missing `@JsonTypeInfo`**, so test that each error the server sends decodes, and log that exception to see why one did not.
+- **It also hides a missing `@JsonTypeInfo` or `@ErrorStatus`**, so test that each error the server sends decodes, and log that exception to see why one did not.
 - **By hand:** `factory.create(AppError.class).onUndecodable(AppError::unread)`.
 
 ### Overriding status -> error type
 
-Precedence: **per-method `@OnStatus` > global `hkj.client.status-error-mappings` > the declared type.**
+Precedence: **per-method `@OnStatus` > global `hkj.client.status-error-mappings` > the one variant whose `@ErrorStatus` declares the status > the declared type.**
 
 ```java
 @GetExchange("/{id}")
@@ -736,6 +772,8 @@ hkj:                                       # the client analogue of hkj.web.erro
       404: com.example.UserNotFoundError
       429: com.example.RateLimitError       # applies to a method only if assignable to its declared E
 ```
+
+A status outside 100 to 999 is refused, by the processor in an `@OnStatus` and at startup in the configuration: `@OnStatus(4004) can never match`. One from 100 to 399 or from 600 to 999 draws a warning, since Spring's `RestClient` treats only 400 to 599 as errors: it has no effect unless the application adds its own status handler. Use a status from 400 to 599.
 
 Wholesale: define a `ResponseErrorDecoder` / `ResponseErrorDecoderFactory` bean (e.g. for a non-HKJ server that does not emit the envelope). Without one, an undecodable body raises `ResponseErrorDecodeException`, unless the error type is `Unit`, whose body the default decoder never reads, or its `@OnUndecodable` method gives an error for it. A custom decoder decides for itself; the method is asked only where it throws `ResponseErrorDecodeException`.
 
@@ -764,13 +802,16 @@ Either<ApiError, UserDto> created = users.create(body).unsafeRun();
 - **The processor decides which methods are safe to repeat.** GET, HEAD, OPTIONS, TRACE, PUT and DELETE are. POST, PATCH, and a method whose HTTP method it cannot read are not: one naming none, taking `HttpMethod` (or an `Optional` of one), or redefining it in a composed annotation.
 - **An HTTP method changed on each call is invisible to the processor.** Your own `HttpServiceArgumentResolver` or `HttpRequestValues.Processor` can change it, and the copy still goes by the annotation, so mark such a method `@Idempotent(false)`.
 - **`@Idempotent` / `@Idempotent(false)` correct the HTTP method.** Use them on a POST that only reads, or a PUT that appends.
-- **`retryOn` decides an error response, before it is decoded.** Once the attempts run out, the last one is decoded as usual.
+- **A `retryOn` predicate decides an error response, before it is decoded.** Once the attempts run out, the last one is decoded as usual.
+- **A `RetryOn` decides it by the decoded error.** Write `RetryOn.error(PaymentError.class, PaymentError::isTransient).otherwise(response -> response.statusValue() == 503)` in place of the predicate. `otherwise` is asked only where there is no such error to read: an undecodable body, another error type, a `MaybePath` method, or a 404 that means `Nothing` to a method that returns a `Maybe` inside an `Either`. Allow for null components in the error rule. What a rule throws reaches the caller after one request.
 - **The policy's predicate decides every failure the exchange throws.** With no `retryIf` it selects every one, a success body that is not valid JSON included; `HkjHttpClients::isTransportFailure` selects a failure to reach the server or read its answer. One that outlasts the attempts comes back in a `RetryExhaustedException`.
-- **An error response's body is decoded outside the retry.** A failure to decode it is thrown as it would be without the copy, and never repeated.
+- **A failure to decode an error response's body is thrown as it would be without the copy.** It is not itself a reason to repeat.
 - **A failure that reports an interrupt is never repeated**: an `InterruptedException` in its chain, or a bare `InterruptedIOException`, as Jetty reports one after clearing the interrupt status. A subclass reports a timeout and is a transport failure.
 - **The callbacks run on the thread that runs the exchange.** Make `retryOn` and the policy's predicate, listener and hint safe on many threads at once.
 - **Each attempt sends the same arguments.** A body readable once, such as an `InputStreamResource`, needs `@Idempotent(false)`.
 - **The copy's retry sits inside the path's combinators.** A breaker counts a call once its attempts run out; a `withRetry` on a copy's `VTaskPath` multiplies the attempts.
+- **A fourth argument, `unsentPolicy`, repeats a POST whose request never left**, with either kind of `retryOn`: a refused connection, an unresolved host, a connect timeout, or no pooled connection in time. Every other failure, and any error response, still sends it once. Its own predicate can narrow that, never widen it, and `@Idempotent(false)` is always sent once.
+- **Pass `unsentPolicy` only where one call sends one request.** Anything that sends a second one can hide that a server read the first, and an order is then sent twice. Set `spring.http.clients.redirects=dont-follow`, build HttpClient 5 with `disableAutomaticRetries()`, and add no interceptor that sends again.
 - **Make the copy once, in the class that uses it.** A second bean of the client's type needs a qualifier.
 - **A client `withRetry` cannot copy comes back unchanged.** A mock of the client's interface or a fake works in tests. A decorator or a proxy comes back unchanged too, with no retry: give `withRetry` the generated client, then decorate the copy. For a `@Lazy` injection point, inject an `ObjectProvider` of the client and make the copy from its `getObject()` on first use.
 
@@ -783,7 +824,7 @@ Either<ApiError, UserDto> result =
         .unsafeRun();
 ```
 
-Write a retry by hand around one call only to decide on the decoded error, or to read a wait the body carries, and only around a call that is safe to repeat:
+Write a retry by hand around one call only to read a wait the body carries, and only around a call that is safe to repeat:
 
 - **A body that decodes** becomes a `Left` carrying what the server sent, such as `MfaThrottledError(int retryAfterSeconds)`. Read its wait with the typed retry: `EitherPath.withRetry(() -> userClientApi.getUser(id), retryOn, delayHint, policy)` for an `EitherPath` method, or `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)` for a `VTaskPath<Either<E, T>>` one.
 - **A body that leaves the wait out** needs a custom decoder copying `ClientErrorResponse.retryAfter()` into the error. A JSON object body usually decodes, so a gateway's JSON 429 needs one too. For a body that cannot be decoded, an `@OnUndecodable` method can copy it.
@@ -793,14 +834,14 @@ Consume an SSE endpoint with `HkjClientExchange.vstream(source, ElementType.clas
 ### Gotchas
 
 - The starter without `hkj-spring-boot-client-processor`: the interface compiles, nothing is generated, and startup fails with `required a bean of type '...' that could not be found`. Add the processor.
-- A sealed error type with no `@JsonTypeInfo` cannot be decoded.
+- A sealed error type with no `@JsonTypeInfo` cannot be decoded, except for a status that one variant alone declares with `@ErrorStatus`, or that `@OnStatus` or a mapping names.
 - Client interfaces outside the component scan: the generated config is not picked up, so no proxy is created. Add `@ImportHttpServices(basePackages = "...")`.
 - A generic `@HkjHttpClient` interface is **codegen-only** (no bean, since a generic client cannot be a singleton): instantiate the facade for a concrete type yourself, or declare a non-generic `@HkjHttpClient` interface that extends it with concrete type arguments; that interface gets a bean.
 - A client that extends a generic base with concrete type arguments (`UserCrudApi extends CrudApi<ApiError, UserDto, String>`) is not generic itself: the processor generates it with those arguments in place of the base's type variables, bean included.
 - The error type a client passes a generic base must be a concrete class.
 - A client's own type-level `@HttpExchange` replaces its base's, with nothing merged: `@HttpExchange("/users")` on the client over `@HttpExchange("/api")` on the base sends to `/users/...`, not `/api/users/...`. A client with none takes the one Spring would read from its bases.
 - The generated `…HttpExchange` lives in the client's package, so the processor refuses a base's run-time annotation (type-level, method or parameter) that package cannot write: one not public, one a base's class file names with a type the compile classpath lacks (a member left to its default counts, unless the default names enum constants), or one written against another version of a type that javac would not take as written (`on this compilation's classpath`), such as a class a `Class` member's bound no longer takes or a `@Target` that no longer admits the copy, or one whose `@Target` names an `ElementType` constant the compiling JDK lacks (`in its @Target`). Redeclare the method on the client for a method or parameter annotation, declare `@HttpExchange` on it for a type-level one, or fix the dependency. A base method whose class file names a type the compile classpath lacks is refused too: as its error type (`error type … is not on this compilation's classpath`), or at any depth in its success type, a parameter's type or a bound (`cannot restate the success type`, say). Only the dependency fixes it, as a redeclared method could not name the type either. `cannot tell whether ChildApi inherits a type-level @HttpExchange` means a base carries a missing run-time annotation and no `@HttpExchange` the processor can see; a bare `@HttpExchange` on the client settles it where nothing is needed at type level. An annotation retained for the compiler alone is left off where it cannot be written. `generated nothing for X, as no round … resolved what it names` lists what never resolved, beside javac's own errors: correct each name, or add the dependency or the processor that writes it. A deprecated one, such as Spring 7's `org.springframework.lang.Nullable`, is copied with `@SuppressWarnings` on the generated declaration. A client cannot name its own generated class (`…Client`, `…HttpExchange`, `…ClientConfiguration`), nor can two clients name each other's: where it can tell, the report says which client the class would come from, so name a hand-written type in its place.
-- In Gradle's incremental build, `cannot generate the client for '…' in this compilation` means javac hides a type another processor writes, once an unchanged class file names it, and the client is that type, extends it, carries or names it in an annotation, inherits an unchanged base's annotation that needs it (one on a type in a signature is left off instead), or binds a parameter of it with a bare `@PathVariable`: build from clean, declare that type in source, or name the binding. A client naming it in a signature of its own is generated as usual, bar two things: where the signature names it raw, the generated files lack the `rawtypes` suppression a clean build writes, so `-Xlint:rawtypes -Werror` fails there; and where it is an error type with an `@OnUndecodable` method, the client does not ask that method until a clean build. One that meets it only in a signature inherited from an unchanged base is generated the same way: the client waits for the round that writes the type, and is refused as naming a type `not on this compilation's classpath` where no round does, or where another error stops the wait.
+- In Gradle's incremental build, `cannot generate the client for '…' in this compilation` means javac hides a type another processor writes, once an unchanged class file names it, and the client is that type, extends it, carries or names it in an annotation on the interface, a method or a parameter, inherits an unchanged base's annotation there that needs it (an annotation on a type in a signature is left off instead), or binds a parameter of it with a bare `@PathVariable`: build from clean, declare that type in source, or name the binding. A client naming it in a signature of its own is generated as usual, bar two things: where the signature names it raw, the generated files lack the `rawtypes` suppression a clean build writes, so `-Xlint:rawtypes -Werror` fails there; and where it is an error type with an `@OnUndecodable` method, the client does not ask that method until a clean build. One that meets it only in a signature inherited from an unchanged base is generated the same way: the client waits for the round that writes the type, and is refused as naming a type `not on this compilation's classpath` where no round does, or where another error stops the wait.
 - A deprecated method the client declares or inherits, or a deprecated type in its signature (parameter, success, error or `@OnStatus` error type, type argument, bound), needs no suppression from you in generated code: each generated declaration that would draw the warning suppresses `deprecation`, or `removal`, itself (the facade's method; the `…HttpExchange` method, which also carries a copied `@Deprecated`; the decoder field; the constructor), the facade and the `…HttpExchange` suppress a deprecated bound of a generic client's type parameter, and the facade and its configuration suppress a deprecated client. A type-use annotation deprecated by `@Deprecated` or by a javadoc `@deprecated` tag alone is left off the restated types, as is one written against another version of its jar that javac would not take as written. Suppress the deprecation in your own source, where javac reports it, and the client builds under `-Werror`.
 - A varargs parameter is restated as varargs on the facade and the `…HttpExchange`, and a method two bases declare, one varargs and one with an array, takes varargs. Generated code suppresses what restating a signature draws: `rawtypes` for a raw type in a signature, a client type parameter's bound or an error type (but not for a type javac hides in Gradle's incremental build, as above); `unchecked` for a varargs parameter of a type javac does not reify (`List<String>...`, or a method's own `<X> X...`); and `overrides`, on the facade class, where its method and one it overrides differ in varargs (for an interface's method javac reads that suppression from the class alone, so a client that redeclares a base's method with or without `...` suppresses `overrides` on the interface, not on the method).
 - The processor refuses a method the client inherits from two declarations it would write differently, such as two interfaces declaring `getUser(String)` on different paths, since the client implements it once. A parameter's name counts only where it names the binding, as an unnamed `@PathVariable String id` binds `id`, and the order of attributes does not count. Redeclare the method on the client as it should be.
@@ -1146,6 +1187,7 @@ hkj:
   virtual-threads:
     default-timeout-ms: 30000
     stream-timeout-ms: 60000
+    end-streams-on-shutdown: true
 
   # ---- @HkjHttpClient (outbound): global status -> error type; see "Calling Other Services" ----
   client:

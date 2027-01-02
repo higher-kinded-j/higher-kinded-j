@@ -20,6 +20,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Structural validation tests for the {@link EffectAlgebraProcessor}.
@@ -241,8 +243,8 @@ class EffectAlgebraProcessorTest {
   class FunctorGenerationTests {
 
     @Test
-    @DisplayName("Should generate Functor with cast-through for simple algebra")
-    void generatesFunctorWithCastThrough() throws IOException {
+    @DisplayName("Should generate Functor with derived switch for simple algebra")
+    void generatesFunctorWithDerivedSwitch() throws IOException {
       Compilation compilation = compile(simpleEffectAlgebra());
       String source = getGeneratedSource(compilation, "test.pkg.ConsoleOpFunctor");
 
@@ -251,13 +253,16 @@ class EffectAlgebraProcessorTest {
       assertThat(source).contains("@Generated");
       assertThat(source).contains("private static final ConsoleOpFunctor INSTANCE");
       assertThat(source).contains("public static ConsoleOpFunctor instance()");
-      // Cast-through pattern (no mapK)
       assertThat(source).doesNotContain("op.mapK(f)");
+      assertThat(source).doesNotContain("@SuppressWarnings(\"unchecked\")");
+      assertThat(source).contains("case ConsoleOp.ReadLine<A> v -> new ConsoleOp.ReadLine<B>()");
+      assertThat(source)
+          .contains("case ConsoleOp.PrintLine<A> v -> new ConsoleOp.PrintLine<B>(v.message())");
     }
 
     @Test
-    @DisplayName("Should compile the cast-through Functor without a lint warning")
-    void castThroughFunctorDrawsNoLintWarning() {
+    @DisplayName("Should compile the derived Functor without a lint warning")
+    void derivedFunctorDrawsNoLintWarning() {
       // processing is left out: the generated classes carry jspecify's @NullMarked, which no
       // processor claims.
       Compilation compilation =
@@ -360,7 +365,7 @@ class EffectAlgebraProcessorTest {
       Compilation compilation = compile(simpleEffectAlgebra());
       String source = getGeneratedSource(compilation, "test.pkg.ConsoleOpOps");
 
-      assertThat(source).contains("Free.translate(standalone, inject::inject, functorG)");
+      assertThat(source).contains("Free.translate(standalone, this.inject::inject, this.functorG)");
     }
 
     @Test
@@ -401,6 +406,30 @@ class EffectAlgebraProcessorTest {
       CompilationSubject.assertThat(compilation).succeededWithoutWarnings();
       assertThat(getGeneratedSource(compilation, "test.pkg.LogOpOps"))
           .contains("@SuppressWarnings(\"rawtypes\")\npublic final class LogOpOps");
+    }
+
+    @ParameterizedTest(name = "a component named {0}")
+    @ValueSource(strings = {"op", "standalone", "inject", "functorG"})
+    @DisplayName("Should compile where a component has the name of a variable in the Ops class")
+    void componentNamedAsAGeneratedVariable(String component) {
+      Compilation compilation =
+          compile(
+              JavaFileObjects.forSourceString(
+                  "test.pkg.CalcOp",
+                  """
+                  package test.pkg;
+
+                  import java.util.function.Function;
+                  import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+
+                  @EffectAlgebra
+                  public sealed interface CalcOp<A> permits CalcOp.Apply {
+                      record Apply<A>(String %s, Function<Integer, A> k) implements CalcOp<A> {}
+                  }
+                  """
+                      .formatted(component)));
+
+      CompilationSubject.assertThat(compilation).succeeded();
     }
   }
 
@@ -776,16 +805,16 @@ class EffectAlgebraProcessorTest {
   class AdditionalCoverage {
 
     @Test
-    @DisplayName("Algebra without mapK method should still generate functor with cast-through")
-    void algebraWithoutMapKShouldGenerateCastThrough() throws IOException {
+    @DisplayName("Algebra without mapK method should generate functor with derived switch")
+    void algebraWithoutMapKShouldGenerateDerivedSwitch() throws IOException {
       // The simple algebra (ConsoleOp) does not declare mapK
-      // This covers the hasMapKMethod false-path (line 749)
+      // This covers the hasMapKMethod false-path
       Compilation compilation = compile(simpleEffectAlgebra());
       assertThat(compilation.errors()).isEmpty();
 
       String functorSource = getGeneratedSource(compilation, "test.pkg.ConsoleOpFunctor");
-      // Without mapK, functor uses cast-through pattern
-      assertThat(functorSource).contains("map(");
+      assertThat(functorSource).contains("switch (op)");
+      assertThat(functorSource).doesNotContain("@SuppressWarnings(\"unchecked\")");
     }
 
     @Test

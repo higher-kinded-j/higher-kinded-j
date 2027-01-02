@@ -33,6 +33,8 @@ import org.higherkindedj.spring.client.Idempotent;
 import org.higherkindedj.spring.client.OnStatus;
 import org.higherkindedj.spring.client.OnUndecodable;
 import org.higherkindedj.spring.client.ResponseErrorDecodeException;
+import org.higherkindedj.spring.client.RetryOn;
+import org.higherkindedj.spring.http.ErrorStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -75,6 +77,16 @@ interface UserClientApi {
   VTaskPath<Either<ApiError, UserDto>> create(@RequestBody UserDto body);
 }
 
+/** The error type that says which of its errors are transient. */
+interface PaymentError {
+  boolean isTransient();
+}
+
+/** The client the retry by the decoded error copies. */
+interface PayApi {
+  EitherPath<PaymentError, String> status();
+}
+
 /** The shared base the Generic Clients section extends; the page's snippet declares its own. */
 interface CrudApi<E, T, ID> {
 
@@ -96,6 +108,10 @@ class Fixture {
   static final JsonMapper jsonMapper = JsonMapper.builder().build();
 
   UserClientApi userClientApi;
+
+  static final PayApi payApi = null;
+
+  static final RetryPolicy policy = RetryPolicy.fixed(3, Duration.ofMillis(100));
 
   Profile handleError(ApiError error) {
     return new Profile("", error.message());

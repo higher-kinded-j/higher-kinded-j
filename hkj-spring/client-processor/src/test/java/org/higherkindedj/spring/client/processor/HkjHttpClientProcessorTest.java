@@ -5,16 +5,19 @@ package org.higherkindedj.spring.client.processor;
 import static com.google.testing.compile.CompilationSubject.assertThat;
 import static com.google.testing.compile.Compiler.javac;
 
+import com.google.common.truth.Truth;
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.io.Writer;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
@@ -30,6 +33,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -338,6 +342,142 @@ class HkjHttpClientProcessorTest {
   }
 
   @Nested
+  @DisplayName("a lookup that can also fail with a typed error")
+  class MaybeInAnEither {
+
+    private static final String MAYBE = "org.higherkindedj.hkt.maybe.Maybe";
+
+    private String generated(String simpleName, JavaFileObject... sources) {
+      Compilation compilation = compile(sources);
+      assertThat(compilation).succeededWithoutWarnings();
+      return contents(compilation.generatedSourceFile("com.example." + simpleName).orElseThrow())
+          .replaceAll("\\s+", " ");
+    }
+
+    private JavaFileObject lookups(String success) {
+      return userApi(
+          "  @PostExchange(\"/now\") EitherPath<UserError, " + success + "> now();",
+          "  @PostExchange(\"/later\") VTaskPath<Either<UserError, " + success + ">> later();");
+    }
+
+    @Test
+    @DisplayName("asks Spring for what the Maybe holds, and reads a 404 as Nothing")
+    void readsTheMaybe() {
+      JavaFileObject[] sources = {lookups(MAYBE + "<UserDto>"), USER_DTO, USER_ERROR};
+
+      Truth.assertThat(generated("UserApiHttpExchange", sources))
+          .containsMatch(
+              "ResponseEntity<UserDto> now\\(.*ResponseEntity<UserDto> later\\(|"
+                  + "ResponseEntity<UserDto> later\\(.*ResponseEntity<UserDto> now\\(");
+      String client = generated("UserApiClient", sources);
+      Truth.assertThat(client)
+          .contains(
+              "HkjClientExchange.either(HkjClientExchange.nothingOn404("
+                  + "HkjClientExchange.maybeBody(this.retry.repeatingUnsent("
+                  + "() -> this.http.now()))), this.nowDecoder)");
+      Truth.assertThat(client)
+          .contains(
+              "HkjClientExchange.eitherVTask(HkjClientExchange.nothingOn404("
+                  + "HkjClientExchange.maybeBody(this.retry.repeatingUnsent("
+                  + "() -> this.http.later()))), this.laterDecoder)");
+    }
+
+    @Test
+    @DisplayName("ignores the body where the Maybe holds a Unit")
+    void unitIgnoresTheBody() {
+      JavaFileObject[] sources = {lookups(MAYBE + "<org.higherkindedj.hkt.Unit>"), USER_ERROR};
+
+      Truth.assertThat(generated("UserApiHttpExchange", sources))
+          .contains("ResponseEntity<Void> now(");
+      Truth.assertThat(generated("UserApiClient", sources))
+          .contains(
+              "HkjClientExchange.either(HkjClientExchange.nothingOn404("
+                  + "HkjClientExchange.maybeUnitBody(this.retry.repeatingUnsent("
+                  + "() -> this.http.now()))), this.nowDecoder)");
+    }
+
+    @Test
+    @DisplayName("leaves a 404 an error where the method's @OnStatus names it, and only there")
+    void onStatus404Wins() {
+      String client =
+          generated(
+              "UserApiClient",
+              userApi(
+                  "  @org.higherkindedj.spring.client.OnStatus(value = 404, error = UserError.class)",
+                  "  @GetExchange(\"/a\") EitherPath<UserError, " + MAYBE + "<UserDto>> named();",
+                  "  @org.higherkindedj.spring.client.OnStatus(value = 409, error = UserError.class)",
+                  "  @GetExchange(\"/b\") EitherPath<UserError, " + MAYBE + "<UserDto>> other();"),
+              USER_DTO,
+              USER_ERROR);
+
+      Truth.assertThat(client)
+          .contains(
+              "HkjClientExchange.either(HkjClientExchange.maybeBody(this.retry.repeating("
+                  + "() -> this.http.named(), this.namedDecoder)), this.namedDecoder)");
+      Truth.assertThat(client)
+          .contains(
+              "HkjClientExchange.either(HkjClientExchange.nothingOn404(HkjClientExchange.maybeBody("
+                  + "this.retry.repeatingLookup(() -> this.http.other(), this.otherDecoder))),"
+                  + " this.otherDecoder)");
+    }
+
+    @Test
+    @DisplayName("reads a Maybe that an extends clause binds a base's type variable to")
+    void boundByAnExtendsClause() {
+      JavaFileObject base =
+          JavaFileObjects.forSourceLines(
+              "com.example.Base",
+              "package com.example;",
+              "public interface Base<R> {",
+              "  @org.springframework.web.service.annotation.PostExchange(\"/find\")",
+              "  org.higherkindedj.hkt.effect.EitherPath<UserError, R> find();",
+              "}");
+      JavaFileObject child =
+          JavaFileObjects.forSourceLines(
+              "com.example.UserApi",
+              "package com.example;",
+              "@org.higherkindedj.spring.client.HkjHttpClient",
+              "public interface UserApi extends Base<" + MAYBE + "<UserDto>> {}");
+
+      Truth.assertThat(generated("UserApiHttpExchange", base, child, USER_DTO, USER_ERROR))
+          .contains("ResponseEntity<UserDto> find(");
+      Truth.assertThat(generated("UserApiClient", base, child, USER_DTO, USER_ERROR))
+          .contains("HkjClientExchange.nothingOn404(");
+    }
+
+    @ParameterizedTest
+    @DisplayName("refuses, on each Path, a Maybe that does not name the type to read a body as")
+    @ValueSource(
+        strings = {
+          MAYBE,
+          MAYBE + "<?>",
+          MAYBE + "<? extends UserDto>",
+          "? extends " + MAYBE + "<UserDto>"
+        })
+    void unnamedTypeIsRefused(String success) {
+      Compilation compilation = compile(lookups(success), USER_DTO, USER_ERROR);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(2);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "from the success type "
+                  + success.replace("UserDto", "com.example.UserDto")
+                  + ". Write it as a Maybe that names the type, such as Maybe<UserDto>.");
+    }
+
+    @Test
+    @DisplayName("refuses a Maybe of Void, on each Path, with a fix line naming Unit")
+    void voidIsRefused() {
+      Compilation compilation = compile(lookups(MAYBE + "<Void>"), USER_ERROR);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(2);
+      assertThat(compilation).hadErrorContaining("Replace Void with org.higherkindedj.hkt.Unit");
+    }
+  }
+
+  @Nested
   @DisplayName("an endpoint whose errors carry nothing")
   class NoErrorBody {
 
@@ -539,6 +679,131 @@ class HkjHttpClientProcessorTest {
           .generatedSourceFile("com.example.UserApiHttpExchange")
           .contentsAsUtf8String()
           .contains("@Holder(@Listed(value = {}, tags = {}))");
+    }
+
+    @Test
+    @DisplayName("a float or double with no literal is copied as the constant that holds it")
+    void notFiniteNumber() {
+      // NaN and Infinity are names in Java source, not literals, so a copy that wrote them as
+      // javapoet does would not compile. One sits in an array, and one in a nested annotation.
+      Compilation compilation =
+          compile(
+              JavaFileObjects.forSourceLines(
+                  "com.example.Range",
+                  "package com.example;",
+                  "import java.lang.annotation.ElementType;",
+                  "import java.lang.annotation.Target;",
+                  "@Target({ElementType.METHOD, ElementType.PARAMETER})",
+                  "public @interface Range { double min(); double max(); float[] steps(); }"),
+              JavaFileObjects.forSourceLines(
+                  "com.example.Ranged",
+                  "package com.example;",
+                  "import java.lang.annotation.ElementType;",
+                  "import java.lang.annotation.Target;",
+                  "@Target(ElementType.METHOD)",
+                  "public @interface Ranged { Range value(); }"),
+              JavaFileObjects.forSourceLines(
+                  "com.example.UserApi",
+                  "package com.example;",
+                  "import org.higherkindedj.hkt.effect.EitherPath;",
+                  "import org.higherkindedj.spring.client.HkjHttpClient;",
+                  "import org.springframework.web.bind.annotation.PathVariable;",
+                  "import org.springframework.web.service.annotation.GetExchange;",
+                  "import org.springframework.web.service.annotation.HttpExchange;",
+                  "@HttpExchange(\"/users\")",
+                  "@HkjHttpClient",
+                  "public interface UserApi {",
+                  "  @GetExchange(\"/{id}\")",
+                  "  @Ranged(@Range(min = Double.NaN, max = 1.5, steps = {}))",
+                  "  EitherPath<UserError, UserDto> getUser(",
+                  "      @PathVariable",
+                  "      @Range(",
+                  "          min = Double.NEGATIVE_INFINITY,",
+                  "          max = Double.POSITIVE_INFINITY,",
+                  "          steps = {0.5f, Float.NaN, Float.POSITIVE_INFINITY})",
+                  "      String id);",
+                  "}"),
+              USER_DTO,
+              USER_ERROR);
+
+      // Each generated file is compiled here too, so a name javac cannot resolve fails the build.
+      assertThat(compilation).succeeded();
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiHttpExchange")
+          .contentsAsUtf8String()
+          .contains("@Ranged(@Range(min = Double.NaN, max = 1.5, steps = {}))");
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiHttpExchange")
+          .contentsAsUtf8String()
+          .containsMatch(
+              "@Range\\(\\s*min = Double\\.NEGATIVE_INFINITY,\\s*max = Double\\.POSITIVE_INFINITY,"
+                  + "\\s*steps = \\{\\s*0\\.5f,\\s*Float\\.NaN,\\s*Float\\.POSITIVE_INFINITY\\s*}\\s*\\)");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          "@Text(\"a\\u2028b\")",
+          "@Text(mark = '\\u2029')",
+          "@Text(\"\\udc00x\")",
+          "@Text(mark = '\\ud800')",
+          "@Text(\"caf\\u00e9\")"
+        })
+    @DisplayName("a character outside ASCII is copied as its escape")
+    void characterOutsideAscii(String annotation) {
+      Compilation compilation =
+          compile(
+              JavaFileObjects.forSourceLines(
+                  "com.example.Text",
+                  "package com.example;",
+                  "import java.lang.annotation.ElementType;",
+                  "import java.lang.annotation.Target;",
+                  "@Target(ElementType.METHOD)",
+                  "public @interface Text { String value() default \"\"; char mark() default ' '; }"),
+              userApi(
+                  "  @GetExchange(\"/{id}\")",
+                  "  " + annotation,
+                  "  EitherPath<UserError, UserDto> getUser(@PathVariable String id);"),
+              USER_DTO,
+              USER_ERROR);
+
+      // Each generated file is compiled here too, so a literal cut in two fails the build.
+      assertThat(compilation).succeeded();
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiHttpExchange")
+          .contentsAsUtf8String()
+          // javapoet gives a named member a line of its own
+          .containsMatch(
+              "@Text\\(\\s*"
+                  + Pattern.quote(annotation.substring("@Text(".length(), annotation.length() - 1))
+                  + "\\s*\\)");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"\"a\\u2028b\"", "\"caf\\u00e9\""})
+    @DisplayName("a group with a character outside ASCII is written with its escape")
+    void groupOutsideAscii(String group) {
+      Compilation compilation =
+          compile(
+              JavaFileObjects.forSourceLines(
+                  "com.example.UserApi",
+                  "package com.example;",
+                  "import org.higherkindedj.hkt.effect.EitherPath;",
+                  "import org.higherkindedj.spring.client.HkjHttpClient;",
+                  "import org.springframework.web.service.annotation.GetExchange;",
+                  "@HkjHttpClient(group = " + group + ")",
+                  "public interface UserApi {",
+                  "  @GetExchange(\"/users\")",
+                  "  EitherPath<UserError, UserDto> get();",
+                  "}"),
+              USER_DTO,
+              USER_ERROR);
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiClientConfiguration")
+          .contentsAsUtf8String()
+          .contains("group = " + group);
     }
 
     @Test
@@ -802,6 +1067,158 @@ class HkjHttpClientProcessorTest {
               GENERIC);
 
       assertThat(compilation).hadWarningContaining("Duplicate @OnStatus");
+    }
+
+    /** A client whose one method, of the given return type, carries the annotations. */
+    private Compilation compileOverrides(String annotations, String returnType) {
+      return compile(
+          api(
+              "  @GetExchange(\"/{id}\")",
+              "  " + annotations,
+              "  " + returnType + " getUser(@PathVariable String id);"),
+          USER_DTO,
+          API_ERR,
+          NOT_FOUND,
+          CONFLICT,
+          GENERIC);
+    }
+
+    private static List<String> messages(List<Diagnostic<? extends JavaFileObject>> diagnostics) {
+      return diagnostics.stream().map(diagnostic -> diagnostic.getMessage(null)).toList();
+    }
+
+    private static String neverMatches(int status) {
+      return "@OnStatus("
+          + status
+          + ") can never match: a status code is a three-digit number from 100 to 999.";
+    }
+
+    private static String noEffect(int status) {
+      return "@OnStatus("
+          + status
+          + ") has no effect unless the application adds its own status handler: Spring's"
+          + " RestClient treats only 400 to 599 as errors.";
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(ints = {-404, 0, 99, 1000, 4004})
+    @DisplayName("refuses a status outside 100 to 999, on the method")
+    void statusOutsideTheRangeIsRefused(int status) {
+      Compilation compilation =
+          compileOverrides(
+              "@OnStatus(value = " + status + ", error = NotFound.class)",
+              "EitherPath<ApiErr, UserDto>");
+
+      Assertions.assertThat(messages(compilation.errors())).containsExactly(neverMatches(status));
+      assertThat(compilation)
+          .hadErrorContaining(neverMatches(status))
+          .inFile(api("", "", ""))
+          .onLine(13);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(ints = {100, 200, 399, 600, 999})
+    @DisplayName(
+        "warns of a status RestClient does not treat as an error, and maps it all the same")
+    void statusThatIsNoErrorWarns(int status) {
+      Compilation compilation =
+          compileOverrides(
+              "@OnStatus(value = " + status + ", error = NotFound.class)",
+              "EitherPath<ApiErr, UserDto>");
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(messages(compilation.warnings())).contains(noEffect(status));
+      assertThat(compilation)
+          .generatedSourceFile("com.example.OsApiClient")
+          .contentsAsUtf8String()
+          .contains(".on(" + status + ", NotFound.class)");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(ints = {400, 404, 599})
+    @DisplayName("says nothing of a status from 400 to 599")
+    void errorStatusIsNotReported(int status) {
+      Compilation compilation =
+          compileOverrides(
+              "@OnStatus(value = " + status + ", error = NotFound.class)",
+              "EitherPath<ApiErr, UserDto>");
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(messages(compilation.warnings()))
+          .noneMatch(message -> message.contains("@OnStatus"));
+    }
+
+    @Test
+    @DisplayName(
+        "reports a status once however often it is named, beside what is wrong with its type")
+    void statusIsReportedOnceBesideItsType() {
+      Compilation compilation =
+          compileOverrides(
+              "@OnStatus(value = 4004, error = NotFound.class)"
+                  + " @OnStatus(value = 4004, error = UserDto.class)"
+                  + " @OnStatus(value = 99, error = Conflict.class)",
+              "EitherPath<ApiErr, UserDto>");
+
+      Assertions.assertThat(messages(compilation.errors()))
+          .containsExactlyInAnyOrder(
+              neverMatches(4004),
+              neverMatches(99),
+              "@OnStatus error type com.example.UserDto is not assignable to the method's error"
+                  + " type com.example.ApiErr.");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(ints = {4004, 200})
+    @DisplayName("a MaybePath's status draws only the warning that @OnStatus has no effect there")
+    void maybePathStatusDrawsOneWarning(int status) {
+      Compilation compilation =
+          compileOverrides(
+              "@OnStatus(value = " + status + ", error = NotFound.class)",
+              "org.higherkindedj.hkt.effect.MaybePath<UserDto>");
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(messages(compilation.warnings()))
+          .filteredOn(message -> message.contains("@OnStatus"))
+          .containsExactly(
+              "@OnStatus has no effect on a MaybePath method (it has no error channel).");
+    }
+
+    @Test
+    @DisplayName("reports an inherited method's status on the client, its base compiled beside it")
+    void inheritedStatusIsReportedOnTheClient() {
+      JavaFileObject base =
+          JavaFileObjects.forSourceLines(
+              "com.example.BaseApi",
+              "package com.example;",
+              "import org.higherkindedj.hkt.effect.EitherPath;",
+              "import org.higherkindedj.spring.client.OnStatus;",
+              "import org.springframework.web.bind.annotation.PathVariable;",
+              "import org.springframework.web.service.annotation.GetExchange;",
+              "public interface BaseApi {",
+              "  @GetExchange(\"/{id}\")",
+              "  @OnStatus(value = 4004, error = NotFound.class)",
+              "  @OnStatus(value = 600, error = Conflict.class)",
+              "  EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);",
+              "}");
+      JavaFileObject child =
+          JavaFileObjects.forSourceLines(
+              "com.example.ChildApi",
+              "package com.example;",
+              "@org.higherkindedj.spring.client.HkjHttpClient",
+              "public interface ChildApi extends BaseApi {}");
+
+      Compilation compilation =
+          compile(base, child, USER_DTO, API_ERR, NOT_FOUND, CONFLICT, GENERIC);
+
+      String inherited = "'getUser', inherited from 'BaseApi': ";
+      assertThat(compilation)
+          .hadErrorContaining(inherited + neverMatches(4004))
+          .inFile(child)
+          .onLine(3);
+      assertThat(compilation)
+          .hadWarningContaining(inherited + noEffect(600))
+          .inFile(child)
+          .onLine(3);
     }
 
     @Test
@@ -2777,6 +3194,225 @@ class HkjHttpClientProcessorTest {
           .contains("ResponseEntity<UserDto> m()");
     }
 
+    @Test
+    @DisplayName(
+        "a client with two overloads waits when another processor writes both parameter types")
+    void aClientWithTwoOverloadsWaitsWhenBothParameterTypesAreWritten(@TempDir Path dir)
+        throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(overloadedUserClient(), USER_DTO, USER_ERROR),
+              List.of(
+                  new Rebuilding.Written(
+                      "com.example.A", "package com.example; public record A() {}"),
+                  new Rebuilding.Written(
+                      "com.example.B", "package com.example; public record B() {}")));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)", "make(B b)");
+    }
+
+    @Test
+    @DisplayName(
+        "a client with two overloads waits when another processor writes one parameter type")
+    void aClientWithTwoOverloadsWaitsWhenOneParameterTypeIsWritten(@TempDir Path dir)
+        throws IOException {
+      JavaFileObject a =
+          JavaFileObjects.forSourceLines(
+              "com.example.A", "package com.example;", "public record A() {}");
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(overloadedUserClient(), a, USER_DTO, USER_ERROR),
+              List.of(
+                  new Rebuilding.Written(
+                      "com.example.B", "package com.example; public record B() {}")));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)", "make(B b)");
+    }
+
+    @Test
+    @DisplayName(
+        "a client with two overloads reports a parameter type that never arrives and generates no"
+            + " client")
+    void aClientWithTwoOverloadsReportsParameterTypeThatNeverArrives(@TempDir Path dir)
+        throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(overloadedUserClient(), USER_DTO, USER_ERROR),
+              List.of(
+                  new Rebuilding.Written(
+                      "com.example.A", "package com.example; public record A() {}")));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .anyMatch(
+              error ->
+                  error.contains(
+                      "@HkjHttpClient generated nothing for UserClient, as no round of this"
+                          + " compilation resolved what it names: B."));
+      Assertions.assertThat(run.generated()).doesNotContainKey("com/example/UserClientClient.java");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          "default EitherPath<UserError, UserDto> make(B b) { return make(new A()); }",
+          "private EitherPath<UserError, UserDto> make(B b) { return make(new A()); }"
+        })
+    @DisplayName("a client waits for the parameter type of an overload it does not implement")
+    void aClientWaitsForAnOverloadItDoesNotImplement(String overload, @TempDir Path dir)
+        throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(
+                  userClient(
+                      "UserClient",
+                      """
+                      @PostExchange("/a")
+                      EitherPath<UserError, UserDto> make(@RequestBody A a);
+                      """
+                          + overload),
+                  A,
+                  USER_DTO,
+                  USER_ERROR),
+              List.of(B_WRITTEN));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)")
+          .doesNotContain("make(B b)");
+    }
+
+    @Test
+    @DisplayName("a client waits for the parameter type of a base's overload its own hides")
+    void aClientWaitsForABasesOverload(@TempDir Path dir) throws IOException {
+      JavaFileObject base =
+          JavaFileObjects.forSourceString(
+              "com.example.Base",
+              """
+              package com.example;
+
+              import org.higherkindedj.hkt.effect.EitherPath;
+              import org.springframework.web.bind.annotation.RequestBody;
+              import org.springframework.web.service.annotation.PostExchange;
+
+              public interface Base {
+                @PostExchange("/b")
+                EitherPath<UserError, UserDto> make(@RequestBody B b);
+              }
+              """);
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(
+                  userClient(
+                      "UserClient extends Base",
+                      """
+                      @PostExchange("/a")
+                      EitherPath<UserError, UserDto> make(@RequestBody A a);
+                      """),
+                  base,
+                  A,
+                  USER_DTO,
+                  USER_ERROR),
+              List.of(B_WRITTEN));
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)", "make(B b)");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          "static UserClientClient make(UserClientHttpExchange x) { return null; }",
+          "default UserClientClient self() { return null; }",
+          "default boolean make(UserClientClient client, int times) { return client == this; }",
+          "default UserClientClient make(String name) { return null; }"
+        })
+    @DisplayName(
+        "a client does not wait for its own class where a method hides nothing by naming it")
+    void aClientDoesNotWaitForItsOwnClassInAMethodThatHidesNothing(String method, @TempDir Path dir)
+        throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.clean(
+              dir,
+              List.of(
+                  userClient(
+                      "UserClient",
+                      """
+                      @PostExchange("/a")
+                      EitherPath<UserError, UserDto> make(@RequestBody A a);
+                      """
+                          + method),
+                  A,
+                  USER_DTO,
+                  USER_ERROR),
+              List.of());
+
+      Assertions.assertThat(run.reported(Diagnostic.Kind.ERROR)).isEmpty();
+      Assertions.assertThat(run.generated().get("com/example/UserClientClient.java"))
+          .contains("make(A a)");
+    }
+
+    private static final JavaFileObject A =
+        JavaFileObjects.forSourceString(
+            "com.example.A", "package com.example; public record A() {}");
+
+    private static final Rebuilding.Written B_WRITTEN =
+        new Rebuilding.Written("com.example.B", "package com.example; public record B() {}");
+
+    private static JavaFileObject userClient(String declared, String methods) {
+      return JavaFileObjects.forSourceString(
+          "com.example.UserClient",
+          """
+          package com.example;
+
+          import org.higherkindedj.hkt.effect.EitherPath;
+          import org.higherkindedj.spring.client.HkjHttpClient;
+          import org.springframework.web.bind.annotation.RequestBody;
+          import org.springframework.web.service.annotation.HttpExchange;
+          import org.springframework.web.service.annotation.PostExchange;
+
+          @HttpExchange("/users")
+          @HkjHttpClient
+          public interface %s {
+          %s
+          }
+          """
+              .formatted(declared, methods));
+    }
+
+    private static JavaFileObject overloadedUserClient() {
+      return JavaFileObjects.forSourceString(
+          "com.example.UserClient",
+          """
+          package com.example;
+
+          import org.higherkindedj.hkt.effect.EitherPath;
+          import org.higherkindedj.spring.client.HkjHttpClient;
+          import org.springframework.web.bind.annotation.RequestBody;
+          import org.springframework.web.service.annotation.HttpExchange;
+          import org.springframework.web.service.annotation.PostExchange;
+
+          @HttpExchange("/users")
+          @HkjHttpClient
+          public interface UserClient {
+            @PostExchange("/a")
+            EitherPath<UserError, UserDto> make(@RequestBody A a);
+
+            @PostExchange("/b")
+            EitherPath<UserError, UserDto> make(@RequestBody B b);
+          }
+          """);
+    }
+
     @ParameterizedTest(name = "{0}")
     @ValueSource(
         strings = {
@@ -4126,11 +4762,11 @@ class HkjHttpClientProcessorTest {
       assertThat(both)
           .generatedSourceFile("com.example.BothApiHttpExchange")
           .contentsAsUtf8String()
-          .contains("@PathVariable(\"id\") @Both String id");
+          .contains("@Both @PathVariable(\"id\") String id");
       assertThat(both)
           .generatedSourceFile("com.example.BothApiHttpExchange")
           .contentsAsUtf8String()
-          .contains("@Both String[] tags");
+          .contains("@Both @RequestParam(\"tags\") String[] tags");
     }
 
     @Test
@@ -4177,8 +4813,8 @@ class HkjHttpClientProcessorTest {
     }
 
     @Test
-    @DisplayName("on a nested type, whose name carries it after the dot, it stays on the parameter")
-    void parameterAndTypeAnnotationOnANestedTypeStaysOnTheParameter() {
+    @DisplayName("on a nested type, it is written once on the parameter")
+    void parameterAndTypeAnnotationOnANestedTypeWrittenOnce() {
       Compilation nested =
           compile(
               JavaFileObjects.forSourceLines(
@@ -4214,17 +4850,89 @@ class HkjHttpClientProcessorTest {
               USER_DTO,
               USER_ERROR);
 
-      // The type's name is written Outer.@Both Inner, where javac reads @Both as the type's alone,
-      // so the parameter's copy is the only one that annotates the parameter.
+      // The parameter's copy already annotates Outer.Inner, so the type's name leaves it off.
       assertThat(nested).succeededWithoutWarnings();
       assertThat(nested)
           .generatedSourceFile("com.example.NestedApiHttpExchange")
           .contentsAsUtf8String()
-          .contains("create(@Both @RequestBody Outer.");
+          .contains("create(@Both @RequestBody Outer.Inner body)");
       assertThat(nested)
           .generatedSourceFile("com.example.NestedApiHttpExchange")
           .contentsAsUtf8String()
-          .contains("createMany(@Both @RequestBody Outer.");
+          .contains("createMany(@Both @RequestBody Outer.Inner[] bodies)");
+    }
+
+    @Test
+    @DisplayName("on an inner class, whose name carries it in front, it is written once")
+    void parameterAndTypeAnnotationOnAnInnerClassWrittenOnce() {
+      Compilation inner =
+          compile(
+              JavaFileObjects.forSourceLines(
+                  "com.example.Both",
+                  "package com.example;",
+                  "import java.lang.annotation.ElementType;",
+                  "import java.lang.annotation.Target;",
+                  "@Target({ElementType.PARAMETER, ElementType.TYPE_USE})",
+                  "public @interface Both {}"),
+              JavaFileObjects.forSourceLines(
+                  "com.example.Order",
+                  "package com.example;",
+                  "public class Order {",
+                  "  public class Line {",
+                  "    public class Note {}",
+                  "  }",
+                  "  public static class Held {",
+                  "    public class Part {}",
+                  "  }",
+                  "}"),
+              JavaFileObjects.forSourceLines(
+                  "com.example.InnerApi",
+                  "package com.example;",
+                  "import com.example.Order.Held;",
+                  "import org.higherkindedj.hkt.effect.EitherPath;",
+                  "import org.higherkindedj.spring.client.HkjHttpClient;",
+                  "import org.springframework.web.bind.annotation.RequestBody;",
+                  "import org.springframework.web.service.annotation.HttpExchange;",
+                  "import org.springframework.web.service.annotation.PostExchange;",
+                  "@HttpExchange(\"/orders\")",
+                  "@HkjHttpClient",
+                  "public interface InnerApi {",
+                  "  @PostExchange",
+                  "  EitherPath<UserError, UserDto> line(@Both @RequestBody Order.Line line);",
+                  "  @PostExchange(\"/many\")",
+                  "  EitherPath<UserError, UserDto> lines(@Both @RequestBody Order.Line[] lines);",
+                  "  @PostExchange(\"/note\")",
+                  "  EitherPath<UserError, UserDto> note(@Both @RequestBody Order.Line.Note note);",
+                  "  @PostExchange(\"/part\")",
+                  "  EitherPath<UserError, UserDto> part(@RequestBody Order.Held.@Both Part part);",
+                  "  @PostExchange(\"/held\")",
+                  "  EitherPath<UserError, UserDto> held(@Both @RequestBody Held.Part held);",
+                  "}"),
+              USER_DTO,
+              USER_ERROR);
+
+      // javac puts @Both on Order, the outermost type an inner class is written from, so the name
+      // begins with it. Written before the name as well, it would be there twice, and @Both is not
+      // repeatable. Each generated file is compiled here, so a second copy fails the build.
+      assertThat(inner).succeededWithoutWarnings();
+      assertThat(inner)
+          .generatedSourceFile("com.example.InnerApiHttpExchange")
+          .contentsAsUtf8String()
+          .contains("line(@Both @RequestBody Order.Line line)");
+      assertThat(inner)
+          .generatedSourceFile("com.example.InnerApiHttpExchange")
+          .contentsAsUtf8String()
+          .contains("note(@Both @RequestBody Order.Line.Note note)");
+      assertThat(inner)
+          .generatedSourceFile("com.example.InnerApiHttpExchange")
+          .contentsAsUtf8String()
+          .contains("lines(@Both @RequestBody Order.Line[] lines)");
+      // Held is a static nested class, so the parameter's copy already annotates Held and the
+      // type's name omits the duplicate @Both on Held.
+      assertThat(inner)
+          .generatedSourceFile("com.example.InnerApiHttpExchange")
+          .contentsAsUtf8String()
+          .contains("held(@Both @RequestBody Order.Held.Part held)");
     }
 
     @Test

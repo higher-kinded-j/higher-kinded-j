@@ -5,14 +5,14 @@ description: "Help with Higher-Kinded-J (HKJ) Java library: choose Path types (M
 
 # Higher-Kinded-J Guide
 
-You are helping a developer use the **Higher-Kinded-J (HKJ)** Java library. HKJ provides composable error handling via the **Effect Path API** and type-safe immutable data navigation via **Optics / Focus DSL**. It requires **Java 25 or later**, and no preview feature: the library itself never needs `--enable-preview`, though a project may pass it for its own code. A task forked by `Par`, `Scope` or `parEvalMap` is guaranteed the caller's `ScopedValue` bindings of registered keys, and the opt-in `hkj-structured-jdk25` engine carries every binding; `ContextPropagation.register(KEY)`, in `org.higherkindedj.hkt.propagation`, registers an application's own key, and `ContextPropagation.registerThreadLocal(threadLocal)` a `ThreadLocal` whose value each fork holds; for the logging MDC, `registerThreadLocal(MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear)`. Both `registerThreadLocal` forms give a `Registration`, and closing it stops the carrying. Call `registerThreadLocal` once per value, at start-up: each call adds another registration. A `VTaskPath` or `VStreamPath` that a Spring controller returns carries the registered keys and thread-locals onto the thread that runs it. Work on a thread an operator starts itself, such as `runAsync`, `detachOnCancel`, `parEvalMapUnordered` or a merge of several streams, carries neither, even inside such a path. The one-argument form suits a thread-local with no initial value that holds an immutable value, since the forks share the object its `get` gives.
+You are helping a developer use the **Higher-Kinded-J (HKJ)** Java library. HKJ provides composable error handling via the **Effect Path API** and type-safe immutable data navigation via **Optics / Focus DSL**. It requires **Java 25 or later**, and no preview feature: the library itself never needs `--enable-preview`, though a project may pass it for its own code. A task forked by `Par`, `Scope` or `parEvalMap` is guaranteed the caller's `ScopedValue` bindings of registered keys, and the opt-in `hkj-structured-jdk25` engine carries every binding; `ContextPropagation.register(KEY)`, in `org.higherkindedj.hkt.propagation`, registers an application's own key, and `ContextPropagation.registerThreadLocal(threadLocal)` a `ThreadLocal` whose value each fork holds; for the logging MDC, `registerThreadLocal(MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear)`. Both `registerThreadLocal` forms give a `Registration`, and closing it stops the carrying. Call `registerThreadLocal` once per value, at start-up: each call adds another registration. A `VTaskPath` or `VStreamPath` that a Spring controller returns carries the registered keys and thread-locals onto the thread that runs it, and the Spring Boot starter registers the logging MDC and Spring Security's context itself. Work on a thread an operator starts itself, such as `runAsync`, `detachOnCancel`, `parEvalMapUnordered` or a merge of several streams, carries neither, even inside such a path. The one-argument form suits a thread-local with no initial value that holds an immutable value, since the forks share the object its `get` gives.
 
 Key entry point: `org.higherkindedj.hkt.effect.Path`, the factory for all Path types.
 
 ## When to load supporting files
 
 - If the user asks about **migrating imperative code** (try/catch, Optional, null checks, CompletableFuture, guard clauses), load `reference/migration-recipes.md`
-- If the user asks about **service layer patterns, validation pipelines, or testing patterns**, load `reference/patterns.md`
+- If the user asks about **service layer patterns, validation pipelines, closing a resource, fallbacks, or testing patterns**, load `reference/patterns.md`
 - If the user asks about **retry, circuit breaker, saga, bulkhead, or `VResultPath`**, load `reference/resilience.md`
 - For **optics, lenses, Focus DSL** in depth, suggest `/hkj-optics`
 - For **record <-> DTO mapping, merging, or generated assembly** (`@GenerateMapping`, `@GenerateMerge`, `@GenerateAssembly`, `@GenerateErrorEnvelope`), suggest `/hkj-mapping`
@@ -82,11 +82,12 @@ Additional considerations:
 | `MaybePath<A>` | Absence | `Path.maybe(v)`, `Path.just(v)`, `Path.nothing()` | `.run()` -> `Maybe<A>` |
 | `EitherPath<E, A>` | Typed errors | `Path.right(v)`, `Path.left(e)`, `Path.either(e)` | `.run()` -> `Either<E, A>` |
 | `TryPath<A>` | Exceptions | `Path.tryOf(() -> ...)`, `Path.success(v)`, `Path.failure(ex)` | `.run()` -> `Try<A>` |
-| `ValidationPath<E, A>` | Accumulating errors | `Path.valid(v, sg)`, `Path.invalid(e, sg)` | `.run()` -> `Validated<E, A>` |
+| `ValidationPath<E, A>` | Accumulating errors | `Path.validNel(v)`, `Path.invalidNel(e)`; with a semigroup of your own, such as `Semigroups.list()` for lists of errors, `Path.valid(v, sg)`, `Path.invalid(e, sg)` | `.run()` -> `Validated<E, A>` |
 | `IOPath<A>` | Deferred side effects | `Path.io(() -> ...)`, `Path.ioCallable(callable)` for checked exceptions, `Path.ioPure(v)` | `.unsafeRun()` -> `A` |
 | `VTaskPath<A>` | Virtual threads | `Path.vtask(() -> ...)`, `Path.vtaskPure(v)` | `.unsafeRun()` -> `A` |
 | `VResultPath<E, A>` | Virtual threads + typed error | `Path.vresultRight(v)`, `Path.vresultLeft(e)`, `Path.vresultDefer(() -> either)` | `.unsafeRun()` -> `Either<E, A>` |
 | `EitherOrBothPath<L, A>` | Success that may carry warnings | `Path.rightNel(v)`, `Path.leftNel(e)`, `Path.bothNel(warn, v)` | `.run()` -> `EitherOrBoth<L, A>` |
+| `VStreamPath<A>` | Values that arrive one at a time | `Path.vstreamFromList(list)`, `Path.vstreamIterate(seed, fn)` | `.toList().unsafeRun()` -> `List<A>` |
 | `ReaderPath<R, A>` | Dependency injection | `Path.reader(r)`, `Path.ask()`, `Path.asks(fn)` | `.run(env)` -> `A` |
 | `WriterPath<W, A>` | Logging, audit | `Path.writer(w, m)`, `Path.tell(log, m)` | `.run()` -> `Writer<W, A>` |
 | `WithStatePath<S, A>` | Stateful computation | `Path.state(s)`, `Path.getState()` | `.run(initial)` -> `(S, A)` |
@@ -99,7 +100,24 @@ Additional considerations:
 | `IdPath<A>` | Pure values | `Path.id(v)` | `.run()` -> `Id<A>` |
 | `OptionalPath<A>` | Optional bridge | `Path.optional(opt)`, `Path.present(v)` | `.run()` -> `Optional<A>` |
 | `FreePath<F, A>` | DSL building | `Path.freePure(v, f)`, `Path.freeLift(fa, f)` | `.foldMap(nat, m)` |
-| `GenericPath<F, A>` | Custom monads | `Path.generic(kind, monad)` | `.run()` -> `Kind<F, A>` |
+| `FreeApPath<F, A>` | Independent steps, all known before any runs | `Path.freeApPure(v, f)`, `Path.freeApLift(fa, f)` | `.foldMapKind(nat, applicative)` |
+| `GenericPath<F, A>` | Custom monads | `Path.generic(kind, monad)` | `.runKind()` -> `Kind<F, A>` |
+
+### When a path runs
+
+| Path | A step runs |
+|------|-------------|
+| `MaybePath`, `OptionalPath`, `EitherPath`, `TryPath`, `ValidationPath`, `EitherOrBothPath`, `IdPath`, `WriterPath`, `ListPath`, `NonDetPath` | Once, on the line that adds it (once for each element of a list). `run()` runs nothing: it hands back the result |
+| `CompletableFuturePath` | Once, when the step before it completes. The future you lift has already started |
+| `IOPath`, `VTaskPath`, `VResultPath` | Not until `unsafeRun()`, `runSafe()`, `runAsync()` or a conversion marked "(runs it)", and again on every such call. `run()` gives the effect inside, which has not run |
+| `VStreamPath`, `StreamPath` | Not until you use the result: run the `VTaskPath` that `toList()` gives, or consume the `Stream` that `run()` gives. Again on every use. The exception is the `Stream` you give `Path.stream`: it is read to its end on that line, and its own steps do not run again. To put that off too, give `StreamPath.fromSupplier` a supplier that makes a new `Stream` each time |
+| `ReaderPath`, `WithStatePath`, `TrampolinePath` | Not until `run(...)`, and again on every call |
+| `LazyPath` | Not until the first `get()`, which keeps the answer, or the exception, for every later one. A `get()` that is cancelled, or runs out of memory or stack, keeps nothing, and the next one tries again |
+| `FreePath`, `FreeApPath` | Not until you interpret it, and again on every interpretation |
+| `GenericPath` | When its monad runs it: at once for `Maybe`, and not until it is run for `IO` |
+
+So `Path.<OrderError, Order>right(order).via(this::charge)` charges the card at once, and an `IOPath`
+that charges it charges twice if it is run twice. Building an `IOPath` and dropping it does nothing.
 
 ---
 
@@ -110,40 +128,63 @@ Additional considerations:
 |----------|-------------|--------------|
 | `.map(fn)` | Transform the success value | All paths |
 | `.peek(fn)` | Observe without changing | All paths |
-| `.focus(optic)` | Navigate into nested field via optics | MaybePath, EitherPath, TryPath, IOPath, ValidationPath |
+| `.focus(optic)` | Navigate into nested field via optics | MaybePath, EitherPath, TryPath, ValidationPath, EitherOrBothPath, IOPath, VTaskPath, VStreamPath, OptionalPath, IdPath |
 
 ### Chaining
 | Operator | What It Does | Available On |
 |----------|-------------|--------------|
-| `.via(fn)` | Chain to another path (flatMap) | All chainable paths |
-| `.flatMap(fn)` | Alias for `via` | All chainable paths |
-| `.then(supplier)` | Sequence, ignoring previous value | All chainable paths |
+| `.via(fn)` | Chain to another path (flatMap) | All paths except FreeApPath |
+| `.flatMap(fn)` | Alias for `via` | All paths except FreeApPath |
+| `.then(supplier)` | Sequence, ignoring previous value | All paths except FreeApPath |
 
 ### Combination
 | Operator | What It Does | Available On |
 |----------|-------------|--------------|
-| `.zipWith(other, fn)` | Combine two paths (fail-fast) | All combinable paths |
-| `.zipWith3(b, c, fn)` | Combine three paths (fail-fast) | Most paths |
-| `.zipWithAccum(other, fn)` | Combine, accumulating errors | ValidationPath |
-| `.zipWith3Accum(b, c, fn)` | Combine three, accumulating errors | ValidationPath |
+| `.zipWith(other, fn)` | Combine two independent paths; the first error wins | All paths |
+| `.zipWith3(b, c, fn)` | Combine three; the first error wins | All paths |
+| `.parZipWith(other, fn)` | Run two at once | IOPath, VTaskPath, CompletableFuturePath |
+| `.zipWithAccum(other, fn)` | Combine, accumulating errors | ValidationPath, EitherOrBothPath |
+| `.zipWith3Accum(b, c, fn)` | Combine three, accumulating errors | ValidationPath, EitherOrBothPath |
+
+`zipWith` cannot stop a call that has been made. On an `EitherPath`, or any other path that does not
+wait to be run, both sides have run by the time it compares them. Use `via` or `ForPath` where a
+failure must stop the next call.
 
 ### Error Handling
 | Operator | What It Does | Available On |
 |----------|-------------|--------------|
-| `.recover(fn)` | Error -> success value | MaybePath, EitherPath, TryPath, ValidationPath |
-| `.recoverWith(fn)` | Error -> new path | MaybePath, EitherPath, TryPath, ValidationPath |
-| `.orElse(supplier)` | Try an alternative path | MaybePath, EitherPath, TryPath, ValidationPath |
-| `.mapError(fn)` | Transform the error type | EitherPath, VResultPath; MaybePath and TryPath give an EitherPath, CompletableFuturePath a VResultPath |
+| `.recover(fn)` | Error -> success value | MaybePath, EitherPath, TryPath, ValidationPath, EitherOrBothPath, VResultPath, VStreamPath, CompletableFuturePath, FreePath, GenericPath |
+| `.recoverWith(fn)` | Error -> new path | MaybePath, EitherPath, TryPath, ValidationPath, EitherOrBothPath, VResultPath, VStreamPath, CompletableFuturePath, GenericPath |
+| `.orElse(supplier)` | Try an alternative path | MaybePath, EitherPath, TryPath, ValidationPath, EitherOrBothPath, VResultPath, CompletableFuturePath, FreePath |
+| `.handleError(fn)` | Exception -> success value | IOPath, VTaskPath |
+| `.handleErrorWith(fn)` | Exception -> new path | IOPath, VTaskPath |
+| `.guarantee(runnable)` | Run a clean-up step, whatever happens | IOPath, VTaskPath |
+| `.mapError(fn)` | Transform the error, as described after this table | MaybePath, EitherPath, TryPath, VResultPath, CompletableFuturePath, VTaskPath, VStreamPath |
 | `.mapErrorWith(fn, semigroup)` | Transform the error type, with a semigroup for the new type so errors still accumulate | ValidationPath, EitherOrBothPath |
 | `.ensure(test, onFail)` | Keep a success only if it passes `test`, otherwise fail with `onFail(value)` | EitherPath |
+
+`recover` and `handleError` answer for every failure the path carries. On a `TryPath`, `IOPath`,
+`VTaskPath`, `VStreamPath` or `CompletableFuturePath` a failure is an exception, so a bug, such as a
+`NullPointerException` in an earlier step, becomes the fallback too. To answer for one exception, use
+`recoverWith` or `handleErrorWith`, and fail again with any other. On a `MaybePath`, `EitherPath`,
+`ValidationPath`, `EitherOrBothPath` or `VResultPath`, `recover` answers for the error value only: an
+exception that a step throws passes through it.
+
+`OptionalPath` has neither: use `orElsePath(value)` or `orElsePathGet(supplier)`. A `GenericPath`
+recovers only if it was built with `GenericPath.of(kind, monadError)`: on one from `Path.generic`,
+`recover` throws `UnsupportedOperationException`. `FreePath.handleError` takes the error's class and a
+function that returns another `FreePath`.
+
+On an `EitherPath` or `VResultPath`, `mapError` changes the error type and keeps the kind of path. On
+a `VTaskPath` or `VStreamPath` it swaps one exception for another.
 
 `mapError` on a `MaybePath` or `TryPath` moves the chain onto an `EitherPath`, so the steps after
 it return an `EitherPath`: a step that returns a `MaybePath` or `TryPath` there does not compile.
 On a `CompletableFuturePath` it moves the chain onto a `VResultPath` the same way.
 
 On a `ValidationPath` or `EitherOrBothPath`, use `mapErrorWith`: their `mapError` has no semigroup
-for the new type, so it throws `UnsupportedOperationException` on an error or a warning, and a later
-accumulation throws even after a success.
+for the new type, so it throws `UnsupportedOperationException` on an error or a warning. After a
+success it throws later, when two errors are combined.
 
 ### Logging
 | Operator | What It Does | Available On |
@@ -156,12 +197,18 @@ accumulation throws even after a success.
 ### Extraction
 | Operator | What It Does | Available On |
 |----------|-------------|--------------|
-| `.run()` | Extract the underlying value | All paths |
-| `.unsafeRun()` | Execute deferred effect (may throw) | IOPath, VTaskPath, VResultPath (gives the `Either`) |
-| `.runSafe()` | Execute safely, returning `Try` | IOPath, VTaskPath |
-| `.runAsync()` | Start on a virtual thread, returning a `CompletableFuture` | VTaskPath, VResultPath (completes with the `Either`) |
-| `.fold(onErr, onOk)` | Handle both tracks | EitherPath, TryPath, ValidationPath, MaybePath, OptionalPath |
-| `.getOrElse(default)` | Extract or use default | MaybePath, EitherPath, TryPath, ValidationPath |
+| `.run()` | Give what the path holds: a result, or an effect that has not run. On a `TrampolinePath`, `ReaderPath` or `WithStatePath` it runs the steps | All paths except LazyPath, FreePath, FreeApPath, GenericPath |
+| `.unsafeRun()` | Run the deferred effect (may throw) | IOPath, VTaskPath, VResultPath |
+| `.runSafe()` | Run it, returning `Try` | IOPath, VTaskPath |
+| `.runAsync()` | Start on a virtual thread, returning a `CompletableFuture` | VTaskPath, VResultPath |
+| `.fold(onErr, onOk)` | Handle both tracks | MaybePath, EitherPath, TryPath, ValidationPath, VResultPath, OptionalPath, EitherOrBothPath |
+| `.getOrElse(default)` | Extract or use default | MaybePath, EitherPath, TryPath, ValidationPath, VResultPath, OptionalPath, EitherOrBothPath |
+
+`run` takes the environment on a `ReaderPath`, and the first state on a `WithStatePath`. On a
+`VResultPath`, `unsafeRun()` gives the `Either`, `runAsync()` completes with it, and `fold` and
+`getOrElse` give a `VTask` still to be run. `EitherOrBothPath.fold` takes a third function, for a
+value with warnings. A `MaybePath` or `OptionalPath` has no error, so its first argument to `fold` is
+a supplier.
 
 **Rule of thumb**: Use `map` when your function returns a plain value (`A -> B`). Use `via` when your function returns a Path (`A -> Path<B>`).
 
@@ -174,16 +221,25 @@ accumulation throws even after a success.
 | `MaybePath<A>` | `EitherPath<E, A>` | `.toEitherPath(error)`, `.toEitherPath(errorSupplier)` |
 | `MaybePath<A>` | `TryPath<A>` | `.toTryPath(exceptionSupplier)` |
 | `MaybePath<A>` | `ValidationPath<E, A>` | `.toValidationPath(error, semigroup)`, `.toValidationPathGet(errorSupplier, semigroup)` |
+| `MaybePath<A>` | `OptionalPath<A>` | `.toOptionalPath()` |
 | `OptionalPath<A>` | `EitherPath<E, A>` | `.toEitherPath(error)`, `.toEitherPath(errorSupplier)` |
 | `OptionalPath<A>` | `ValidationPath<E, A>` | `.toValidationPath(error, semigroup)`, `.toValidationPathGet(errorSupplier, semigroup)` |
-| `EitherPath<E, A>` | `MaybePath<A>` | `.toMaybePath()` |
+| `OptionalPath<A>` | `MaybePath<A>` | `.toMaybePath()` |
+| `EitherPath<E, A>` | `MaybePath<A>` | `.toMaybePath()` (drops the error) |
+| `EitherPath<E, A>` | `OptionalPath<A>` | `.toOptionalPath()` (drops the error) |
 | `EitherPath<E, A>` | `TryPath<A>` | `.toTryPath(errorToException)` |
 | `EitherPath<E, A>` | `ValidationPath<E, A>` | `.toValidationPath(semigroup)` |
 | `TryPath<A>` | `EitherPath<E, A>` | `.toEitherPath(exceptionToError)` |
-| `TryPath<A>` | `MaybePath<A>` | `.toMaybePath()` |
+| `TryPath<A>` | `ValidationPath<E, A>` | `.toValidationPath(exceptionToError, semigroup)` |
+| `TryPath<A>` | `MaybePath<A>` | `.toMaybePath()` (drops the exception) |
 | `ValidationPath<E, A>` | `EitherPath<E, A>` | `.toEitherPath()` |
+| `EitherOrBothPath<L, A>` | `EitherPath<L, A>` | `.toEitherPathDroppingWarnings()`, `.toEitherPathFailingOnWarnings()` |
+| `IOPath<A>` | `TryPath<A>` | `.toTryPath()` (runs it) |
+| `VTaskPath<A>` | `TryPath<A>` | `.toTryPath()` (runs it) |
+| `VTaskPath<A>` | `IOPath<A>` | `.toIOPath()` |
 | `VResultPath<E, A>` | `EitherPath<E, A>` | `.toEitherPath()` (runs it) |
 | `VResultPath<E, A>` | `VTaskPath<A>` | `.toVTaskPath(errorToException)` |
+| `CompletableFuturePath<A>` | `EitherPath<Exception, A>` | `.toEitherPath()` (waits for the future) |
 | `EitherOrBoth<L, R>` | `Either<L, R>` | `.toEitherDroppingWarnings()`, `.toEitherFailingOnWarnings()` |
 | `EitherOrBoth<L, R>` | `Validated<L, R>` | `.toValidated()` |
 | `FocusPath<S, A>` | `MaybePath<A>` | `.toMaybePath(source)` |
@@ -353,6 +409,11 @@ Validated<NonEmptyList<String>, User> u =
         .apply(User::new);
 ```
 
+**Checking a list.** `Validated.traverse(items, Rules::checkRule)` puts each item's zero-based
+position before its errors. A null item reports `must not be null` at that position. Wrap the result
+in `Validated.under("overrides", result)` to turn `2.key` into `overrides.2.key` outside an assembly.
+For a single item, `Validated.under(2, child)` turns `key` into `2.key`.
+
 **A constructor that may refuse the fields** (a compact constructor enforcing an invariant): end a
 labelled ladder with `construct(User::new, "not a valid User")` instead of `apply(User::new)`. Once
 every field is valid, a `RuntimeException` the constructor throws becomes an unlabelled `FieldError`
@@ -480,15 +541,26 @@ tasks.withType<JavaCompile>().configureEach {
 
 ### Maven Setup
 
+The Maven plugin adds `hkj-core`, the annotation processors, the compile-time checks and the compiler
+flags. It needs `<extensions>true</extensions>`:
+
 ```xml
-<dependency>
+<plugin>
     <groupId>io.github.higher-kinded-j</groupId>
-    <artifactId>hkj-core</artifactId>
+    <artifactId>hkj-maven-plugin</artifactId>
     <version>LATEST_VERSION</version>
-</dependency>
+    <extensions>true</extensions>
+</plugin>
 ```
 
-Set `maven.compiler.release` to 25 or later. No preview flag is needed.
+It sets the compiler's `<release>` to 25 where the build names none. The library runs on Java 25 or
+later, so raise a lower one. No preview flag is needed.
+
+Without the plugin, depend on `hkj-core`, and put `hkj-processor-plugins` in the
+`<annotationProcessorPaths>` of `maven-compiler-plugin`: with the dependency alone, no
+`@Generate...` annotation generates anything.
+[Manual Gradle and Maven Setup](https://higher-kinded-j.github.io/latest/tooling/manual_setup.md) has
+the whole `pom.xml`.
 
 ### Opt-in: the JDK's `StructuredTaskScope`
 
@@ -498,15 +570,21 @@ On JDK 25 only, `preview = true` in either build plugin adds the `hkj-structured
 
 ## Common Compiler Errors
 
-### 1. "Cannot infer type arguments for Path.right(...)"
+### 1. "EitherPath<Object,User> cannot be converted to EitherPath<AppError,User>", or "no instance(s) of type variable(s) B exist so that EitherPath<Object,B> conforms to …"
 
-**Cause**: Error type `E` has no value to infer from when creating a success path.
-**Fix**: Add explicit type parameters.
+**Cause**: `Path.right(user)` names no error type. Where the target gives one, such as a return type,
+an argument or a declared variable, `Path.right(user)` compiles as it is. Where nothing does, as with
+`var` or at the head of a chain, javac makes `E` an `Object`. The second message is the one for a
+chain that starts so; with `var`, the first comes on a later line, where the real type is needed.
+**Fix**: Name the types where the chain starts.
+
+<!-- verify -->
 ```java
-// Before (fails):
-return Path.right(user);
-// After (works):
-return Path.<AppError, User>right(user);
+EitherPath<AppError, User> fromTarget = Path.right(user);    // compiles: the variable gives E
+
+EitherPath<AppError, ValidatedUser> chained =
+    Path.<AppError, User>right(user)                         // the head of a chain needs them
+        .via(u -> validateUser(u));
 ```
 
 ### 2. "MaybePath<User> cannot be converted to Chainable<? extends EitherPath<…>,B>"
@@ -514,24 +592,37 @@ return Path.<AppError, User>right(user);
 **Cause**: A step must be the chain's own kind of Path. The capability interfaces carry the Path's
 family, so javac rejects a step of another kind; the HKJ checker adds `Path type mismatch in via()`.
 **Fix**: Convert at the boundary.
+
+<!-- verify -->
 ```java
-.via(id -> Path.maybe(findUser(id))
-    .toEitherPath(new AppError.UserNotFound(id)))
+EitherPath<OrderError, User> found =
+    Path.<OrderError, String>right(id)
+        .via(uid -> Path.maybe(userRepository.findById(uid))
+            .toEitherPath(new OrderError.UserNotFound(uid)));
 ```
 
-### 3. "Method via is not applicable for the arguments"
+### 3. "String cannot be converted to Chainable<…>", or "method via … cannot be applied to given types"
 
-**Cause**: Function returns a plain value instead of a Path.
+**Cause**: The function returns a plain value instead of a Path. javac gives the first for a lambda
+and the second for a method reference.
 **Fix**: Use `map` for plain transforms, `via` for Path-returning functions.
+
+<!-- verify -->
 ```java
-.map(this::extractName)   // A -> B (plain value)
-.via(this::validateName)  // A -> Path<B> (returns a Path)
+EitherPath<AppError, ValidatedUser> validated =
+    Path.<AppError, User>right(user)
+        .map(u -> new User(u.name().strip(), u.email()))   // A -> B, a plain value
+        .via(u -> validateUser(u));                        // A -> Path<B>
 ```
 
-### 4. "No suitable method found for map(...)"
+### 4. "lambda body is neither value nor void compatible", or "inference variable B has incompatible bounds"
 
-**Cause**: Lambda has branches with different return types or missing return.
-**Fix**: Ensure all branches return the same type, or extract to a named method.
+**Cause**: The first means that a branch of the lambda returns nothing. The second means that the
+lambda's result is not the type the target declares, or that its branches return different types.
+The `equality constraints` line in the message has the type the target wants, and `lower bounds` the
+one the lambda gives.
+**Fix**: Return the target's type from every branch. Moving the lambda into a named method shows which
+branch does not.
 
 ### 5. "EitherPath<DbError,User> cannot be converted to Chainable<? extends EitherPath<? extends AppError,?>,B>"
 
@@ -539,10 +630,15 @@ family, so javac rejects a step of another kind; the HKJ checker adds `Path type
 chain is typed on `AppError`". A step may fail with a subtype of the chain's error, such as one
 variant of a sealed error, but not with an unrelated type or a wider one.
 **Fix** for an unrelated error: map it into the chain's inside the step.
+
+<!-- verify -->
 ```java
-.via(id -> lookupUser(id)
-    .mapError(dbError -> new AppError.DatabaseError(dbError)))
+EitherPath<OrderError, Address> address =
+    Path.<OrderError, User>right(user)
+        .via(u -> loadAddress(u)                            // EitherPath<DbError, Address>
+            .mapError(OrderError.DatabaseFailed::new));
 ```
+
 **Fix** for a chain typed on one variant, such as `UserNotFound`, or for `inference variable E has
 incompatible bounds`: write the wider type where the chain is typed. The HKJ checker's note names
 the place.

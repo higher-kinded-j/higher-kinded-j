@@ -28,6 +28,10 @@ import java.lang.annotation.Target;
  * EitherPath<ApiError, Unit> append(@RequestBody Line line);
  * }</pre>
  *
+ * <p>A copy given an {@code unsentPolicy} also repeats a method that is not safe to repeat when its
+ * request never left. {@code @Idempotent(false)} keeps a method out of that too, so it is always
+ * sent once.
+ *
  * <p>The processor reads the HTTP method from the method's annotations, so it cannot see one that
  * your own {@code HttpServiceArgumentResolver} or {@code HttpRequestValues.Processor} changes on
  * each call. A method whose HTTP method is changed so needs {@code @Idempotent(false)}.

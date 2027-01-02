@@ -12,6 +12,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.Path;
@@ -19,6 +20,7 @@ import org.higherkindedj.hkt.resilience.Retry;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
+import org.higherkindedj.spring.UnnameableFailure;
 import org.higherkindedj.spring.autoconfigure.HkjActuatorAutoConfiguration;
 import org.higherkindedj.spring.autoconfigure.HkjAutoConfiguration;
 import org.junit.jupiter.api.DisplayName;
@@ -176,6 +178,31 @@ class HkjRetryMetricsTest {
 
       assertThat(count(registry, "hkj.retry.exhausted", anonymous.getClass().getName()))
           .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("lets a retry go on when its failure's enclosing class is missing")
+    void namesAFailureWhoseEnclosingClassIsMissing() throws Exception {
+      MeterRegistry registry = new SimpleMeterRegistry();
+      RuntimeException unnameable = UnnameableFailure.create();
+      AtomicInteger attempts = new AtomicInteger();
+      try (HkjRetryMetrics metrics = new HkjRetryMetrics()) {
+        metrics.bindTo(registry);
+
+        String answer =
+            Retry.execute(
+                RetryPolicy.fixed(3, Duration.ZERO),
+                () -> {
+                  if (attempts.incrementAndGet() < 3) {
+                    throw unnameable;
+                  }
+                  return "answered";
+                });
+
+        assertThat(answer).isEqualTo("answered");
+      }
+      assertThat(count(registry, "hkj.retry.retries", unnameable.getClass().getName()))
+          .isEqualTo(2);
     }
 
     @Test

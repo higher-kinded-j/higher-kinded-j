@@ -9,7 +9,6 @@ import java.util.function.Predicate;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.vtask.VTask;
-import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -45,7 +44,8 @@ final class Closing {
    * close is suppressed onto the original failure, which the caller goes on to throw.
    */
   static void closeAfterFailure(VStream<?> stream, Throwable failure) {
-    runAfterFailure(stream.close(), failure);
+    // Called as the cleanup runs, since a close() written by hand can throw
+    runAfterFailure(() -> stream.close().execute(), failure);
   }
 
   /**
@@ -58,21 +58,6 @@ final class Closing {
    */
   static void runAfterFailure(VTask<?> cleanup, Throwable failure) {
     Cleanup.afterFailure(failure, () -> Executing.executed(cleanup));
-  }
-
-  /**
-   * A task that, if it fails, closes streams that only it holds, which closing its caller would not
-   * reach, then fails as before.
-   */
-  static <T> VTask<T> closingOnFailure(VTask<T> task, VStream<?>... held) {
-    // On an interrupt too, which a plain recoverWith lets through without closing
-    return Interrupts.recoverWithAnyFailure(
-        task,
-        failure ->
-            () -> {
-              runAfterFailure(closeAll(held), failure);
-              throw failure;
-            });
   }
 
   /**

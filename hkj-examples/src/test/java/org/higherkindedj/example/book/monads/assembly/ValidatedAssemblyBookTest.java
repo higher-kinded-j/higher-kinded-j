@@ -5,6 +5,7 @@ package org.higherkindedj.example.book.monads.assembly;
 import static org.higherkindedj.hkt.assertions.FieldErrorAssert.assertThatFieldError;
 import static org.higherkindedj.hkt.assertions.ValidatedAssert.assertThatValidated;
 
+import java.util.List;
 import org.higherkindedj.hkt.validated.FieldError;
 import org.higherkindedj.hkt.validated.Validated;
 import org.junit.jupiter.api.DisplayName;
@@ -29,6 +30,15 @@ class ValidatedAssemblyBookTest {
                 .construct(Window::new, "not a valid Window"))
         .isInvalid()
         .hasFieldErrors("closes must be after opens");
+  }
+
+  @Test
+  void reportsBothBadAddressesAtTheirOriginalPositions() {
+    var emails = List.of("missing", "ada@example.org", "also-bad");
+    assertThatValidated(
+            Validated.under(
+                "recipients", Validated.traverse(emails, ValidatedAssemblyBook::parseEmail)))
+        .hasFieldErrors("recipients.0: not an email address", "recipients.2: not an email address");
   }
 
   @Test

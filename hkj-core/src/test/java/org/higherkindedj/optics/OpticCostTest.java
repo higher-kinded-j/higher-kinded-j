@@ -11,11 +11,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Monoids;
 import org.higherkindedj.hkt.TypeArity;
+import org.higherkindedj.hkt.Update;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.id.Id;
 import org.higherkindedj.hkt.id.IdKind;
@@ -23,7 +25,10 @@ import org.higherkindedj.hkt.id.IdKindHelper;
 import org.higherkindedj.hkt.id.IdMonad;
 import org.higherkindedj.hkt.optional.OptionalKind;
 import org.higherkindedj.hkt.optional.OptionalTraverse;
+import org.higherkindedj.optics.fluent.OpticOps;
 import org.higherkindedj.optics.focus.TraversalPath;
+import org.higherkindedj.optics.free.OpticInterpreters;
+import org.higherkindedj.optics.free.OpticPrograms;
 import org.higherkindedj.optics.indexed.IndexedFold;
 import org.higherkindedj.optics.indexed.IndexedTraversal;
 import org.higherkindedj.optics.indexed.Pair;
@@ -254,6 +259,33 @@ class OpticCostTest {
     }
 
     @Test
+    @DisplayName("exists() on a fold built from a traversal visits one focus of 1,000,000")
+    void existsOnATraversalFoldStopsAtTheFirstMatch() {
+      List<Integer> visited = new ArrayList<>();
+      Traversal<List<Integer>, Integer> recording =
+          new Traversal<>() {
+            @Override
+            public <F extends WitnessArity<TypeArity.Unary>> Kind<F, List<Integer>> modifyF(
+                Function<Integer, Kind<F, Integer>> f,
+                List<Integer> source,
+                Applicative<F> applicative) {
+              return Traversals.<Integer>forList()
+                  .modifyF(
+                      a -> {
+                        visited.add(a);
+                        return f.apply(a);
+                      },
+                      source,
+                      applicative);
+            }
+          };
+      List<Integer> foci = java.util.stream.IntStream.range(0, 1_000_000).boxed().toList();
+
+      assertThat(recording.asFold().exists(a -> a == 0, foci)).isTrue();
+      assertThat(visited).containsExactly(0);
+    }
+
+    @Test
     @DisplayName("preview() stops at a null first focus, which reads as absent")
     void previewStopsAtANullFirstFocus() {
       assertThat(fold.preview(Arrays.asList(null, 2))).isEmpty();
@@ -404,6 +436,165 @@ class OpticCostTest {
       assertThat(path.preview(List.of(1, 2, 3))).contains(1);
       assertThat(path.isEmpty(List.of(1, 2, 3))).isFalse();
       assertThat(traversal.visited).containsExactly(1, 1);
+    }
+  }
+
+  @Nested
+  @DisplayName("A fold built from a traversal stops at the focus that settles it")
+  class TraversalFoldQueriesStop {
+
+    @Test
+    @DisplayName(
+        "Traversals.forList().asFold() visits no element after the focus that settles a query")
+    void forListAsFoldStopsAtAnswer() {
+      List<Integer> visited = new ArrayList<>();
+      Traversal<List<Integer>, Integer> base = Traversals.forList();
+      Traversal<List<Integer>, Integer> recording =
+          new Traversal<>() {
+            @Override
+            public <F extends WitnessArity<TypeArity.Unary>> Kind<F, List<Integer>> modifyF(
+                Function<Integer, Kind<F, Integer>> f, List<Integer> source, Applicative<F> app) {
+              return base.modifyF(
+                  a -> {
+                    visited.add(a);
+                    return f.apply(a);
+                  },
+                  source,
+                  app);
+            }
+          };
+      Fold<List<Integer>, Integer> fold = recording.asFold();
+      List<Integer> items = List.of(1, 2, 3, 4);
+
+      assertThat(fold.exists(a -> a == 2, items)).isTrue();
+      assertThat(visited).containsExactly(1, 2);
+
+      visited.clear();
+      assertThat(fold.find(a -> a == 2, items)).contains(2);
+      assertThat(visited).containsExactly(1, 2);
+
+      visited.clear();
+      assertThat(fold.all(a -> a < 2, items)).isFalse();
+      assertThat(visited).containsExactly(1, 2);
+
+      visited.clear();
+      assertThat(fold.preview(items)).contains(1);
+      assertThat(visited).containsExactly(1);
+
+      visited.clear();
+      assertThat(fold.isEmpty(items)).isFalse();
+      assertThat(visited).containsExactly(1);
+    }
+
+    @Test
+    @DisplayName(
+        "IndexedTraversals.forList().asIndexedFold() visits no position after the focus that"
+            + " settles a query")
+    void indexedForListAsIndexedFoldStopsAtAnswer() {
+      List<Integer> visited = new ArrayList<>();
+      IndexedTraversal<Integer, List<Integer>, Integer> base = IndexedTraversals.forList();
+      IndexedTraversal<Integer, List<Integer>, Integer> recording =
+          new IndexedTraversal<>() {
+            @Override
+            public <F extends WitnessArity<TypeArity.Unary>> Kind<F, List<Integer>> imodifyF(
+                BiFunction<Integer, Integer, Kind<F, Integer>> f,
+                List<Integer> source,
+                Applicative<F> app) {
+              return base.imodifyF(
+                  (i, a) -> {
+                    visited.add(i);
+                    return f.apply(i, a);
+                  },
+                  source,
+                  app);
+            }
+          };
+      IndexedFold<Integer, List<Integer>, Integer> fold = recording.asIndexedFold();
+      List<Integer> items = List.of(10, 20, 30, 40);
+
+      assertThat(fold.exists(a -> a == 20, items)).isTrue();
+      assertThat(visited).containsExactly(0, 1);
+
+      visited.clear();
+      assertThat(fold.existsWithIndex((i, a) -> i == 1, items)).isTrue();
+      assertThat(visited).containsExactly(0, 1);
+
+      visited.clear();
+      assertThat(fold.find(a -> a == 20, items)).contains(new Pair<>(1, 20));
+      assertThat(visited).containsExactly(0, 1);
+
+      visited.clear();
+      assertThat(fold.findWithIndex((i, a) -> i == 1, items)).contains(new Pair<>(1, 20));
+      assertThat(visited).containsExactly(0, 1);
+
+      visited.clear();
+      assertThat(fold.all(a -> a < 20, items)).isFalse();
+      assertThat(visited).containsExactly(0, 1);
+
+      visited.clear();
+      assertThat(fold.allWithIndex((i, a) -> i < 1, items)).isFalse();
+      assertThat(visited).containsExactly(0, 1);
+
+      visited.clear();
+      assertThat(fold.isEmpty(items)).isFalse();
+      assertThat(visited).containsExactly(0);
+    }
+
+    @Test
+    @DisplayName(
+        "TraversalPath.asFold(), OpticOps and OpticPrograms delegate to Traversal.asFold()")
+    void coreFoldBridgesDelegateToTraversalAsFold() {
+      int[] asFoldCalls = new int[1];
+      Traversal<List<Integer>, Integer> base = Traversals.forList();
+      Traversal<List<Integer>, Integer> tracked =
+          new Traversal<>() {
+            @Override
+            public <F extends WitnessArity<TypeArity.Unary>> Kind<F, List<Integer>> modifyF(
+                Function<Integer, Kind<F, Integer>> f, List<Integer> source, Applicative<F> app) {
+              return base.modifyF(f, source, app);
+            }
+
+            @Override
+            public Fold<List<Integer>, Integer> asFold() {
+              asFoldCalls[0]++;
+              return Traversal.super.asFold();
+            }
+          };
+      List<Integer> items = List.of(1, 2, 3);
+
+      assertThat(TraversalPath.of(tracked).asFold().getAll(items)).containsExactly(1, 2, 3);
+      assertThat(asFoldCalls[0]).isEqualTo(1);
+
+      assertThat(OpticOps.exists(items, tracked, a -> a == 2)).isTrue();
+      assertThat(asFoldCalls[0]).isEqualTo(2);
+
+      assertThat(OpticInterpreters.direct().run(OpticPrograms.exists(items, tracked, a -> a == 2)))
+          .isTrue();
+      assertThat(asFoldCalls[0]).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName(
+        "foldMap with Monoids.update() over 100,000 foci applies without overflowing on"
+            + " Traversal, IndexedTraversal and TraversalPath")
+    void updateOverManyFociDoesNotOverflow() {
+      List<Integer> items = IntStream.range(0, 100_000).boxed().toList();
+
+      Update<Integer> fromTraversal =
+          Traversals.<Integer>forList()
+              .asFold()
+              .foldMap(Monoids.<Integer>update(), i -> x -> x + 1, items);
+      Update<Integer> fromIndexed =
+          IndexedTraversals.<Integer>forList()
+              .asIndexedFold()
+              .ifoldMap(Monoids.<Integer>update(), (idx, i) -> x -> x + 1, items);
+      Update<Integer> fromPath =
+          TraversalPath.of(Traversals.<Integer>forList())
+              .foldMap(Monoids.<Integer>update(), i -> x -> x + 1, items);
+
+      assertThat(fromTraversal.apply(0)).isEqualTo(100_000);
+      assertThat(fromIndexed.apply(0)).isEqualTo(100_000);
+      assertThat(fromPath.apply(0)).isEqualTo(100_000);
     }
   }
 

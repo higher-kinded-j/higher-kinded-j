@@ -23,7 +23,6 @@ import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.WildcardType;
-import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import org.higherkindedj.optics.processing.external.BuilderChainChecks.BuilderChain;
@@ -967,8 +966,7 @@ final class CopyStrategyChecks {
       TypeMirror focusType,
       String witherName,
       String targetPackage) {
-    List<ExecutableElement> all =
-        ElementFilter.methodsIn(elementUtils.getAllMembers(sourceTypeElement));
+    List<ExecutableElement> all = members.allOf(sourceTypeElement);
     List<ExecutableElement> callable =
         all.stream().filter(member -> members.callable(member, targetPackage)).toList();
     List<ExecutableElement> named =
@@ -1682,7 +1680,16 @@ final class CopyStrategyChecks {
       return Optional.empty();
     }
 
-    if (!members.isVisibleFrom(parameterElement, targetPackage)) {
+    if (!ProcessorUtils.reachableFrom(elementUtils, parameterElement, targetPackage)) {
+      // A private type, or one nested in a private type, can be named from no package at all, so
+      // no targetPackage reaches it.
+      String home = elementUtils.getPackageOf(parameterElement).getQualifiedName().toString();
+      boolean heldPrivate = !ProcessorUtils.reachableFrom(elementUtils, parameterElement, home);
+      String reaching =
+          Reachability.fix(
+              elementUtils,
+              parameterElement,
+              new Reachability.Target(targetPackage, "", moved -> Optional.empty()));
       Diagnostics.error(
           messager,
           method,
@@ -1696,9 +1703,11 @@ final class CopyStrategyChecks {
               + parameterElement.getSimpleName()
               + ") source', so it has to be able to name the type; passing the source unchanged"
               + " never names it.",
-          "Name a public supertype, generate into '"
-              + elementUtils.getPackageOf(parameterElement).getQualifiedName()
-              + "' with @ImportOptics(targetPackage = ...), or drop the attribute.");
+          heldPrivate
+              ? reaching.substring(0, reaching.length() - 1) + ", or drop the attribute."
+              : "Name a public supertype, generate into '"
+                  + home
+                  + "' with @ImportOptics(targetPackage = ...), or drop the attribute.");
       return Optional.empty();
     }
 

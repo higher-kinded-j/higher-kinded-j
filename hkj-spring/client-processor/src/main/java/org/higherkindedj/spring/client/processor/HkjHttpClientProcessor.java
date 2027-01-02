@@ -18,6 +18,7 @@ import com.palantir.javapoet.TypeVariableName;
 import com.palantir.javapoet.WildcardTypeName;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -101,6 +102,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   private static final String VTASK_PATH = "org.higherkindedj.hkt.effect.VTaskPath";
   private static final String VSTREAM_PATH = "org.higherkindedj.hkt.effect.VStreamPath";
   private static final String EITHER = "org.higherkindedj.hkt.either.Either";
+  private static final String MAYBE = "org.higherkindedj.hkt.maybe.Maybe";
   private static final String UNIT = "org.higherkindedj.hkt.Unit";
   private static final String VOID = "java.lang.Void";
   private static final String HKJ_HTTP_CLIENT = "org.higherkindedj.spring.client.HkjHttpClient";
@@ -157,6 +159,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     EITHER(List.of(0), List.of(1)),
     /** {@code VTaskPath<Either<E, T>>}. */
     EITHER_VTASK(List.of(0, 0), List.of(0, 1)),
+    /** {@code EitherPath<E, Maybe<T>>}, whose success type is {@code T}. */
+    EITHER_MAYBE(List.of(0), List.of(1, 0)),
+    /** {@code VTaskPath<Either<E, Maybe<T>>>}, whose success type is {@code T}. */
+    EITHER_VTASK_MAYBE(List.of(0, 0), List.of(0, 1, 0)),
     /** {@code MaybePath<T>}, which has no error channel, so its error path is never read. */
     MAYBE(List.of(), List.of(0));
 
@@ -166,6 +172,11 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     PathKind(List<Integer> errorPath, List<Integer> successPath) {
       this.errorPath = errorPath;
       this.successPath = successPath;
+    }
+
+    /** Whether the method holds a {@code Maybe} beside its error, so that it can find nothing. */
+    boolean looksUp() {
+      return this == EITHER_MAYBE || this == EITHER_VTASK_MAYBE;
     }
   }
 
@@ -782,7 +793,13 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     for (int i = 0; i < methods.size(); i++) {
       builder.addMethod(
           buildFacadeMethod(
-              iface, groups.get(i), infos.get(i), decoderFields.get(i), typeLevel, packageName));
+              iface,
+              groups.get(i),
+              infos.get(i),
+              decodings.get(i),
+              decoderFields.get(i),
+              typeLevel,
+              packageName));
     }
     return builder.build();
   }
@@ -820,6 +837,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       TypeElement iface,
       List<ClientMethod> declarations,
       ReturnInfo info,
+      ErrorDecoding decoding,
       @Nullable String decoderField,
       List<AnnotationMirror> typeLevel,
       String packageName) {
@@ -855,12 +873,38 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     }
     facadeMethod.varargs(varargs);
 
-    // A method that is safe to repeat has its exchange repeated as the client's retry says
+    // An @OnStatus(404) says that a 404 is an error of this method, which then finds nothing only
+    // where a success has no body
+    boolean nothingOn404 =
+        info.kind().looksUp()
+            && decoding.overrides().stream().noneMatch(override -> override.status() == 404);
+    // The client's retry repeats the exchange of a method that is safe to repeat, and of any other
+    // only when its request never left, unless @Idempotent(false) rules that out
     CodeBlock exchange = CodeBlock.of("() -> this.http.$L($L)", name, args);
     CodeBlock call =
-        Idempotency.of(clientMethod, typeLevel, elements, types)
-            ? CodeBlock.of("this.retry.repeating($L)", exchange)
-            : exchange;
+        switch (Idempotency.of(clientMethod, typeLevel, elements, types)) {
+          case WHEN_SELECTED ->
+              decoderField == null
+                  ? CodeBlock.of("this.retry.repeating($L)", exchange)
+                  : CodeBlock.of(
+                      "this.retry.$L($L, this.$L)",
+                      nothingOn404 ? "repeatingLookup" : "repeating",
+                      exchange,
+                      decoderField);
+          case WHEN_UNSENT -> CodeBlock.of("this.retry.repeatingUnsent($L)", exchange);
+          case NEVER -> exchange;
+        };
+    if (info.kind().looksUp()) {
+      call =
+          CodeBlock.of(
+              "$T.$L($L)",
+              HKJ_CLIENT_EXCHANGE,
+              info.ignoresBody() ? "maybeUnitBody" : "maybeBody",
+              call);
+    }
+    if (nothingOn404) {
+      call = CodeBlock.of("$T.nothingOn404($L)", HKJ_CLIENT_EXCHANGE, call);
+    }
     facadeMethod.addStatement(
         switch (info.kind()) {
           case EITHER ->
@@ -877,6 +921,12 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                   info.ignoresBody() ? "eitherVTaskUnit" : "eitherVTask",
                   call,
                   decoderField);
+          case EITHER_MAYBE ->
+              CodeBlock.of(
+                  "return $T.either($L, this.$L)", HKJ_CLIENT_EXCHANGE, call, decoderField);
+          case EITHER_VTASK_MAYBE ->
+              CodeBlock.of(
+                  "return $T.eitherVTask($L, this.$L)", HKJ_CLIENT_EXCHANGE, call, decoderField);
           case MAYBE ->
               CodeBlock.of(
                   "return $T.$L($L)",
@@ -931,6 +981,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     if (info == null || info.kind() == PathKind.MAYBE) {
       return List.of();
     }
+    reportUnmatchedStatuses(iface, method);
     TypeMirror methodError = Objects.requireNonNull(info.error());
     List<StatusOverride> result = new ArrayList<>();
     Set<Integer> seen = new HashSet<>();
@@ -981,9 +1032,47 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
             iface,
             method);
       }
-      result.add(new StatusOverride(annotation.value(), errorType));
+      if (isStatusCode(annotation.value())) {
+        result.add(new StatusOverride(annotation.value(), errorType));
+      }
     }
     return List.copyOf(result);
+  }
+
+  /**
+   * Reports each status an {@code @OnStatus} of the method names, once, that no error response has:
+   * one outside 100 to 999 is refused, since no response carries it, and one outside 400 to 599 is
+   * warned of, since only a status handler of the application's own makes an error of it.
+   */
+  private void reportUnmatchedStatuses(TypeElement iface, ExecutableElement method) {
+    Arrays.stream(method.getAnnotationsByType(OnStatus.class))
+        .mapToInt(OnStatus::value)
+        .distinct()
+        .forEach(
+            status -> {
+              if (!isStatusCode(status)) {
+                error(
+                    "@OnStatus("
+                        + status
+                        + ") can never match: a status code is a three-digit number from 100 to"
+                        + " 999.",
+                    iface,
+                    method);
+              } else if (status < 400 || status > 599) {
+                warn(
+                    "@OnStatus("
+                        + status
+                        + ") has no effect unless the application adds its own status handler:"
+                        + " Spring's RestClient treats only 400 to 599 as errors.",
+                    iface,
+                    method);
+              }
+            });
+  }
+
+  /** Whether a response can carry the status: a three-digit number from 100 to 999. */
+  private static boolean isStatusCode(int status) {
+    return status >= 100 && status <= 999;
   }
 
   /**
@@ -1069,7 +1158,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                 .build())
         .addAnnotation(
             AnnotationSpec.builder(IMPORT_HTTP_SERVICES)
-                .addMember("group", "$S", group)
+                // Not $S, which writes a character outside ASCII as it is
+                .addMember(
+                    "group", "$L", processingEnv.getElementUtils().getConstantExpression(group))
                 .addMember("types", "$T.class", nativeName)
                 .build())
         // A class in an exported package that declares no constructor exposes the default one,
@@ -1086,64 +1177,41 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   // ---- analysis helpers ---------------------------------------------------------------------
 
   /**
-   * Whether the type a parameter's name is written with carries this annotation already. javac
-   * reads one whose {@code @Target} names both {@code PARAMETER} and {@code TYPE_USE} as both at
-   * once, and puts the type annotation on the type written first: an array's element type, not the
-   * array. {@link TypeNames} writes it there only where it writes cleanly in the client's package,
-   * so a deprecated one it leaves off stays on the parameter, as the only copy. A nested type's
-   * name carries it after the dot, as {@code Outer.@A Inner}, where javac reads it as the type's
-   * alone, so there too the parameter's copy stays.
-   */
-  private boolean writtenWithTheType(AnnotationMirror mirror, TypeMirror type, String packageName) {
-    TypeMirror first = type;
-    while (first.getKind() == TypeKind.ARRAY) {
-      first = ((ArrayType) first).getComponentType();
-    }
-    if (first.getKind() == TypeKind.DECLARED
-        && ((DeclaredType) first).asElement().getEnclosingElement().getKind().isDeclaredType()) {
-      return false;
-    }
-    Types types = processingEnv.getTypeUtils();
-    return first.getAnnotationMirrors().stream()
-        .anyMatch(
-            onType ->
-                types.isSameType(onType.getAnnotationType(), mirror.getAnnotationType())
-                    && AnnotationSpecs.writesCleanlyIn(
-                        onType, packageName, processingEnv.getElementUtils(), types));
-  }
-
-  /**
    * Copies a parameter's type, name and binding annotations onto the native interface method. A
    * name-binding annotation ({@code @PathVariable}, {@code @RequestParam}, …) without an explicit
    * name gets one injected from the source parameter — the processor knows the name even when the
    * consuming build does not compile with {@code -parameters}. An empty name it was written with
    * gives way to the injected one, so the copy carries one name. Which annotations are copied is
    * {@link Copying}'s to say, as for the method itself, whose declaration carries them.
+   *
+   * <p>The parameter always keeps its own annotations; the type's name omits any annotation type
+   * already written in front of the parameter from the part of the type that javac already
+   * annotates through the parameter's copy (an array's component type, an inner class's enclosing
+   * type, or the type itself otherwise), avoiding duplicate {@code TYPE_USE} annotations on static
+   * nested types and preserving parameter annotations on compiled generic base methods.
    */
   private ParameterSpec copyParameter(
       ClientMethod.Parameter parameter, ExecutableElement method, Copying copying) {
     String parameterName = parameter.name();
-    TypeMirror type = parameter.element().asType();
+    List<AnnotationSpec> annotations =
+        copying.copiesOf(
+            Copying.Carried.by(method, parameter.element().getAnnotationMirrors()),
+            AnnotationSpecs.Place.PARAMETER,
+            mirror ->
+                needsExplicitName(mirror, parameter)
+                    ? named(AnnotationSpecs.copyOf(mirror), parameterName)
+                    : AnnotationSpecs.copyOf(mirror),
+            Set.of());
+    Set<TypeName> onParameter =
+        annotations.stream().map(AnnotationSpec::type).collect(Collectors.toSet());
     return ParameterSpec.builder(
             parameter.typeName(
                 copying.targetPackage(),
                 processingEnv.getElementUtils(),
-                processingEnv.getTypeUtils()),
+                processingEnv.getTypeUtils(),
+                onParameter),
             parameterName)
-        .addAnnotations(
-            copying.copiesOf(
-                Copying.Carried.by(
-                    method,
-                    parameter.element().getAnnotationMirrors().stream()
-                        .filter(
-                            mirror -> !writtenWithTheType(mirror, type, copying.targetPackage()))
-                        .toList()),
-                AnnotationSpecs.Place.PARAMETER,
-                mirror ->
-                    needsExplicitName(mirror, parameter)
-                        ? named(AnnotationSpecs.copyOf(mirror), parameterName)
-                        : AnnotationSpecs.copyOf(mirror),
-                Set.of()))
+        .addAnnotations(annotations)
         .build();
   }
 
@@ -1904,7 +1972,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     switch (qualified) {
       case EITHER_PATH:
         if (args.size() == 2) {
-          return eitherInfo(PathKind.EITHER, iface, clientMethod);
+          return eitherInfo(PathKind.EITHER, PathKind.EITHER_MAYBE, iface, clientMethod);
         }
         break;
       case MAYBE_PATH:
@@ -1919,7 +1987,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         if (args.size() == 1 && args.get(0).getKind() == TypeKind.DECLARED) {
           DeclaredType inner = (DeclaredType) args.get(0);
           if (qualifiedName(inner).equals(EITHER) && inner.getTypeArguments().size() == 2) {
-            return eitherInfo(PathKind.EITHER_VTASK, iface, clientMethod);
+            return eitherInfo(
+                PathKind.EITHER_VTASK, PathKind.EITHER_VTASK_MAYBE, iface, clientMethod);
           }
         }
         break;
@@ -1954,10 +2023,18 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * and a {@code Void} on either side, which no {@code Left} or {@code Right} can hold. The error
    * and success types are the client's: a base's type variable the client binds to a concrete class
    * passes, and one a generic client leaves a type variable of its own is refused.
+   *
+   * @param plain the method's kind where its success type is not a {@code Maybe}
+   * @param lookup its kind where it is one, whose type argument is then the success type
    */
   private @Nullable ReturnInfo eitherInfo(
-      PathKind kind, TypeElement iface, ClientMethod clientMethod) {
+      PathKind plain, PathKind lookup, TypeElement iface, ClientMethod clientMethod) {
     ExecutableElement method = clientMethod.element();
+    TypeMirror declared = typeAt(clientMethod.returnType(), plain.successPath);
+    if (refusesUnnamedLookup(declared, iface, method)) {
+      return null;
+    }
+    PathKind kind = isMaybe(declared) ? lookup : plain;
     TypeMirror error = typeAt(clientMethod.returnType(), kind.errorPath);
     TypeMirror success = typeAt(clientMethod.returnType(), kind.successPath);
     Optional<Reports.Refusal> refusal =
@@ -1995,6 +2072,35 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     return voidError || voidSuccess ? null : new ReturnInfo(kind, error, success);
   }
 
+  private static boolean isMaybe(TypeMirror type) {
+    return type instanceof DeclaredType declared && qualifiedName(declared).equals(MAYBE);
+  }
+
+  /**
+   * Reports a {@code Maybe} beside an error that does not name the type to read a body as: a raw
+   * one, one of a wildcard, or a wildcard bounded by one. Spring would be asked for the {@code
+   * Maybe} itself, which Jackson cannot construct, or the generated call would not compile.
+   */
+  private boolean refusesUnnamedLookup(
+      TypeMirror success, TypeElement iface, ExecutableElement method) {
+    TypeMirror bound =
+        success instanceof WildcardType wildcard ? wildcard.getExtendsBound() : success;
+    if (bound == null || !isMaybe(bound)) {
+      return false;
+    }
+    List<? extends TypeMirror> held = ((DeclaredType) bound).getTypeArguments();
+    if (bound == success && held.size() == 1 && held.getFirst().getKind() != TypeKind.WILDCARD) {
+      return false;
+    }
+    error(
+        "@HkjHttpClient cannot tell which type to read the response body as from the success type "
+            + success
+            + ". Write it as a Maybe that names the type, such as Maybe<UserDto>.",
+        iface,
+        method);
+    return true;
+  }
+
   /**
    * Reports a {@code Void} success type, which has no value for a {@code Right} or a {@code Just}
    * to hold, and names {@code Unit} as the type that says the endpoint sends no body.
@@ -2005,7 +2111,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       error(
           "@HkjHttpClient success type Void cannot hold a value, but a success always holds one."
               + " Replace Void with org.higherkindedj.hkt.Unit: the client then ignores the response"
-              + " body and gives Right(Unit.INSTANCE), or Just(Unit.INSTANCE) on a MaybePath.",
+              + " body and gives Right(Unit.INSTANCE), or Just(Unit.INSTANCE) for a Maybe or a"
+              + " MaybePath.",
           iface,
           method);
       return true;

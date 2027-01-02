@@ -18,13 +18,13 @@ import org.apache.maven.project.MavenProject;
  */
 abstract class AbstractHKJMojo extends AbstractMojo {
 
-  private static final String PLUGIN_KEY = "io.github.higher-kinded-j:hkj-maven-plugin";
-
   @Parameter private String version;
 
   @Parameter private Boolean preview;
 
   @Parameter private Boolean spring;
+
+  @Parameter private Boolean testAssertions;
 
   @Parameter private Boolean skills;
 
@@ -40,9 +40,7 @@ abstract class AbstractHKJMojo extends AbstractMojo {
     HKJConfiguration config;
     try {
       config =
-          project.getBuildPlugins().stream()
-              .filter(plugin -> PLUGIN_KEY.equals(plugin.getKey()))
-              .findFirst()
+          HKJLifecycleParticipant.findPlugin(project, HKJLifecycleParticipant.PLUGIN_KEY)
               .map(HKJConfiguration::fromPlugin)
               .orElseGet(HKJConfiguration::defaults);
     } catch (IllegalStateException e) {
@@ -57,6 +55,7 @@ abstract class AbstractHKJMojo extends AbstractMojo {
     warnIfDiffers("version", version, config.version());
     warnIfDiffers("preview", preview, config.preview());
     warnIfDiffers("spring", spring, config.spring());
+    warnIfDiffers("testAssertions", testAssertions, config.testAssertions());
     warnIfDiffers("skills", skills, config.skills());
     warnIfDiffers(
         "skillsDirs",

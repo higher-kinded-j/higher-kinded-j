@@ -5,10 +5,12 @@ package org.higherkindedj.optics.processing.effect;
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.*;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
@@ -161,6 +163,10 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
         continue;
       }
 
+      if (!hasMapKMethod(typeElement) && refuseUnmappable(typeElement, permits)) {
+        continue;
+      }
+
       writeAlgebraClasses(typeElement, permits, element);
     }
     return true;
@@ -279,7 +285,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
         List.of(
             generateKind(packageName, baseName, sourceClass, typeElement),
             generateKindHelper(packageName, baseName, sourceClass, typeElement),
-            generateFunctor(packageName, baseName, sourceClass, typeElement),
+            generateFunctor(packageName, baseName, sourceClass, typeElement, permits),
             generateOps(packageName, baseName, sourceClass, typeElement, permits),
             generateInterpreter(packageName, baseName, sourceClass, typeElement, permits)),
         "rename '"
@@ -547,7 +553,11 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
   // =========================================================================
 
   private JavaFile generateFunctor(
-      String packageName, String baseName, ClassName sourceClass, TypeElement sourceElement) {
+      String packageName,
+      String baseName,
+      ClassName sourceClass,
+      TypeElement sourceElement,
+      List<TypeElement> permits) {
     String kindName = baseName + "Kind";
     String helperName = baseName + "KindHelper";
     String functorName = baseName + "Functor";
@@ -583,18 +593,21 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
     if (hasMapK) {
       mapBuilder.addStatement("return $T.$L.widen(op.mapK(f))", helperClass, singletonName);
     } else {
-      // Cast-through for simple effect algebras without continuation-passing
-      mapBuilder
-          .addAnnotation(
-              AnnotationSpec.builder(SuppressWarnings.class)
-                  .addMember("value", "$S", "unchecked")
-                  .build())
-          .addStatement(
-              "return $T.$L.widen(($T) ($T) op)",
-              helperClass,
-              singletonName,
-              ParameterizedTypeName.get(sourceClass, typeB),
-              ParameterizedTypeName.get(sourceClass, WildcardTypeName.subtypeOf(typeB)));
+      mapBuilder.addCode("$T<B> mapped =\n    switch (op) {\n", sourceClass);
+      for (TypeElement permit : permits) {
+        ClassName permitClass = ClassName.get(permit);
+        List<CodeBlock> args =
+            permit.getRecordComponents().stream()
+                .map(component -> mappedComponent(component).orElseThrow())
+                .toList();
+        mapBuilder.addCode(
+            "      case $T<A> v -> new $T<B>($L);\n",
+            permitClass,
+            permitClass,
+            CodeBlock.join(args, ", "));
+      }
+      mapBuilder.addCode("    };\n");
+      mapBuilder.addStatement("return $T.$L.widen(mapped)", helperClass, singletonName);
     }
 
     MethodSpec mapMethod = mapBuilder.build();
@@ -604,7 +617,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
         TypeSpec.classBuilder(functorName)
             .addAnnotation(NULL_MARKED)
             .addAnnotation(GENERATED)
-            .addAnnotations(classSuppression(sourceElement, List.of()))
+            .addAnnotations(classSuppression(sourceElement, hasMapK ? List.of() : permits))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(ParameterizedTypeName.get(FUNCTOR, witnessClass))
             .addField(
@@ -776,10 +789,11 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
 
     ClassName permitClass = ClassName.get(permit);
 
+    String op = localName("op", components);
     builder.addStatement(
-        "$T<A> op = new $T<>($L)", sourceClass, permitClass, constructorArgs.toString());
+        "$T<A> $L = new $T<>($L)", sourceClass, op, permitClass, constructorArgs.toString());
     builder.addStatement(
-        "return $T.liftF($T.$L.widen(op), functor())", FREE, helperClass, singletonName);
+        "return $T.liftF($T.$L.widen($L), functor())", FREE, helperClass, singletonName, op);
 
     builder.addJavadoc(
         "Lifts the {@code $L} operation into a Free program.\n\n"
@@ -788,6 +802,16 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
         permit.getSimpleName());
 
     return builder.build();
+  }
+
+  /** A name for a local that none of the method's parameters, one for each component, takes. */
+  private static String localName(
+      String preferred, List<? extends RecordComponentElement> components) {
+    return ProcessorUtils.freeName(
+        preferred,
+        components.stream()
+            .map(component -> component.getSimpleName().toString())
+            .collect(Collectors.toCollection(HashSet::new)));
   }
 
   private TypeSpec generateBoundClass(
@@ -964,14 +988,18 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
       args.append(components.get(i).getSimpleName());
     }
 
+    String standalone = localName("standalone", components);
     builder.addStatement(
-        "$T<$T, A> standalone = $L.$L($L)",
+        "$T<$T, A> $L = $L.$L($L)",
         FREE,
         witnessClass,
+        standalone,
         opsName,
         methodName,
         args.toString());
-    builder.addStatement("return $T.translate(standalone, inject::inject, functorG)", FREE);
+    // this: a component may be called inject or functorG, and its parameter would hide the field.
+    builder.addStatement(
+        "return $T.translate($L, this.inject::inject, this.functorG)", FREE, standalone);
 
     builder.addJavadoc(
         "Lifts the {@code $L} operation into the combined effect type.\n\n"
@@ -1130,6 +1158,58 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
                             processingEnv.getTypeUtils(), operation))));
   }
 
+  private boolean refuseUnmappable(TypeElement algebra, List<TypeElement> permits) {
+    boolean refused = false;
+    for (TypeElement permit : permits) {
+      for (RecordComponentElement component : permit.getRecordComponents()) {
+        if (mappedComponent(component).isEmpty()) {
+          Diagnostics.error(
+              processingEnv.getMessager(),
+              permit,
+              "@EffectAlgebra",
+              "the Functor of '"
+                  + algebra.getSimpleName()
+                  + "' cannot map operation '"
+                  + permit.getSimpleName()
+                  + "'",
+              "Its component '"
+                  + component.getSimpleName()
+                  + "' is a '"
+                  + ProcessorUtils.simpleTypeName(component.asType())
+                  + "', and the processor maps the result type only where it stands alone or is"
+                  + " what a Function returns",
+              "Declare '<B> "
+                  + algebra.getSimpleName()
+                  + "<B> mapK(Function<? super A, ? extends B> f)' on '"
+                  + algebra.getSimpleName()
+                  + "' and implement it in each operation; the Functor then calls it.");
+          refused = true;
+        }
+      }
+    }
+    return refused;
+  }
+
+  private Optional<CodeBlock> mappedComponent(RecordComponentElement component) {
+    TypeMirror type = component.asType();
+    String name = component.getSimpleName().toString();
+    if (!ProcessorUtils.namesTypeVariable(type)) {
+      return Optional.of(CodeBlock.of("v.$L()", name));
+    }
+    if (type instanceof TypeVariable) {
+      return Optional.of(CodeBlock.of("f.apply(v.$L())", name));
+    }
+    if (type instanceof DeclaredType declared
+        && ((TypeElement) declared.asElement())
+            .getQualifiedName()
+            .contentEquals(FUNCTION.canonicalName())
+        && !ProcessorUtils.namesTypeVariable(declared.getTypeArguments().getFirst())
+        && declared.getTypeArguments().getLast() instanceof TypeVariable) {
+      return Optional.of(CodeBlock.of("v.$L().andThen(f)", name));
+    }
+    return Optional.empty();
+  }
+
   private boolean hasMapKMethod(TypeElement sealedInterface) {
     for (Element enclosed : sealedInterface.getEnclosedElements()) {
       if (enclosed.getKind() == ElementKind.METHOD
@@ -1169,8 +1249,8 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
   /**
    * Refuses an algebra javac hides from the processors though a round brought it (see {@link
    * WaitingEffects#stale}): with neither its type parameter nor its {@code mapK} to read, the
-   * Functor could be generated wrong, mapping by a cast where the algebra maps its continuation.
-   * javac gives the hidden algebra no position, so it is named in full.
+   * Functor cannot be derived or delegated to {@code mapK}. javac gives the hidden algebra no
+   * position, so it is named in full.
    */
   private void refuseStale(TypeElement algebra) {
     Diagnostics.error(

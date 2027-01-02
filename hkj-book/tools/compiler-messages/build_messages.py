@@ -139,6 +139,8 @@ SHORT = {
     "optional-on-a-patch": "A plain PATCH property faces a domain `Optional`",
     "jsonnullable-value-no-source": "Nothing converts a `JsonNullable`'s value to the component",
     "generic-bean-or-patch": "A bean, PATCH or sealed mapping is generic",
+    "type-parameter-not-in-the-pair": "A spec declares a type parameter its pair never names",
+    "type-parameter-of-the-enclosing-class": "A nested spec names its enclosing class's type parameter",
     "abstract-leaf-needs-a-generic-spec": "A concrete spec declares a leaf with no body",
     "merge-component-ambiguous": "Several merge sources carry one component",
     "merge-element-mapped": "Nothing maps the elements of a generic pair",
@@ -150,6 +152,7 @@ SHORT = {
     "envelope-generic": "An envelope hierarchy is generic",
     "no-impl-class": "The generated Impl does not exist",
     "no-such-surface": "The tier does not offer that method",
+    "below-java-16": "The build compiles below Java 16, often because it sets no release",
 }
 
 TYPE_START = re.compile(r"^(@|record |class |interface |sealed |final |abstract |enum )")
@@ -171,7 +174,13 @@ def split(code):
 
 def probe(entry):
     types, statements = split(entry["code"])
-    source = "package com.example;\n\n" + FIXTURE_IMPORTS + "\n" + types + "\n\n" + FIXTURE_TYPES
+    # An entry about the Java level compiles at that level, without the shared types: they are
+    # records, which an older javac cannot parse.
+    release = entry.get("release")
+    source = "package com.example;\n\n" + FIXTURE_IMPORTS + "\n" + types + "\n\n"
+    if not release:
+        source += FIXTURE_TYPES
+    level = ["--release", release] if release else ["--release", RELEASE, "--enable-preview"]
     if statements:
         source += "\nfinal class Probe {\n  void snippet() throws Throwable {\n" + statements + "\n  }\n}\n"
     with tempfile.TemporaryDirectory() as tmp:
@@ -185,7 +194,7 @@ def probe(entry):
             # English diagnostics whatever the locale, since the page quotes them and the gate
             # reads them in English too.
             [JAVAC, "-J-Duser.language=en", "-J-Duser.country=US", "-J-Dstderr.encoding=UTF-8",
-             "--release", RELEASE, "--enable-preview", "-parameters",
+             *level, "-parameters",
              "-Xlint:unchecked,rawtypes", "-Xlint:-preview", "-classpath", CP,
              "-processorpath", PP, "-d", str(out), "-s", str(out), str(src)],
             capture_output=True, encoding="utf-8")
@@ -231,6 +240,8 @@ def wrap(text, width=96):
 def entry_md(e, message):
     kind = "verify:reports" if e.get("kind") in ("note", "warning") else "verify:rejects"
     note = f" (a {e['kind']})" if e.get("kind") in ("note", "warning") else ""
+    if e.get("release"):
+        kind += f"@{e['release']}"
     text, target = e["rule"]
     return f"""### `{e['heading']}`{note} {{#{e['id']}}}
 

@@ -42,7 +42,7 @@ import org.junit.jupiter.api.Test;
  * <p>Composed optics turn the same expression into a single declared path:
  *
  * <pre>
- *   var allShippedTracking = orders().each()                // Traversal
+ *   var allShippedTracking = Traversals.&lt;Order&gt;forList()    // Traversal
  *       .andThen(OrderLenses.status())                       // Lens
  *       .andThen(OrderStatusPrisms.shipped().asTraversal())  // Prism -&gt; Traversal
  *       .andThen(ShippedLenses.tracking().asTraversal());    // Lens -&gt; Traversal
@@ -161,8 +161,8 @@ public class Tutorial06_OpticsComposition {
    *
    * <pre>
    *   // Nudge:    The result inhabits the weakest of the composed optics.
-   *   // Strategy: orderToPayment.andThen(creditCardPrism)
-   *   // Spoiler:  exactly that.
+   *   // Strategy: andThen, on the payment lens, takes the credit card prism.
+   *   // Spoiler:  orderToPayment.andThen(creditCardPrism)
    * </pre>
    */
   @Test
@@ -193,7 +193,6 @@ public class Tutorial06_OpticsComposition {
 
     // TODO: Replace answerRequired() with composed optic: Lens + Prism
     // This creates an Affine<Order, CreditCard> (not Prism!)
-    // Hint: orderToPayment.andThen(creditCardPrism)
     Affine<Order, CreditCard1> orderToCreditCard = answerRequired();
 
     // Use Affine.getOptional to extract the credit card
@@ -211,8 +210,8 @@ public class Tutorial06_OpticsComposition {
    *
    * <pre>
    *   // Nudge:    Same composition order, opposite optic order.
-   *   // Strategy: creditCardPrism.andThen(cvvLens)
-   *   // Spoiler:  exactly that.
+   *   // Strategy: andThen, on the credit card prism, takes the CVV lens.
+   *   // Spoiler:  creditCardPrism.andThen(cvvLens)
    * </pre>
    */
   @Test
@@ -243,7 +242,6 @@ public class Tutorial06_OpticsComposition {
 
     // TODO: Replace answerRequired() with composed optic: Prism + Lens
     // This creates an Affine<PaymentMethod, String> for the CVV (not Prism!)
-    // Hint: creditCardPrism.andThen(cvvLens)
     Affine<PaymentMethod1, String> cvvAffine = answerRequired();
 
     // Modify the CVV using Affine.modify
@@ -259,9 +257,9 @@ public class Tutorial06_OpticsComposition {
    * Exercise 3: Lens + Traversal = Traversal (0..many).
    *
    * <pre>
-   *   // Nudge:    OrderTraversals.items() already encodes Lens(items) + listTraversal.
-   *   // Strategy: OrderTraversals.items()
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    One optic already covers both steps: into the list, and along its items.
+   *   // Strategy: items, on OrderTraversals, takes no arguments.
+   *   // Spoiler:  OrderTraversals.items()
    * </pre>
    */
   @Test
@@ -289,9 +287,8 @@ public class Tutorial06_OpticsComposition {
 
     Order order = new Order("ORD-001", List.of(new Item("Widget", 10.0), new Item("Gadget", 20.0)));
 
-    // TODO: Replace null with composed optic: Lens + Traversal over list items
+    // TODO: Focus on every item in the order: Lens + Traversal over list items
     // This creates a Traversal<Order, Item>
-    // Hint: Use OrderTraversals.items() which traverses the items
     Traversal<Order, Item> orderToItems = answerRequired();
 
     // Apply 10% discount to all items
@@ -306,10 +303,11 @@ public class Tutorial06_OpticsComposition {
    * Exercise 4: Three-step Lens + Prism + Lens, lifted to a Traversal.
    *
    * <pre>
-   *   // Nudge:    After Lens.andThen(Prism) we have an Affine (zero or one); lifting the
-   *   //           trailing Lens with asTraversal() makes the whole chain a Traversal.
-   *   // Strategy: dataLens.andThen(stringPrism).andThen(valueLens.asTraversal())
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    A Lens, then a Prism, leaves zero or one focus. Lift the last Lens, and the
+   *   //           whole chain is a Traversal.
+   *   // Strategy: andThen, on the data lens, takes the string prism. On the result, it takes the
+   *   //           value lens, lifted by asTraversal.
+   *   // Spoiler:  dataLens.andThen(stringPrism).andThen(valueLens.asTraversal())
    * </pre>
    */
   @Test
@@ -342,9 +340,8 @@ public class Tutorial06_OpticsComposition {
     Prism<JsonValue1, JsonString1> stringPrism = JsonValuePrisms.jsonString();
     Lens<JsonString1, String> valueLens = JsonStringLenses.value();
 
-    // TODO: Replace null with a chain: Lens + Prism + Lens, lifted to a Traversal
+    // TODO: Build a chain: Lens + Prism + Lens, lifted to a Traversal
     // to access the string value inside the JsonObject's data field
-    // Hint: dataLens.andThen(stringPrism).andThen(valueLens.asTraversal())
     // Note: After Lens.andThen(Prism) we have an Affine; lifting the lens makes the result a
     // Traversal
     Traversal<JsonObject1, String> valueAccess = answerRequired();
@@ -370,9 +367,10 @@ public class Tutorial06_OpticsComposition {
    * Exercise 5: Traversal + Prism composition.
    *
    * <pre>
-   *   // Nudge:    Traversal andThen Prism stays a Traversal (filtering effect).
-   *   // Strategy: valuesTraversal.andThen(stringPrism)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    A Traversal followed by a Prism is still a Traversal. It skips the values that
+   *   //           the Prism does not match.
+   *   // Strategy: andThen, on the values traversal, takes the string prism.
+   *   // Spoiler:  valuesTraversal.andThen(stringPrism)
    * </pre>
    */
   @Test
@@ -416,9 +414,11 @@ public class Tutorial06_OpticsComposition {
    *
    * <pre>
    *   // Nudge:    Three steps; a Traversal followed by a Lens is still a Traversal.
-   *   // Strategy: LeagueTraversals.teams().andThen(TeamTraversals.players())
+   *   // Strategy: andThen, on the teams traversal, takes the players traversal. On the result, it
+   *   //           takes the score lens.
+   *   // Spoiler:  LeagueTraversals.teams()
+   *   //               .andThen(TeamTraversals.players())
    *   //               .andThen(PlayerLenses.score())
-   *   // Spoiler:  exactly that.
    * </pre>
    */
   @Test
@@ -478,10 +478,12 @@ public class Tutorial06_OpticsComposition {
    * Exercise 7: Building reusable optic pipelines
    *
    * <pre>
-   *   // Nudge:    Two pipelines: Lens+Lens stays a Lens; Lens+Prism+Lens is an Affine, lifted to a Traversal.
-   *   // Strategy: userToAddress.andThen(addressToCity)
+   *   // Nudge:    Two pipelines: Lens+Lens stays a Lens; Lens+Prism+Lens is an Affine, lifted to a
+   *   //           Traversal.
+   *   // Strategy: andThen, on the address lens, takes the city lens. On the contact lens, it takes
+   *   //           the email prism, then the email's address lens, lifted by asTraversal.
+   *   // Spoiler:  userToAddress.andThen(addressToCity)
    *   //           userToContact.andThen(emailPrism).andThen(emailToAddress.asTraversal())
-   *   // Spoiler:  exactly that.
    * </pre>
    */
   @Test
@@ -542,7 +544,6 @@ public class Tutorial06_OpticsComposition {
     Lens<User, String> userToCity = answerRequired();
 
     // 2. User -> email address (Lens + Prism + Lens = Affine; lift the last step for a Traversal)
-    // Hint: userToContact.andThen(emailPrism).andThen(emailToAddress.asTraversal())
     Traversal<User, String> userToEmailAddress = answerRequired();
 
     assertThat(userToCity.get(user)).isEqualTo("Springfield");

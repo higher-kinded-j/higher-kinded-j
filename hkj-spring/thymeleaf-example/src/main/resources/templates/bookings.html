@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Book a table</title>
+  <link rel="stylesheet" th:href="@{/tour.css}">
+  <script th:src="@{/webjars/htmx.org/dist/htmx.min.js}" defer></script>
+</head>
+<body>
+<header>
+  <p class="kicker">Higher-Kinded-J &middot; Thymeleaf &middot; htmx</p>
+  <h1>Book a table</h1>
+</header>
+<main>
+  <th:block th:if="${booking != null}">
+    <!--/* ANCHOR: booking_form */-->
+    <form id="booking" class="panel" th:fragment="form" th:object="${booking}" method="post"
+          th:action="@{/bookings}" th:hx-post="@{/bookings}" hx-target="this" hx-swap="outerHTML">
+      <ul class="label error" th:if="${#fields.hasGlobalErrors()}">
+        <li th:each="problem : ${#fields.globalErrors()}" th:text="${problem}">only 2 seats are left</li>
+      </ul>
+      <p>
+        <label>Name <input th:field="*{name}"></label>
+        <span class="label error" th:errors="*{name}">must not be blank</span>
+      </p>
+      <p>
+        <label>Email <input th:field="*{email}"></label>
+        <span class="label error" th:errors="*{email}">expected an email address</span>
+      </p>
+      <p th:each="guest, row : *{guests}">
+        <label>Guest <input th:field="*{guests[__${row.index}__].name}"></label>
+        <label>Email <input th:field="*{guests[__${row.index}__].email}"></label>
+        <span class="label error" th:errors="*{guests[__${row.index}__].email}">expected an email address</span>
+      </p>
+      <p>
+        <label>Diet <input th:field="*{notes[diet]}"></label>
+        <span class="label error" th:errors="*{notes[diet]}">at most 20 characters</span>
+      </p>
+      <button>Book</button>
+    </form>
+    <!--/* ANCHOR_END: booking_form */-->
+  </th:block>
+  <p class="panel" id="booked" th:fragment="booked" th:if="${booked}">
+    Your table is booked. <a th:href="@{/bookings}">Book another</a>, or go
+    <a th:href="@{/}">back to the tour</a>.
+  </p>
+  <aside><a th:href="@{/}">Back to the tour</a></aside>
+</main>
+</body>
+</html>

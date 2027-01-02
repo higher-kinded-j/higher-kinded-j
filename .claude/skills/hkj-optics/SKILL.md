@@ -159,8 +159,9 @@ already draws a note, such as a `Box<?>`, gets no warning.
 
 The nested record may live in a dependency, provided that module ran hkj-processor: the navigator
 composes the `Focus` class the dependency published, whichever processor version built it. A
-dependency without the processor gives no navigator, and a field whose type is not on this
-module's compile classpath is left out of the navigator; the processor says which in a note.
+dependency without the processor gives no navigator, a field whose type is not on this module's
+compile classpath is left out of the navigator, and a target whose type parameter bounds need one
+gives no navigator; the processor says which in a note.
 
 ---
 
@@ -283,13 +284,15 @@ Validated<NonEmptyList<FieldError>, LineItem> patched =
 `Accumulated<S>` exits via `.apply(s)` (-> `Validated`), `.applyPath(s)` (-> `ValidationPath`, i.e.
 straight into an effect pipeline), or `.toValidated()`.
 
-**The leaf factories take a `FocusPath<S, A>` or a `Setter<S, A>`, never a raw `Lens`.** The
+**The leaf factories take a `FocusPath<S, A>`, a `Setter<S, A>` or a `Lens<S, A>`.** The
 idiomatic source is a generated `@GenerateFocus` path, because its label is what locates a parse
-failure. If you only have a `Lens`, wrap it: `FocusPath.of(lens, "sku")`.
+failure. A generated lens serves a `@Nullable`, `Optional` or collection component taken whole; a
+parse failure through it needs `.at("sku")`.
 
 | Leaf | Fails? | Notes |
 |------|--------|-------|
 | `Edit.set(path, value)` | No | Always applies |
+| `Edit.clear(path)` | No | Writes `null`; the focus must be `@Nullable` |
 | `Edit.modify(path, fn)` | No | Always applies |
 | `Edit.setIfPresent(path, @Nullable value)` | No | Skipped when `null` |
 | `Edit.modifyIfPresent(path, @Nullable b, (b, a) -> a)` | No | Skipped when `null` |

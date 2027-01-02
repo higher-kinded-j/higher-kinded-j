@@ -106,4 +106,32 @@ class HkjModelConverterTest {
 
     assertThat(wrapped.path("oneOf").toString()).contains("isRight");
   }
+
+  @Test
+  @DisplayName("Describes a model that refers to itself through an HKJ type by reference")
+  void selfReference() {
+    String itself = "#/components/schemas/Category";
+    JsonNode category = doc.component("Category").path("properties");
+
+    // What springdoc writes for a List of the model, to hold the HKJ shapes against
+    assertThat(category.path("siblings").path("items").path("$ref").asString()).isEqualTo(itself);
+
+    assertThat(category.path("children").path("items").path("$ref").asString()).isEqualTo(itself);
+    assertThat(alternative(category, "parent", 1, "right")).isEqualTo(itself);
+    assertThat(alternative(category, "checked", 1, "value")).isEqualTo(itself);
+    assertThat(alternative(category, "merged", 1, "right")).isEqualTo(itself);
+    assertThat(alternative(category, "merged", 2, "right")).isEqualTo(itself);
+  }
+
+  /** The reference one alternative of a tagged shape gives its value property. */
+  private static String alternative(JsonNode properties, String name, int index, String value) {
+    return properties
+        .path(name)
+        .path("oneOf")
+        .get(index)
+        .path("properties")
+        .path(value)
+        .path("$ref")
+        .asString();
+  }
 }

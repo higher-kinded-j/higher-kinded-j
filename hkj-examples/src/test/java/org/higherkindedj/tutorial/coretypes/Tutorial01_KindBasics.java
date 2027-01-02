@@ -82,9 +82,9 @@ import org.junit.jupiter.api.Test;
  * not to cross.
  *
  * <p>For the underlying machinery, see <a
- * href="../../../../../../../../../hkj-book/src/hkts/lifting_the_hood.md">Lifting the Hood</a> in
- * the Foundations chapter, which traces a single {@code flatMap} call all the way through {@code
- * widen} and {@code narrow}.
+ * href="../../../../../../../../hkj-book/src/hkts/lifting_the_hood.md">Lifting the Hood</a> in the
+ * Foundations chapter, which traces a single {@code flatMap} call all the way through {@code widen}
+ * and {@code narrow}.
  */
 @DisplayName("Tutorial 01: Kind Basics")
 public class Tutorial01_KindBasics {
@@ -166,10 +166,10 @@ public class Tutorial01_KindBasics {
    * <p>Task: widen the list to {@code Kind}, then narrow it back.
    *
    * <pre>
-   *   // Nudge:    LIST is to List what EITHER is to Either.
-   *   // Strategy: LIST.widen(list) and LIST.narrow(kind).
-   *   // Spoiler:  Kind&lt;ListKind.Witness, String&gt; kind = LIST.widen(list);
-   *   //           List&lt;String&gt; back               = LIST.narrow(kind);
+   *   // Nudge:    Each higher-kinded container has its own helper for widening and narrowing.
+   *   // Strategy: Use LIST.widen(...) and LIST.narrow(...).
+   *   // Spoiler:  LIST.widen(list)
+   *   //           LIST.narrow(kind)
    * </pre>
    */
   @Test

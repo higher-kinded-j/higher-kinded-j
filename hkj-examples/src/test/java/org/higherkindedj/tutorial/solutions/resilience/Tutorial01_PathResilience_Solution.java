@@ -287,7 +287,7 @@ public class Tutorial01_PathResilience_Solution {
     /**
      * Why this is idiomatic: {@code VTaskContext.of(supplier).withCircuitBreaker(breaker).retry(n,
      * delay).recover(fn)} composes the resilience stack at the Layer-2 ergonomic API, breaker
-     * innermost so it counts each attempt. Returns a {@code Try<A>} from {@code run()}. {@code
+     * innermost so it counts each attempt. Returns a {@code Try<A>} from {@code runSafe()}. {@code
      * retry(n, delay)} retries every exception but an open circuit's rejection, which stops it; in
      * production, pass {@code withRetry} a policy that names what it retries, such as {@code
      * retryOn(IOException.class)}.
@@ -295,8 +295,8 @@ public class Tutorial01_PathResilience_Solution {
      * <p>Alternative: drop to {@code VTask} with the {@code Resilience} builder. Equivalent stack;
      * the Context API stays cleaner.
      *
-     * <p>Common wrong attempt: forget that {@code .run()} returns {@code Try}, not the raw value.
-     * Inspect or unwrap explicitly.
+     * <p>Common wrong attempt: forget that {@code .runSafe()} returns {@code Try}, not the raw
+     * value. Inspect or unwrap explicitly.
      */
     @Test
     @DisplayName("Exercise 6: VTaskContext with retry and circuit breaker")
@@ -318,8 +318,8 @@ public class Tutorial01_PathResilience_Solution {
               .retry(3, Duration.ofMillis(10))
               .recover(error -> "fallback");
 
-      // VTaskContext.run() returns Try<String>
-      Try<String> result = ctx.run();
+      // VTaskContext.runSafe() returns Try<String>
+      Try<String> result = ctx.runSafe();
       assertThatTry(result).isSuccess();
       assertThat(result.orElse("oops")).isEqualTo("context-result");
     }
@@ -410,7 +410,7 @@ public class Tutorial01_PathResilience_Solution {
               .map(String::toUpperCase)
               .retry(2, Duration.ofMillis(10))
               .recover(error -> "RECOVERED")
-              .run();
+              .runSafe();
 
       assertThatTry(contextResult).isSuccess();
       assertThat(contextResult.orElse("fail")).isEqualTo("CONTEXT-VALUE");

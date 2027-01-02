@@ -5,6 +5,7 @@ package org.higherkindedj.optics.processing;
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.*;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -23,6 +24,7 @@ import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
@@ -60,7 +62,10 @@ public class FoldProcessor extends AbstractProcessor {
   public FoldProcessor() {}
 
   /** The records waiting for a type a later round brings (see {@link WaitingOptics}). */
-  private final WaitingOptics waiting = new WaitingOptics(GenerateFolds.class);
+  private final WaitingOptics waiting =
+      // Every component is asked whether it is an Iterable, and one that is, for its whole
+      // hierarchy; one that is not has had it all read by then.
+      new WaitingOptics(GenerateFolds.class, component -> true, Set.of());
 
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
@@ -253,7 +258,7 @@ public class FoldProcessor extends AbstractProcessor {
                     processingEnv.getElementUtils(),
                     written,
                     recordElement.getTypeParameters(),
-                    Stream.of(component.getAccessor())))
+                    Stream.of(ProcessorUtils.accessorOf(component))))
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
             .addSuperinterface(foldTypeName)
             .addMethod(foldMap.build());
@@ -368,9 +373,10 @@ public class FoldProcessor extends AbstractProcessor {
    * Whether the generated class can write out one part of an element type the component need not
    * name itself. It cannot write a class its module does not see, as one missing from the classpath
    * or in a package a library does not export, nor an array of a wildcard, as {@code Rows<?>} hands
-   * out where {@code Rows<T> implements Iterable<T[]>}. A name javac has not resolved is kept where
-   * the component writes it, as {@code List<AddressFocus>} does for a companion this build has yet
-   * to write.
+   * out where {@code Rows<T> implements Iterable<T[]>}, nor a wildcard bounded by a wildcard, as
+   * {@code Handlers<?>} hands out where {@code Handlers<T> implements Iterable<Consumer<? super
+   * T>>}. A name javac has not resolved is kept where the component writes it, as {@code
+   * List<AddressFocus>} does for a companion this build has yet to write.
    */
   private boolean writable(TypeMirror part, RecordComponentElement component) {
     Elements elementUtils = processingEnv.getElementUtils();
@@ -380,6 +386,12 @@ public class FoldProcessor extends AbstractProcessor {
           WrittenType.partsOf(component.asType())
               .anyMatch(named -> typeUtils.asElement(part).equals(typeUtils.asElement(named)));
       case ARRAY -> ((ArrayType) part).getComponentType().getKind() != TypeKind.WILDCARD;
+      case WILDCARD -> {
+        WildcardType wildcard = (WildcardType) part;
+        yield Stream.of(wildcard.getExtendsBound(), wildcard.getSuperBound())
+            .filter(Objects::nonNull)
+            .noneMatch(bound -> bound.getKind() == TypeKind.WILDCARD);
+      }
       case DECLARED ->
           elementUtils.getTypeElement(
                   elementUtils.getModuleOf(component),

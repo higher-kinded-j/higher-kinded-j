@@ -49,7 +49,7 @@ import org.higherkindedj.hkt.effect.StreamPath;
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/stream/StreamBook.java:path}}
 ```
 
-`Path.stream(stream)` reads the whole stream when it is called, so that stream must be finite, and the path can then be run again. `StreamPath.generate(supplier)` and `StreamPath.fromSupplier(supplier)` build a fresh stream on each run, as `streamIterate` does. A `StreamPath`'s `zipWith` gives every combination of two paths' elements, as a [`NonDetPath`](list_monad.md#every-combination-or-position-by-position)'s does, and unlike `StreamOps.zip`. It reads both paths whole on each run, so `take` from an endless path first.
+`Path.stream(stream)` reads the whole stream when it is called, so that stream must be finite, and the path can then be run again. `StreamPath.generate(supplier)` and `StreamPath.fromSupplier(supplier)` build a fresh stream on each run, as `streamIterate` does. A `StreamPath`'s `zipWith` pairs two paths' elements by position, as `StreamOps.zip` does, and stops at the end of the shorter, so one of them can be endless. For every combination, use `via`, or a [`NonDetPath`](list_monad.md#every-combination-or-position-by-position).
 
 ## Invoice numbers without end {#invoice-numbers-without-end}
 
@@ -128,7 +128,7 @@ A Java `Stream` can be used only once, and a `Kind` that holds one holds that on
 | `StreamOps.toList(stream)`, `toSet(stream)`, `forEach(action, stream)` | Read the stream |
 | `StreamOps.tap(action, stream)` | Runs `action` on each element as it passes |
 | `streamPath.map(f)`, `via(f)`, `filter(p)`, `take(n)` | Build the next path |
-| `streamPath.zipWith(other, f)` | Combines every element with every element of `other`, reading both whole |
+| `streamPath.zipWith(other, f)`, `zipWith3(b, c, f)` | Pair elements by position, as long as the shortest path |
 | `streamPath.toList()`, `run()` | Give the elements as a `List`, or a fresh `Stream` |
 
 ## Working with Kind {#working-with-kind}

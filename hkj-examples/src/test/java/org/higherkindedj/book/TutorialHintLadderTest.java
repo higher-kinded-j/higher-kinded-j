@@ -37,11 +37,7 @@ class TutorialHintLadderTest {
   private static final Ceiling NONE = new Ceiling(0, 0, 0);
 
   /** Lower a track's figures when you mend its ladders, and never raise one. */
-  private static final Map<String, Ceiling> CEILINGS =
-      Map.of(
-          "coretypes", new Ceiling(26, 5, 6),
-          "expression", new Ceiling(16, 0, 1),
-          "optics", new Ceiling(78, 0, 29));
+  private static final Map<String, Ceiling> CEILINGS = Map.of();
 
   private static final Pattern RUNGS = Pattern.compile("(?s)Nudge:(.*?)Strategy:(.*?)Spoiler:(.*)");
 
@@ -210,7 +206,7 @@ class TutorialHintLadderTest {
     return text.replaceAll("\\s+", "");
   }
 
-  private static Path tutorials() {
+  static Path tutorials() {
     String value = System.getProperty("hkj.tutorials.dir");
     if (value == null) {
       throw new IllegalStateException(

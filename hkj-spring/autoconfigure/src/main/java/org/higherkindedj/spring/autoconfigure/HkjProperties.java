@@ -38,6 +38,7 @@ public class HkjProperties {
   private Security security = new Security();
   private VirtualThreads virtualThreads = new VirtualThreads();
   private EffectConfig effectBoundary = new EffectConfig();
+  private Propagation propagation = new Propagation();
 
   /** Creates a new HkjProperties with default values. */
   public HkjProperties() {}
@@ -166,6 +167,24 @@ public class HkjProperties {
    */
   public void setEffectBoundary(EffectConfig effectBoundary) {
     this.effectBoundary = effectBoundary;
+  }
+
+  /**
+   * Returns the configuration of what forks carry.
+   *
+   * @return the propagation configuration
+   */
+  public Propagation getPropagation() {
+    return propagation;
+  }
+
+  /**
+   * Sets the configuration of what forks carry.
+   *
+   * @param propagation the propagation configuration
+   */
+  public void setPropagation(Propagation propagation) {
+    this.propagation = propagation;
   }
 
   /** Web/MVC configuration properties for Effect Path API handlers. */
@@ -1245,6 +1264,13 @@ public class HkjProperties {
      */
     private long streamTimeoutMs = 60000;
 
+    /**
+     * Whether open VStreamPath streams end as soon as the application starts to shut down, so they
+     * do not hold up a graceful shutdown. Default: true. Set to false to let a stream run on until
+     * the shutdown's own time limit.
+     */
+    private boolean endStreamsOnShutdown = true;
+
     /** Error rate threshold for virtual thread health indicator (0.0 to 1.0). Default: 0.5 */
     private double healthErrorThreshold = 0.5;
 
@@ -1285,6 +1311,24 @@ public class HkjProperties {
      */
     public void setStreamTimeoutMs(long streamTimeoutMs) {
       this.streamTimeoutMs = streamTimeoutMs;
+    }
+
+    /**
+     * Returns whether open streams end when the application starts to shut down.
+     *
+     * @return {@code true} if they end at once
+     */
+    public boolean isEndStreamsOnShutdown() {
+      return endStreamsOnShutdown;
+    }
+
+    /**
+     * Sets whether open streams end when the application starts to shut down.
+     *
+     * @param endStreamsOnShutdown {@code true} to end them at once
+     */
+    public void setEndStreamsOnShutdown(boolean endStreamsOnShutdown) {
+      this.endStreamsOnShutdown = endStreamsOnShutdown;
     }
 
     /**
@@ -1344,6 +1388,58 @@ public class HkjProperties {
      */
     public void setEnabled(boolean enabled) {
       this.enabled = enabled;
+    }
+  }
+
+  /**
+   * Which thread-locals the starter registers, so that a returned path and each task it forks hold
+   * the values of the thread that started it.
+   */
+  public static class Propagation {
+
+    /** Carry the logging MDC. Default: true */
+    private boolean mdc = true;
+
+    /** Carry Spring Security's SecurityContextHolder. Default: true */
+    private boolean securityContext = true;
+
+    /** Creates a new Propagation configuration with default values. */
+    public Propagation() {}
+
+    /**
+     * Returns whether forks carry the logging MDC.
+     *
+     * @return whether forks carry the logging MDC
+     */
+    public boolean isMdc() {
+      return mdc;
+    }
+
+    /**
+     * Sets whether forks carry the logging MDC.
+     *
+     * @param mdc whether forks carry the logging MDC
+     */
+    public void setMdc(boolean mdc) {
+      this.mdc = mdc;
+    }
+
+    /**
+     * Returns whether forks carry Spring Security's context.
+     *
+     * @return whether forks carry Spring Security's context
+     */
+    public boolean isSecurityContext() {
+      return securityContext;
+    }
+
+    /**
+     * Sets whether forks carry Spring Security's context.
+     *
+     * @param securityContext whether forks carry Spring Security's context
+     */
+    public void setSecurityContext(boolean securityContext) {
+      this.securityContext = securityContext;
     }
   }
 }

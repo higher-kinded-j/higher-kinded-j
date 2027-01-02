@@ -36,7 +36,8 @@ import org.junit.jupiter.api.Test;
  * <p>A {@link Traversal} captures "focus every element" as a single composable optic:
  *
  * <pre>
- *   Order updated = OrderTraversals.itemsPrice().modify(p -&gt; p * 1.1, order);
+ *   Order updated =
+ *       OrderTraversals.items().andThen(ItemLenses.price()).modify(p -&gt; p * 1.1, order);
  * </pre>
  *
  * <p>Java idiom anchor:
@@ -131,9 +132,13 @@ public class Tutorial05_TraversalBasics {
    * Exercise 1: Modify all elements through a Traversal.
    *
    * <pre>
-   *   // Nudge:    Traversals.modify(traversal, fn, source) applies fn to every focus.
-   *   // Strategy: Traversals.modify(playersTraversal, p -&gt; new Player(p.name(), p.score() * 2), team)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    One function changes every player, and the team is rebuilt around the results.
+   *   // Strategy: Traversals.modify takes the traversal, a function that returns the new player,
+   *   //           and the team.
+   *   // Spoiler:  Traversals.modify(
+   *   //               playersTraversal,
+   *   //               player -&gt; new Player(player.name(), player.score() * 2),
+   *   //               team)
    * </pre>
    */
   @Test
@@ -159,8 +164,7 @@ public class Tutorial05_TraversalBasics {
 
     Traversal<Team, Player> playersTraversal = TeamTraversals.players();
 
-    // TODO: Replace null with code that modifies all players to double their scores
-    // Hint: Use Traversals.modify(playersTraversal, player -> new Player(...), team)
+    // TODO: Double the score of every player in the team
     // Note: Can also use OpticOps.modifyAll() for a more fluent API (covered in Tutorial 09)
     Team updated = answerRequired();
 
@@ -172,9 +176,9 @@ public class Tutorial05_TraversalBasics {
    * Exercise 2: Compose traversals across nested collections.
    *
    * <pre>
-   *   // Nudge:    andThen for traversals reads top-down through the structure.
-   *   // Strategy: LeagueTraversals.teams().andThen(TeamTraversals.players())
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    A league holds teams and a team holds players: one traversal for each step.
+   *   // Strategy: andThen, on the teams traversal, takes the players traversal.
+   *   // Spoiler:  LeagueTraversals.teams().andThen(TeamTraversals.players())
    * </pre>
    */
   @Test
@@ -211,8 +215,7 @@ public class Tutorial05_TraversalBasics {
                 new Team("Team A", List.of(new Player("Alice", 100), new Player("Bob", 90))),
                 new Team("Team B", List.of(new Player("Charlie", 110), new Player("Diana", 120)))));
 
-    // TODO: Replace null with composed traversals that access all players
-    // Hint: LeagueTraversals.teams().andThen(TeamTraversals.players())
+    // TODO: Compose traversals that access all players in the league
     Traversal<League, Player> allPlayers = answerRequired();
 
     // Add 10 bonus points to all players
@@ -227,10 +230,9 @@ public class Tutorial05_TraversalBasics {
    * Exercise 3: Traversal + Lens composition.
    *
    * <pre>
-   *   // Nudge:    Traversals.modify(traversal, fn, source) requires a Traversal end-to-end;
-   *   //           a Lens becomes a Traversal via .asTraversal().
-   *   // Strategy: TeamTraversals.players().andThen(PlayerLenses.score().asTraversal())
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Reach every player first, then the score inside each one.
+   *   // Strategy: andThen, on the players traversal, takes the score lens, lifted by asTraversal.
+   *   // Spoiler:  TeamTraversals.players().andThen(PlayerLenses.score().asTraversal())
    * </pre>
    */
   @Test
@@ -258,9 +260,7 @@ public class Tutorial05_TraversalBasics {
 
     Team team = new Team("Team Alpha", List.of(new Player("Alice", 100), new Player("Bob", 90)));
 
-    // TODO: Replace null with a composition of traversal and lens
-    // to focus on just the scores
-    // Hint: TeamTraversals.players().andThen(PlayerLenses.score().asTraversal())
+    // TODO: Compose a traversal and a lens to focus on just the scores
     Traversal<Team, Integer> allScores = answerRequired();
 
     Team updated = Traversals.modify(allScores, score -> score + 5, team);
@@ -273,9 +273,9 @@ public class Tutorial05_TraversalBasics {
    * Exercise 4: Filtering with {@code filtered}.
    *
    * <pre>
-   *   // Nudge:    filtered narrows a Traversal to elements satisfying a predicate.
-   *   // Strategy: playersTraversal.filtered(p -&gt; p.score() &gt; 100)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Narrow the traversal you already have, so that only some players are in focus.
+   *   // Strategy: filtered, on the players traversal, takes a test for one player.
+   *   // Spoiler:  playersTraversal.filtered(p -&gt; p.score() &gt; 100)
    * </pre>
    */
   @Test
@@ -302,8 +302,7 @@ public class Tutorial05_TraversalBasics {
 
     Traversal<Team, Player> playersTraversal = TeamTraversals.players();
 
-    // TODO: Replace null with a filtered traversal that only targets players with score > 100
-    // Hint: playersTraversal.filtered(p -> p.score() > 100)
+    // TODO: Build a filtered traversal that only targets players with score > 100
     Traversal<Team, Player> highScorers = answerRequired();
 
     Team updated = Traversals.modify(highScorers, p -> new Player(p.name(), p.score() + 10), team);
@@ -317,9 +316,9 @@ public class Tutorial05_TraversalBasics {
    * Exercise 5: Read every focused value with {@code getAll}.
    *
    * <pre>
-   *   // Nudge:    Traversals.getAll(traversal, source) returns List of focused values.
-   *   // Strategy: Traversals.getAll(allNames, team)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    A traversal can read every value it focuses on, not only change them.
+   *   // Strategy: Traversals.getAll takes the traversal and the team, and returns a List.
+   *   // Spoiler:  Traversals.getAll(allNames, team)
    * </pre>
    */
   @Test
@@ -350,8 +349,7 @@ public class Tutorial05_TraversalBasics {
     Traversal<Team, String> allNames =
         TeamTraversals.players().andThen(PlayerLenses.name().asTraversal());
 
-    // TODO: Replace null with code that gets all player names
-    // Hint: Traversals.getAll(allNames, team)
+    // TODO: Get all player names
     List<String> names = answerRequired();
 
     assertThat(names).containsExactly("Alice", "Bob");
@@ -361,10 +359,11 @@ public class Tutorial05_TraversalBasics {
    * Exercise 6: Two filter predicates in a single traversal chain.
    *
    * <pre>
-   *   // Nudge:    The two answerRequired() lines are the predicates passed to filtered().
-   *   //           First filters teams (Team::won); second filters players (score &gt;= 100).
-   *   // Strategy: .filtered(Team::won) and .filtered(p -&gt; p.score() &gt;= 100)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Both blanks are tests: the first picks teams, the second picks players.
+   *   // Strategy: filtered takes a test for one focus. A method reference to won is enough for a
+   *   //           team; a player needs a lambda that compares the score.
+   *   // Spoiler:  Team::won
+   *   //           p -&gt; p.score() &gt;= 100
    * </pre>
    */
   @Test
@@ -408,15 +407,15 @@ public class Tutorial05_TraversalBasics {
                     "Team B", List.of(new Player("Charlie", 95), new Player("Diana", 130)), false),
                 new Team("Team C", List.of(new Player("Eve", 110)), true)));
 
-    // TODO: Replace null with a traversal that:
+    // TODO: Complete the two filters, so that the traversal:
     // 1. Filters to winning teams (won == true)
     // 2. Gets their players
     // 3. Filters to players with score >= 100
     Traversal<Tournament, Player> winningHighScorers =
         TournamentTraversals.teams()
-            .filtered(null)
+            .filtered(answerRequired())
             .andThen(TeamTraversals.players())
-            .filtered(null);
+            .filtered(answerRequired());
 
     List<String> names =
         Traversals.getAll(
@@ -429,9 +428,9 @@ public class Tutorial05_TraversalBasics {
    * Exercise 7: Conditional batch updates inside a single Traversal.
    *
    * <pre>
-   *   // Nudge:    Inside the lambda, branch on p.score() to pick the bonus.
-   *   // Strategy: int bonus = p.score() &gt;= 100 ? 10 : 5;
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    The bonus is one of two numbers, and the score decides which.
+   *   // Strategy: A conditional expression that compares p.score() with the limit gives the bonus.
+   *   // Spoiler:  p.score() &gt;= 100 ? 10 : 5
    * </pre>
    */
   @Test
@@ -481,10 +480,13 @@ public class Tutorial05_TraversalBasics {
    * Exercise 8: Traversal {@code asFold} for read-only aggregation.
    *
    * <pre>
-   *   // Nudge:    filtered narrows to active; compose with score lens; asFold makes it read-only.
-   *   // Strategy: TeamTraversals.players().filtered(Player::active)
-   *   //               .andThen(PlayerLenses.score().asTraversal()).asFold()
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Keep the active players, go on to their scores, then make the result read-only.
+   *   // Strategy: On the players traversal, filtered takes a test for one player, andThen takes
+   *   //           the score lens, lifted by asTraversal, and asFold comes last.
+   *   // Spoiler:  TeamTraversals.players()
+   *   //               .filtered(Player::active)
+   *   //               .andThen(PlayerLenses.score().asTraversal())
+   *   //               .asFold()
    * </pre>
    */
   @Test
@@ -519,14 +521,10 @@ public class Tutorial05_TraversalBasics {
                 new Player("Charlie", 150, true),
                 new Player("Diana", 90, true)));
 
-    // TODO: Complete these steps:
+    // TODO: Build a read-only Fold over the scores of the active players:
     // 1. Create a filtered traversal for active players only
     // 2. Compose with the score lens to focus on scores
-    // 3. Convert to Fold using asFold()
-    // 4. Use foldMap with Monoids.integerAddition() to compute the total
-
-    // Hint: TeamTraversals.players().filtered(Player::active)
-    //           .andThen(PlayerLenses.score().asTraversal()).asFold()
+    // 3. Convert to a Fold, which the code below uses to compute the total
     Fold<Team, Integer> activeScoresFold = answerRequired();
 
     int totalActiveScore = activeScoresFold.foldMap(Monoids.integerAddition(), s -> s, team);

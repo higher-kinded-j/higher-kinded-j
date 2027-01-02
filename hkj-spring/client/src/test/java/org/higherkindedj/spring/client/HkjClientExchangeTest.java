@@ -11,12 +11,15 @@ import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
+import java.net.ConnectException;
+import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -25,8 +28,10 @@ import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.MaybePath;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryEvent;
+import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.junit.jupiter.api.AfterEach;
@@ -70,6 +75,16 @@ class HkjClientExchangeTest {
 
   private static Supplier<ResponseEntity<UserDto>> failsWith(RuntimeException failure) {
     return () -> {
+      throw failure;
+    };
+  }
+
+  private static Supplier<ResponseEntity<UserDto>> interruptedAndFailsWith(
+      RuntimeException failure) {
+    // A client that closes the socket leaves the caller's interrupt status set, and what it throws
+    // holds no InterruptedException
+    return () -> {
+      Thread.currentThread().interrupt();
       throw failure;
     };
   }
@@ -367,6 +382,99 @@ class HkjClientExchangeTest {
     }
 
     @Test
+    @DisplayName(
+        "eitherVTask reports a call that fails with the interrupt status set as an"
+            + " InterruptedException, though the failure holds none")
+    void eitherVTaskReadsTheInterruptStatus() {
+      // HttpURLConnection on a virtual thread: the JDK closes the socket and leaves the status set
+      ResourceAccessException closed =
+          new ResourceAccessException("I/O error", new SocketException("Closed by interrupt"));
+      AtomicBoolean recovered = new AtomicBoolean();
+
+      Try<Either<UserError, UserDto>> outcome =
+          HkjClientExchange.eitherVTask(interruptedAndFailsWith(closed), DECODER)
+              .handleError(
+                  e -> {
+                    recovered.set(true);
+                    return Either.right(ADA);
+                  })
+              .runSafe();
+
+      assertThat(recovered).as("handleError ran").isFalse();
+      assertThatTry(outcome)
+          .isFailure()
+          .hasExceptionSatisfying(
+              e -> assertThat(e).isInstanceOf(InterruptedException.class).hasCause(closed));
+      assertThat(Thread.interrupted()).as("the interrupt status is set").isTrue();
+    }
+
+    @Test
+    @DisplayName(
+        "eitherVTaskUnit reports a call that fails with the interrupt status set as an"
+            + " InterruptedException, though the failure holds none")
+    void eitherVTaskUnitReadsTheInterruptStatus() {
+      // HttpClient 5 cancels the request and throws this, bare, with the status set
+      CancellationException cancelled = new CancellationException();
+      AtomicBoolean recovered = new AtomicBoolean();
+
+      Try<Either<UserError, Unit>> outcome =
+          HkjClientExchange.eitherVTaskUnit(interruptedAndFailsWith(cancelled), DECODER)
+              .handleError(
+                  e -> {
+                    recovered.set(true);
+                    return Either.right(Unit.INSTANCE);
+                  })
+              .runSafe();
+
+      assertThat(recovered).as("handleError ran").isFalse();
+      assertThatTry(outcome)
+          .isFailure()
+          .hasExceptionSatisfying(
+              e -> assertThat(e).isInstanceOf(InterruptedException.class).hasCause(cancelled));
+      assertThat(Thread.interrupted()).as("the interrupt status is set").isTrue();
+    }
+
+    @Test
+    @DisplayName("eitherVTask reports a client retry that an interrupt stopped as an interrupt")
+    void eitherVTaskReportsAStoppedRetryAsAnInterrupt() {
+      ResourceAccessException refused =
+          new ResourceAccessException("I/O error", new ConnectException("Connection refused"));
+      AtomicInteger attempts = new AtomicInteger();
+      Supplier<ResponseEntity<UserDto>> exchange =
+          () -> {
+            attempts.incrementAndGet();
+            Thread.currentThread().interrupt();
+            throw refused;
+          };
+      AtomicBoolean recovered = new AtomicBoolean();
+
+      Try<Either<UserError, UserDto>> outcome =
+          HkjClientExchange.eitherVTask(
+                  ExchangeRetry.of(_ -> false, RetryPolicy.fixed(3, Duration.ZERO))
+                      .repeating(exchange),
+                  DECODER)
+              .handleError(
+                  e -> {
+                    recovered.set(true);
+                    return Either.right(ADA);
+                  })
+              .runSafe();
+
+      assertThat(attempts).hasValue(1);
+      assertThat(recovered).as("handleError ran").isFalse();
+      assertThatTry(outcome)
+          .isFailure()
+          .hasExceptionSatisfying(
+              e -> {
+                assertThat(e).isInstanceOf(InterruptedException.class);
+                assertThat(e.getCause())
+                    .isInstanceOf(RetryExhaustedException.class)
+                    .hasCause(refused);
+              });
+      assertThat(Thread.interrupted()).as("the interrupt status is set").isTrue();
+    }
+
+    @Test
     @DisplayName("eitherVTask keeps a timeout, an InterruptedIOException subclass, a failure")
     void eitherVTaskKeepsATimeoutAFailure() {
       ResourceAccessException timedOut = timedOutCall();
@@ -450,6 +558,52 @@ class HkjClientExchangeTest {
 
       assertThatThrownBy(() -> HkjClientExchange.maybe(call))
           .isInstanceOf(RestClientResponseException.class);
+    }
+  }
+
+  @Nested
+  @DisplayName("maybeBody, maybeUnitBody and nothingOn404")
+  class MaybeInAnEither {
+
+    @Test
+    @DisplayName("maybeBody holds the body, or Nothing where a 2xx has none")
+    void bodyOrNothing() {
+      ResponseEntity<Maybe<UserDto>> found =
+          HkjClientExchange.maybeBody(
+                  () -> ResponseEntity.status(HttpStatus.CREATED).header("X-Id", "7").body(ADA))
+              .get();
+
+      assertThatMaybe(found.getBody()).isJust().hasValue(ADA);
+      assertThat(found.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      assertThat(found.getHeaders().getFirst("X-Id")).isEqualTo("7");
+      assertThatMaybe(HkjClientExchange.maybeBody(ok(null)).get().getBody()).isNothing();
+    }
+
+    @Test
+    @DisplayName("maybeUnitBody holds Unit.INSTANCE, whatever the body")
+    void unitWhateverTheBody() {
+      Supplier<ResponseEntity<Void>> noContent = () -> ResponseEntity.noContent().build();
+
+      assertThatMaybe(HkjClientExchange.maybeUnitBody(noContent).get().getBody())
+          .isJust()
+          .hasValue(Unit.INSTANCE);
+      assertThatMaybe(HkjClientExchange.maybeUnitBody(ok(ADA)).get().getBody())
+          .isJust()
+          .hasValue(Unit.INSTANCE);
+    }
+
+    @Test
+    @DisplayName("nothingOn404 reads a 404 as Nothing, and leaves any other failure as it is")
+    void onlyA404IsNothing() {
+      var notFound = HkjClientExchange.maybeBody(fails(HttpStatus.NOT_FOUND, "gone"));
+      var gone = HkjClientExchange.maybeBody(fails(HttpStatus.GONE, "gone"));
+      var timedOut = HkjClientExchange.maybeBody(failsWith(timedOutCall()));
+
+      assertThatMaybe(HkjClientExchange.nothingOn404(notFound).get().getBody()).isNothing();
+      assertThatThrownBy(() -> HkjClientExchange.nothingOn404(gone).get())
+          .isInstanceOf(RestClientResponseException.class);
+      assertThatThrownBy(() -> HkjClientExchange.nothingOn404(timedOut).get())
+          .isInstanceOf(ResourceAccessException.class);
     }
   }
 

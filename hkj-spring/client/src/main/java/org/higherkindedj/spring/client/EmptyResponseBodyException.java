@@ -14,8 +14,8 @@ import org.springframework.web.client.RestClientException;
  * <p>The request has already been made when this is raised, so its effect on the server stands. A
  * retry policy that retries every throwable would send it again: exclude this type from one, and
  * read {@link #headers()} for anything the response carried, such as a {@code Location}. The
- * lasting fix is the declaration: {@code MaybePath<T>} where the body may be missing, or {@code
- * Unit} as the success type where the endpoint sends none.
+ * lasting fix is the declaration: {@code Maybe<T>} as the success type, or {@code MaybePath<T>},
+ * where the body may be missing, or {@code Unit} as the success type where the endpoint sends none.
  */
 public class EmptyResponseBodyException extends RestClientException {
 
@@ -37,9 +37,9 @@ public class EmptyResponseBodyException extends RestClientException {
     super(
         "The "
             + statusCode.value()
-            + " response had no body, but a Right needs a value: declare the method MaybePath<T>"
-            + " if the body may be missing, or use Unit as the success type if the endpoint sends"
-            + " none");
+            + " response had no body, but a Right needs a value: use Maybe<T> as the success type,"
+            + " or declare the method MaybePath<T>, if the body may be missing, or use Unit as the"
+            + " success type if the endpoint sends none");
     this.statusCode = statusCode;
     this.headers = headers;
   }

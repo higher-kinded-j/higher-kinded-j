@@ -645,17 +645,18 @@ public VTaskPath<Profile> getProfile(@PathVariable String id) {
 - **Who reads them:** every step, the work under a timeout, each task `Par` or `Scope` forks, and code that runs while the response is written, such as a serialiser.
 - **What loses them again:** work that an operator puts on a thread of its own, as `detachOnCancel` and a stream's `parEvalMapUnordered` do. [Which threads see a binding](../monads/context_scoped.md#which-threads-see-a-binding) lists these operators.
 - **Which keys cross:** the library's [`RequestContext`](../effect/context_request.md) and [`SecurityContext`](../effect/context_security.md) register theirs. [Register a key of your own](../monads/context_scoped.md#a-key-of-your-own) to carry it too. An unregistered key reads as unbound in the path, and the [`hkj-structured-jdk25` module](../tooling/preview_engine.md) does not change that.
-- **What does not cross:** a `ThreadLocal` nobody registered, such as the logging MDC and, by default, Spring Security's `SecurityContextHolder`. Read what you need from it in the controller method, before you build the path, or register it. Registering suits the MDC, but not `SecurityContextHolder` as it is. A lambda you give the path runs on the path's thread.
+- **Which thread-locals cross:** the logging MDC and Spring Security's `SecurityContextHolder`, which the starter registers when SLF4J and Spring Security are on the class path. A `@PreAuthorize` method called in the path, or in a task it forks, admits the request's user.
+- **What does not cross:** a `ThreadLocal` nobody registered. Read what you need from it in the controller method, before you build the path, or register it. A lambda you give the path runs on the path's thread.
 
-[Register a `ThreadLocal`](../monads/context_scoped.md#a-thread-local-of-your-own) in a bean, and the starter carries it as it carries a key. Spring closes the registration with the application context:
+[Register a `ThreadLocal` of your own](../monads/context_scoped.md#a-thread-local-of-your-own) in a bean, and the starter carries it as it carries a key. Spring closes the registration with the application context:
 
 ```java
-{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/spring/RequestContextBookTest.java:mdc_bean}}
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/spring/RequestContextBookTest.java:thread_local_bean}}
 ```
 
-The first of the three functions is `read`. The path and each fork hold the very object it gives. A `read` that gives the thread's own object, as a `ThreadLocal`'s `get` does, shares it with the request's thread. That thread goes on to serve other requests while the path runs, so copy a mutable value, as `MDC::getCopyOfContextMap` does. The starter carries only what `ContextPropagation` registers, and reads no other registry, so a `ThreadLocal` registered with Micrometer's `ContextRegistry` needs its own `ContextPropagation.registerThreadLocal` call.
+The path and each fork hold the very object the `ThreadLocal` holds, and share it with the request's thread. That thread goes on to serve other requests while the path runs, so register a `ThreadLocal` that holds an immutable value. For a mutable one, give `registerThreadLocal` a `read` that copies it, as the starter's `MDC::getCopyOfContextMap` does. The starter carries only what `ContextPropagation` registers, and reads no other registry, so a `ThreadLocal` registered with Micrometer's `ContextRegistry` needs its own `ContextPropagation.registerThreadLocal` call.
 
-Spring Security's `SecurityContextHolder.getContext` makes an empty context when the thread holds none, and that context can change, so it does not suit a registration as it is. Read the user in the controller method instead, or bind it to the library's `SecurityContext` keys in a filter, as [Establishing Security Context](../effect/context_security.md#establishing-security-context) does.
+Spring Security's `SecurityContextHolder.getContext` makes an empty context when the thread holds none, and that context can change. So the starter takes a context with no `Authentication` as nothing to carry. Each thread it sets gets a context of its own holding the request's `Authentication`, so a fork that changes its user leaves the request's alone. Set `hkj.propagation.mdc` or `hkj.propagation.security-context` to `false` to stop the starter registering either.
 
 The starter runs a returned `IOPath` or `FreePath` on the request's thread, so it sees every binding and every `ThreadLocal`. It carries nothing to a `CompletableFuturePath`, whose work starts before the method returns.
 
@@ -683,8 +684,11 @@ public VStreamPath<User> streamUsers() {
 4. A completion event is sent when the stream ends
 5. On error, an SSE error event is sent
 6. If the request times out, the client disconnects or an element fails to serialise, the stream is closed, so its finalisers run
+7. When the application starts to shut down, each open stream ends with an SSE `error` event, so a browser's `EventSource` connects again to whichever server answers next. A stream that has sent nothing receives 503.
 
-A timeout interrupts a pull still waiting for the next element. Let that interrupt end the pull: one that catches it and waits on keeps the stream open. A client that leaves a quiet stream is noticed only when the stream next writes, so without a timeout the stream stays open until then.
+The stream serialises events on its virtual thread and hands them to a separate virtual thread for writing. The queue holds up to 32 frames, with a frame possibly being prepared and another being written. The writer flushes when the queue drains or after 32 frames, and writes the completion or error frame after the preceding events. A disconnect is detected on a write or flush, or when the container ends the request. Network buffering can allow arbitrarily many further pulls after the client leaves and before the disconnect is detected. Once stopped, the stream discards queued frames and interrupts a pull in progress. A write already in progress may finish after the request ends.
+
+A timeout or a shutdown interrupts a pull still waiting for the next element. Let that interrupt end the pull: one that catches it and waits on keeps the stream open. A write already in progress is never interrupted, so a client that stops reading can still hold up shutdown. Set `hkj.virtual-threads.end-streams-on-shutdown` to `false` to let a stream that ends by itself finish. A client that leaves a quiet stream is noticed only when the stream next writes, so without a timeout the stream stays open until then.
 
 #### Parameterised Streams
 
@@ -720,6 +724,7 @@ Leave the names `complete` and `error` to the starter, which ends a stream with 
 - No WebFlux, no Reactor, no Flux: just imperative code that streams
 - Pull-based with natural backpressure via virtual thread blocking
 - Configurable stream timeout via `hkj.virtual-threads.stream-timeout-ms`
+- Open streams end when the application shuts down, unless `hkj.virtual-threads.end-streams-on-shutdown` is set to `false`
 
 ---
 
@@ -814,7 +819,7 @@ All ten Effect Path handlers honour `@ResponseStatus` consistently. A success ho
 Every `Left` value emitted by an `EitherPath` (or raw `Either`) or `EitherOrBothPath` handler gets its status from the first rule that answers, in the order [Error Type to HTTP Status Mapping](#error-type-http-status-mapping) lists. The error can declare its status itself, an `ErrorStatusResolver` bean can place it, or the `ErrorStatusCodeStrategy` bean decides from the class name.
 
 ~~~admonish tip title="The other side of this mapping"
-This encodes a typed error into a status code. A service that calls this endpoint can decode it straight back into a typed error with [`@HkjHttpClient`](declarative_http_clients.md). Its `hkj.client.status-error-mappings` is the client-side analogue of the [property-driven mappings](#property-driven-mappings). The client does not read `@ErrorStatus`, so map those statuses on the client with `@OnStatus` or that table.
+This encodes a typed error into a status code. A service that calls this endpoint can decode it straight back into a typed error with [`@HkjHttpClient`](declarative_http_clients.md). Its `hkj.client.status-error-mappings` is the client-side analogue of the [property-driven mappings](#property-driven-mappings). A client that shares a sealed error type reads its `@ErrorStatus` too, and [decodes that status into the variant](declarative_http_clients.md#status-picks-the-variant). A status that a resolver or a mapping decides needs `@OnStatus` or that table on the client.
 ~~~
 
 #### Declared on the error type
@@ -924,9 +929,11 @@ You do not need a strategy that changes one answer and delegates the rest to a `
 
 #### Logging a failure
 
-Each handler logs a failure once, at a level that matches the status it writes. A failure written with a 4xx status is one line at WARN, naming the failure's type, its message and the status, with no stack trace. Such a failure is an expected client error, as a `Left` is, and these handlers never log a `Left`. An ERROR with a stack trace would alert whoever watches the error log and bury the real server failures among them. The rule reads the status written on the response, so a handler configured with a 4xx status, such as `hkj.web.try-failure-status: 400`, logs the same way. Any other status, a 5xx in particular, stays at ERROR with its stack trace, and each failure is still counted in the metrics.
+Each handler logs a failure once, at a level that matches the status it writes. A failure written with a 4xx status is one line at WARN, naming the failure's type, its message and the status, with no stack trace. Such a failure is an expected client error, as a `Left` is, and these handlers never log a `Left`. An ERROR with a stack trace would alert whoever watches the error log and bury the real server failures among them. The rule reads the status written on the response, so a handler configured with a 4xx status, such as `hkj.web.try-failure-status: 400`, logs the same way. Any other status, a 5xx in particular, stays at ERROR with its stack trace. The metrics count a failed `VTaskPath` or `VStreamPath` whatever its status, but not a failure of another path logged here.
 
 A `VStreamPath` keeps ERROR and its stack trace for a failure after its first element: the status was sent with that first event, so the response can no longer change.
+
+An exception that Spring Security refuses a caller with, such as the one a `@PreAuthorize` method throws, is not written by the handler. It logs one WARN line and hands the exception back, so Spring Security answers as it does for a plain controller method. The client gets a 403, or a 401 or your login page when the caller has not signed in. Your own `AccessDeniedHandler`, `AuthenticationEntryPoint` and `@ExceptionHandler` methods apply. An exception that declares its own status is still written with it.
 
 #### Response header injection {#response-header-injection}
 
@@ -1079,6 +1086,7 @@ hkj:
   virtual-threads:
     default-timeout-ms: 30000          # VTaskPath response timeout (default: 30s)
     stream-timeout-ms: 60000           # VStream timeout (default: 60s, 0 = no timeout)
+    end-streams-on-shutdown: true      # End open streams when the application closes
 ```
 
 For complete configuration options, see [hkj-spring/CONFIGURATION.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/CONFIGURATION.md).
@@ -1401,6 +1409,8 @@ Response (metric keys are `either`, `validated`, `eitherT`, `vtask`, and `vstrea
 ```
 
 (The `eitherT` key and its `hkj.either_t.*` Micrometer meters are a legacy async-metrics surface retained for dashboard compatibility; the actively recorded handler metrics are `either`, `validated`, `vtask`, and `vstream`.)
+
+The handlers count each `Either`, `EitherPath`, `Validated`, `ValidationPath`, `VTaskPath` and `VStreamPath` a controller returns, so do not record the same value in `HkjMetricsService` as well. Some are not counted, such as one inside a `ResponseEntity`, so keep your own call for those: [the Actuator guide lists them](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/ACTUATOR.md#usage). A `Left` counts as an error whatever its status, a 404 included. To leave one out of a rate, filter `hkj.either.errors` by its `error_type`. That is the simple name of its class, except that an enum constant takes its enum's name and an anonymous class its full name, as the [guide's Either Metrics](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/ACTUATOR.md#either-metrics) shows.
 
 ### Prometheus Integration
 

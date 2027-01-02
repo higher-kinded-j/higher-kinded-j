@@ -3,16 +3,24 @@
 package org.higherkindedj.spring.autoconfigure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.validation.ConstraintViolationException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.effect.VStreamPath;
 import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
+import org.higherkindedj.hkt.vstream.VStream;
+import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.web.returnvalue.DefaultErrorStatusCodeStrategy;
@@ -20,26 +28,33 @@ import org.higherkindedj.spring.web.returnvalue.EitherOrBothPathReturnValueHandl
 import org.higherkindedj.spring.web.returnvalue.EitherPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusCodeStrategy;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusResolver;
+import org.higherkindedj.spring.web.returnvalue.VStreamPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.ValidationPathReturnValueHandler;
 import org.higherkindedj.spring.web.validation.BeanValidationExceptionResolver;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
+import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.LazyInitializationBeanFactoryPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcRegistrations;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.PriorityOrdered;
 import org.springframework.core.annotation.Order;
@@ -48,6 +63,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.context.request.async.StandardServletAsyncWebRequest;
+import org.springframework.web.context.request.async.WebAsyncUtils;
 import org.springframework.web.method.annotation.ModelMethodProcessor;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.method.support.ModelAndViewContainer;
@@ -67,6 +84,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>Uses Spring Boot's WebApplicationContextRunner to test web MVC auto-configuration behaviour
  * with different property combinations.
  */
+@ExtendWith(OutputCaptureExtension.class)
 @DisplayName("HkjWebMvcAutoConfiguration Tests")
 class HkjWebMvcAutoConfigurationTest {
 
@@ -211,6 +229,91 @@ class HkjWebMvcAutoConfigurationTest {
                               .getReturnValueHandlers())
                       .first()
                       .isInstanceOf(EitherPathReturnValueHandler.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = {PriorityOrderedAsksConfig.class, FactoryAsksConfig.class})
+    @DisplayName("warns when the adapter was created before the starter's post-processor")
+    void warnsOfAnAdapterCreatedTooEarly(Class<?> configuration, CapturedOutput output) {
+      contextRunner
+          .withUserConfiguration(OwnWebMvcConfig.class, configuration)
+          .run(
+              context -> {
+                assertThat(
+                        context
+                            .getBean(RequestMappingHandlerAdapter.class)
+                            .getReturnValueHandlers())
+                    .noneMatch(EitherPathReturnValueHandler.class::isInstance);
+                assertThat(output.getAll())
+                    .containsOnlyOnce("created before hkjReturnValueHandlers");
+              });
+    }
+
+    @Test
+    @DisplayName("does not warn when the adapter has the starter's handlers")
+    void doesNotWarnOfAnAdapterWithHandlers(CapturedOutput output) {
+      contextRunner.run(
+          context -> {
+            assertThat(context.getBean(RequestMappingHandlerAdapter.class).getReturnValueHandlers())
+                .anyMatch(EitherPathReturnValueHandler.class::isInstance);
+            assertThat(output.getAll()).doesNotContain("created before hkjReturnValueHandlers");
+          });
+      contextRunner
+          .withUserConfiguration(OwnWebMvcConfig.class, AsksForTheAdapterConfig.class)
+          .run(
+              context -> {
+                assertThat(
+                        context
+                            .getBean(RequestMappingHandlerAdapter.class)
+                            .getReturnValueHandlers())
+                    .anyMatch(EitherPathReturnValueHandler.class::isInstance);
+                assertThat(output.getAll()).doesNotContain("created before hkjReturnValueHandlers");
+              });
+    }
+
+    @Test
+    @DisplayName("does not warn when all the starter's handlers are disabled")
+    void doesNotWarnWhenAllHandlersAreOff(CapturedOutput output) {
+      contextRunner
+          .withUserConfiguration(OwnWebMvcConfig.class, PriorityOrderedAsksConfig.class)
+          .withPropertyValues(
+              "hkj.web.either-path-enabled=false",
+              "hkj.web.maybe-path-enabled=false",
+              "hkj.web.try-path-enabled=false",
+              "hkj.web.validation-path-enabled=false",
+              "hkj.web.either-or-both-path-enabled=false",
+              "hkj.web.io-path-enabled=false",
+              "hkj.web.completable-future-path-enabled=false",
+              "hkj.web.vtask-path-enabled=false",
+              "hkj.web.vstream-path-enabled=false",
+              "hkj.web.free-path-enabled=false")
+          .run(
+              context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(output.getAll()).doesNotContain("created before hkjReturnValueHandlers");
+              });
+    }
+
+    @Test
+    @DisplayName("leaves the adapter uncreated under lazy initialisation")
+    void leavesTheAdapterUncreatedWhenLazy(CapturedOutput output) {
+      contextRunner
+          .withUserConfiguration(OwnWebMvcConfig.class)
+          .withInitializer(
+              context ->
+                  context.addBeanFactoryPostProcessor(
+                      new LazyInitializationBeanFactoryPostProcessor()))
+          .run(
+              context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(
+                        context
+                            .getSourceApplicationContext()
+                            .getBeanFactory()
+                            .containsSingleton("requestMappingHandlerAdapter"))
+                    .isFalse();
+                assertThat(output.getAll()).doesNotContain("created before hkjReturnValueHandlers");
+              });
     }
 
     @Test
@@ -892,6 +995,93 @@ class HkjWebMvcAutoConfigurationTest {
   }
 
   @Nested
+  @DisplayName("Open streams as the application closes")
+  class OpenStreamsTests {
+
+    @Test
+    @DisplayName("Ends an open stream when the application context closes")
+    void endsAnOpenStream() {
+      contextRunner.run(
+          context -> {
+            AtomicBoolean finalised = openStream(context);
+
+            context.close();
+
+            await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
+          });
+    }
+
+    @Test
+    @DisplayName("Leaves it open when a child context closes")
+    void leavesItOpenWhenAChildContextCloses() {
+      contextRunner.run(
+          context -> {
+            AtomicBoolean finalised = openStream(context);
+            GenericApplicationContext child = new GenericApplicationContext(context);
+            child.refresh();
+
+            child.close();
+
+            await().during(Duration.ofMillis(100)).untilFalse(finalised);
+          });
+    }
+
+    @Test
+    @DisplayName("Leaves it open when hkj.virtual-threads.end-streams-on-shutdown is false")
+    void leavesItOpenWhenTurnedOff() {
+      contextRunner
+          .withPropertyValues("hkj.virtual-threads.end-streams-on-shutdown=false")
+          .run(
+              context -> {
+                AtomicBoolean finalised = openStream(context);
+
+                context.close();
+
+                await().during(Duration.ofMillis(100)).untilFalse(finalised);
+              });
+    }
+
+    /** Opens a stream that waits for ever, and gives what its finaliser sets. */
+    private static AtomicBoolean openStream(ApplicationContext context) throws Exception {
+      CountDownLatch waiting = new CountDownLatch(1);
+      AtomicBoolean finalised = new AtomicBoolean();
+      VStreamPath<Integer> stream =
+          Path.vstream(
+              VStream.of(1)
+                  .onFinalize(VTask.exec(() -> finalised.set(true)))
+                  .mapTask(
+                      n ->
+                          VTask.of(
+                              () -> {
+                                waiting.countDown();
+                                new CountDownLatch(1).await();
+                                return n;
+                              })));
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.setAsyncSupported(true);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      ServletWebRequest webRequest = new ServletWebRequest(request, response);
+      WebAsyncUtils.getAsyncManager(webRequest)
+          .setAsyncWebRequest(new StandardServletAsyncWebRequest(request, response));
+      MethodParameter returnType =
+          new MethodParameter(OpenStreamsTests.class.getDeclaredMethod("numbers"), -1);
+
+      context.getBean(RequestMappingHandlerAdapter.class).getReturnValueHandlers().stream()
+          .filter(VStreamPathReturnValueHandler.class::isInstance)
+          .findFirst()
+          .orElseThrow()
+          .handleReturnValue(stream, returnType, new ModelAndViewContainer(), webRequest);
+      assertThat(waiting.await(2, TimeUnit.SECONDS)).isTrue();
+      return finalised;
+    }
+
+    @SuppressWarnings("unused")
+    private static VStreamPath<Integer> numbers() {
+      throw new UnsupportedOperationException("read for its return type, never called");
+    }
+  }
+
+  @Nested
   @DisplayName("Bean validation bridge")
   class BeanValidationBridgeTests {
 
@@ -1062,6 +1252,29 @@ class HkjWebMvcAutoConfigurationTest {
     @Bean
     static BeanPostProcessor asksForTheAdapter(RequestMappingHandlerAdapter adapter) {
       return new BeanPostProcessor() {};
+    }
+  }
+
+  @Configuration
+  static class PriorityOrderedAsksConfig {
+    @Bean
+    static PriorityOrderedAsks priorityOrderedAsks(RequestMappingHandlerAdapter adapter) {
+      return new PriorityOrderedAsks();
+    }
+  }
+
+  static class PriorityOrderedAsks implements BeanPostProcessor, PriorityOrdered {
+    @Override
+    public int getOrder() {
+      return 0;
+    }
+  }
+
+  @Configuration
+  static class FactoryAsksConfig {
+    @Bean
+    static BeanFactoryPostProcessor factoryAsks() {
+      return factory -> factory.getBean("requestMappingHandlerAdapter");
     }
   }
 

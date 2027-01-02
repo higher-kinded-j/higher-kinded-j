@@ -6,12 +6,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.validated.FieldError;
 import org.higherkindedj.hkt.validated.Validated;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.InvalidPropertyException;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.validation.BindingResult;
@@ -54,6 +56,10 @@ import org.springframework.validation.ObjectError;
  * {@code @Valid} parameter fails without a {@code BindingResult} beside it, so the two routes agree
  * on paths and messages.
  *
+ * <p>{@link #reject} goes the other way. It puts a mapper's {@code FieldError}s into the {@code
+ * BindingResult} Spring made for a form, so a template shows each beside its field, as it shows
+ * Spring's own errors.
+ *
  * @see FieldError
  */
 @NullMarked
@@ -61,6 +67,13 @@ public final class BindingResults {
 
   /** The message for a value that could not be converted to its field's type. */
   public static final String CONVERSION_MESSAGE = "could not be converted to the expected type";
+
+  /**
+   * The code {@link #reject} gives every error. An application's {@code MessageCodesResolver}
+   * builds codes from it, such as {@code invalid.booking.email}, so a {@code messages.properties}
+   * entry can replace the message for one path.
+   */
+  public static final String ERROR_CODE = "invalid";
 
   /** The message for an error that has neither a default message nor a code. */
   static final String FALLBACK_MESSAGE = "is invalid";
@@ -120,6 +133,95 @@ public final class BindingResults {
   public static List<FieldError> fieldErrors(Errors errors) {
     Objects.requireNonNull(errors, "errors must not be null");
     return located(List.of(), errors);
+  }
+
+  /**
+   * Puts every error into {@code result}, the reverse of {@link #toValidated}, so a template shows
+   * each beside its field: Thymeleaf's {@code th:errors}, JSP's {@code <form:errors>} and
+   * FreeMarker's {@code spring.ftl} all read the {@code BindingResult}. A form handler calls it
+   * inside {@code mapLeft}, which is why it returns the errors it was given:
+   *
+   * <pre>{@code
+   * @PostMapping("/bookings")
+   * public Either<FormRejected, String> book(
+   *     @ModelAttribute("booking") BookingForm form, BindingResult result) {
+   *   return Bookings.parse(form)
+   *       .toEither()
+   *       .mapLeft(errors -> new FormRejected(BindingResults.reject(result, errors), "bookings"))
+   *       .map(booking -> "redirect:/bookings/done");
+   * }
+   * }</pre>
+   *
+   * <ul>
+   *   <li>A path is written as Spring writes one: an index in brackets, a key of a {@code Map} in
+   *       brackets, and any other segment after a dot. {@code ["guests", "0", "email"]} becomes
+   *       {@code guests[0].email}, and {@code ["notes", "diet"]} becomes {@code notes[diet]} when
+   *       {@code notes} is a {@code Map}.
+   *   <li>An error with an empty path is about the whole object, and becomes a global error.
+   *   <li>An error at a path the object does not have, such as a domain rule reported at a path of
+   *       the domain type, becomes a global error too, its message after its path: {@code "seats:
+   *       only 2 seats are left"}. Spring refuses a field it cannot read.
+   *   <li>Each error is rejected with the code {@value #ERROR_CODE} and its message as the default,
+   *       so a {@code messages.properties} entry such as {@code invalid.booking.email} replaces the
+   *       message for that path. A {@code FieldError} has no code of its own, so a message can be
+   *       replaced by path, not by which check failed.
+   *   <li>An error {@code result} already holds is not added again. A handler can go from {@link
+   *       #toValidated} to a mapper's {@code parse} and reject the errors of whichever failed.
+   * </ul>
+   *
+   * @param result the binding result of the object the errors are about, such as the {@code
+   *     BindingResult} Spring made for a form's {@code @ModelAttribute}; must not be null
+   * @param errors the errors, such as a mapper's {@code NonEmptyList<FieldError>}; must not be null
+   * @param <E> the type of {@code errors}
+   * @return {@code errors}, unchanged
+   * @throws NullPointerException if {@code result} or {@code errors} is null
+   */
+  public static <E extends Iterable<FieldError>> E reject(Errors result, E errors) {
+    Objects.requireNonNull(result, "result must not be null");
+    Objects.requireNonNull(errors, "errors must not be null");
+    List<FieldError> present = fieldErrors(result);
+    for (FieldError error : errors) {
+      if (present.contains(error)) {
+        continue;
+      }
+      String field = propertyPath(result, error.path());
+      if (field.isEmpty()) {
+        result.reject(ERROR_CODE, error.message());
+        continue;
+      }
+      try {
+        result.rejectValue(field, ERROR_CODE, error.message());
+      } catch (InvalidPropertyException notAField) {
+        result.reject(ERROR_CODE, error.pathString() + ": " + error.message());
+      }
+    }
+    return errors;
+  }
+
+  /**
+   * Writes a path as Spring writes a property path: an index in brackets, a key of a {@code Map} in
+   * brackets, and any other segment after a dot.
+   *
+   * @param result the binding result, which knows the type at each step of the path
+   * @param path the segments, such as {@code ["notes", "diet"]}
+   * @return the property path, such as {@code notes[diet]}; empty for an empty path
+   */
+  private static String propertyPath(Errors result, List<String> path) {
+    StringBuilder field = new StringBuilder();
+    for (String segment : path) {
+      if (field.isEmpty()) {
+        field.append(segment);
+      } else if (isIndex(segment) || isMap(result.getFieldType(field.toString()))) {
+        field.append('[').append(segment).append(']');
+      } else {
+        field.append('.').append(segment);
+      }
+    }
+    return field.toString();
+  }
+
+  private static boolean isMap(@Nullable Class<?> type) {
+    return type != null && Map.class.isAssignableFrom(type);
   }
 
   /**

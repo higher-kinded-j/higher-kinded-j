@@ -49,11 +49,9 @@ public class Tutorial06_ConcreteTypes {
    * Exercise 1: Either for typed errors.
    *
    * <pre>
-   *   // Nudge:    Three branches: invalid range, too young, valid.
-   *   // Strategy: if age &lt; 0 or &gt; 150 -&gt; Either.left("Invalid age");
-   *   //           if age &lt; 18 -&gt; Either.left("Too young");
-   *   //           else Either.right(age).
-   *   // Spoiler:  see the conditional shape above.
+   *   // Nudge:    Check the out-of-range condition before the minimum-age condition, then accept valid ages.
+   *   // Strategy: Return Either.left(...) for invalid or underage cases and Either.right(...) otherwise.
+   *   // Spoiler:  if (age &lt; 0 || age &gt; 150) { return Either.left("Invalid age"); } else if (age &lt; 18) { return Either.left("Too young"); } else { return Either.right(age); }
    * </pre>
    */
   @Test
@@ -61,10 +59,7 @@ public class Tutorial06_ConcreteTypes {
   void exercise1_eitherForErrorHandling() {
     Function<Integer, Either<String, Integer>> validateAge =
         age -> {
-          // TODO: Replace null with validation logic
-          // Return Either.left("Too young") if age < 18
-          // Return Either.left("Invalid age") if age < 0 or age > 150
-          // Otherwise return Either.right(age)
+          // TODO: Validate age: "Invalid age" (< 0 or > 150), "Too young" (< 18), or valid
           return answerRequired();
         };
 
@@ -79,9 +74,9 @@ public class Tutorial06_ConcreteTypes {
    * Exercise 2: Maybe for optional values.
    *
    * <pre>
-   *   // Nudge:    Two branches: known key returns Just; anything else returns Nothing.
-   *   // Strategy: key.equals("key1") ? Maybe.just("value") : Maybe.nothing()
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Return a present value for the matching key and an absent value otherwise.
+   *   // Strategy: Use Maybe.just(...) when key equals "key1" and Maybe.nothing() otherwise.
+   *   // Spoiler:  if (key.equals("key1")) { return Maybe.just("value"); } else { return Maybe.nothing(); }
    * </pre>
    */
   @Test
@@ -89,9 +84,7 @@ public class Tutorial06_ConcreteTypes {
   void exercise2_maybeForOptionalValues() {
     Function<String, Maybe<String>> lookup =
         key -> {
-          // TODO: Replace null with lookup logic
-          // Return Maybe.just("value") if key equals "key1"
-          // Return Maybe.nothing() otherwise
+          // TODO: Return a present "value" when key equals "key1", or absent otherwise
           return answerRequired();
         };
 
@@ -103,22 +96,22 @@ public class Tutorial06_ConcreteTypes {
   }
 
   /**
-   * Exercise 3: Maybe.getOrElse for defaults.
+   * Exercise 3: Maybe.orElse for defaults.
    *
    * <pre>
-   *   // Nudge:    getOrElse takes the default and returns it on Nothing.
-   *   // Strategy: present.getOrElse("Default") and absent.getOrElse("Default")
-   *   // Spoiler:  same call shape for both.
+   *   // Nudge:    Unwrap the optional value with a fallback when it is absent.
+   *   // Strategy: Call .orElse(...) on present and absent with the default string.
+   *   // Spoiler:  present.orElse("Default")
+   *   //           absent.orElse("Default")
    * </pre>
    */
   @Test
-  @DisplayName("Exercise 3: Maybe.getOrElse provides defaults for the absent case")
+  @DisplayName("Exercise 3: Maybe.orElse provides defaults for the absent case")
   void exercise3_maybeWithDefault() {
     Maybe<String> present = Maybe.just("Hello");
     Maybe<String> absent = Maybe.nothing();
 
-    // TODO: Replace null with code that gets the value or returns "Default"
-    // Hint: Use .getOrElse(...)
+    // TODO: Extract the value from present and absent, falling back to "Default"
     String result1 = answerRequired();
     String result2 = answerRequired();
 
@@ -130,9 +123,9 @@ public class Tutorial06_ConcreteTypes {
    * Exercise 4: List operations via Stream.
    *
    * <pre>
-   *   // Nudge:    Three operations: filter even, multiply by 10, collect.
-   *   // Strategy: numbers.stream().filter(n -&gt; n % 2 == 0).map(n -&gt; n * 10).toList()
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Filter the even numbers, scale each by 10, and collect into a list.
+   *   // Strategy: Stream numbers, call filter(...), map(...), and collect(Collectors.toList()).
+   *   // Spoiler:  numbers.stream().filter(n -&gt; n % 2 == 0).map(n -&gt; n * 10).collect(Collectors.toList())
    * </pre>
    */
   @Test
@@ -140,12 +133,7 @@ public class Tutorial06_ConcreteTypes {
   void exercise4_listOperations() {
     List<Integer> numbers = List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
 
-    // TODO: Replace null with code that:
-    // 1. Creates a stream from numbers
-    // 2. Filters to only even numbers
-    // 3. Maps to multiply each by 10
-    // 4. Collects back to a list
-    // Hint: numbers.stream().filter(n -> n % 2 == 0).map(n -> n * 10).collect(Collectors.toList())
+    // TODO: Stream numbers, keep only even values, multiply each by 10, and collect to a list
     List<Integer> result = answerRequired();
 
     assertThat(result).containsExactly(20, 40, 60, 80, 100);
@@ -155,11 +143,13 @@ public class Tutorial06_ConcreteTypes {
    * Exercise 5: Validated accumulates every error.
    *
    * <pre>
-   *   // Nudge:    Use ValidatedMonad with a Semigroup; map3 across the three validations.
-   *   // Strategy: var app = Instances.validated(Semigroups.string(", "));
-   *   //           VALIDATED.narrow(app.map3(VALIDATED.widen(name), VALIDATED.widen(age),
-   *   //                                     VALIDATED.widen(email), User::new))
-   *   // Spoiler:  see hint above. Same call for valid and invalid inputs.
+   *   // Nudge:    Combine the three independent validations using an accumulating applicative.
+   *   // Strategy: Obtain Instances.validated(...) with Semigroups.string(", "), widen with
+   *   //           VALIDATED.widen(...), combine via map3(..., User::new), and narrow with
+   *   //           VALIDATED.narrow(...).
+   *   // Spoiler:  var app = Instances.validated(Semigroups.string(", "));
+   *   //           VALIDATED.narrow(app.map3(VALIDATED.widen(validName), VALIDATED.widen(validAge), VALIDATED.widen(validEmail), User::new))
+   *   //           VALIDATED.narrow(app.map3(VALIDATED.widen(invalidName), VALIDATED.widen(invalidAge), VALIDATED.widen(invalidEmail), User::new))
    * </pre>
    */
   @Test
@@ -202,9 +192,10 @@ public class Tutorial06_ConcreteTypes {
    * Exercise 6: Converting Maybe to Either.
    *
    * <pre>
-   *   // Nudge:    Pattern: present -&gt; Either.right; absent -&gt; Either.left("Not found").
-   *   // Strategy: present.isJust() ? Either.right(present.get()) : Either.left("Not found")
-   *   // Spoiler:  same shape for both.
+   *   // Nudge:    Map a present value to the right branch and an absent value to the left branch.
+   *   // Strategy: Check isJust() and return Either.right(...) or Either.left("Not found").
+   *   // Spoiler:  present.isJust() ? Either.right(present.get()) : Either.left("Not found")
+   *   //           absent.isJust() ? Either.right(absent.get()) : Either.left("Not found")
    * </pre>
    */
   @Test
@@ -213,8 +204,7 @@ public class Tutorial06_ConcreteTypes {
     Maybe<String> present = Maybe.just("value");
     Maybe<String> absent = Maybe.nothing();
 
-    // TODO: Replace null with code that converts Maybe to Either
-    // Hint: Use pattern: present.isJust() ? Either.right(present.get()) : Either.left("Not found")
+    // TODO: Convert present and absent from Maybe to Either
     Either<String, String> either1 = answerRequired();
     Either<String, String> either2 = answerRequired();
 
@@ -227,10 +217,11 @@ public class Tutorial06_ConcreteTypes {
    * Exercise 7: Choosing the right type for safe division.
    *
    * <pre>
-   *   // Nudge:    Two implementations: Either when the error has meaning, Maybe when it doesn't.
-   *   // Strategy: Either: b == 0 ? Either.left("Division by zero") : Either.right(a / b);
-   *   //           Maybe:  b == 0 ? Maybe.nothing() : Maybe.just(a / b)
-   *   // Spoiler:  see hint above.
+   *   // Nudge:    Guard against a zero divisor: return a descriptive failure for Either, or absence for Maybe.
+   *   // Strategy: Branch on b == 0 using Either.left(...)/Either.right(...) for the first, and
+   *   //           Maybe.nothing()/Maybe.just(...) for the second.
+   *   // Spoiler:  if (b == 0) { return Either.left("Division by zero"); } else { return Either.right(a / b); }
+   *   //           if (b == 0) { return Maybe.nothing(); } else { return Maybe.just(a / b); }
    * </pre>
    */
   @Test
@@ -240,9 +231,7 @@ public class Tutorial06_ConcreteTypes {
     Function<Integer, Function<Integer, Either<String, Integer>>> safeDivideEither =
         a ->
             b -> {
-              // TODO: Replace null with Either-based division
-              // Return Left("Division by zero") if b == 0
-              // Otherwise return Right(a / b)
+              // TODO: Divide a by b, failing with "Division by zero" when b == 0
               return answerRequired();
             };
 
@@ -253,9 +242,7 @@ public class Tutorial06_ConcreteTypes {
     Function<Integer, Function<Integer, Maybe<Integer>>> safeDivideMaybe =
         a ->
             b -> {
-              // TODO: Replace null with Maybe-based division
-              // Return Nothing if b == 0
-              // Otherwise return Just(a / b)
+              // TODO: Divide a by b, returning absent when b == 0
               return answerRequired();
             };
 

@@ -10,9 +10,10 @@ import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
 import java.util.Optional;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monad;
-import org.higherkindedj.hkt.MonadError;
-import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.MonadZero;
 import org.higherkindedj.hkt.effect.ReaderPath;
+import org.higherkindedj.hkt.expression.ForState;
+import org.higherkindedj.hkt.id.Id;
 import org.higherkindedj.hkt.id.IdKind;
 import org.higherkindedj.hkt.id.IdKindHelper;
 import org.higherkindedj.hkt.instances.Instances;
@@ -56,6 +57,8 @@ import org.junit.jupiter.api.Test;
  *
  * <p>Tiered hints. Each exercise uses the Nudge / Strategy / Spoiler ladder. Stop reading the hints
  * as soon as you have what you need.
+ *
+ * <p>The answers also use {@link ForState} and {@link Id}, which are imported already.
  *
  * <p>Replace each {@code answerRequired()} call with the correct code to make the tests pass.
  */
@@ -198,15 +201,15 @@ public class Tutorial05_ZoomAndMagnify {
    * present address and set the street.
    *
    * <pre>
-   *   // Nudge:    The Maybe monad supports MonadZero, so zoom(affinePath) is available.
-   *   // Strategy: ForState.withState(maybeMonad, MAYBE.just(initial)).zoom(addressPath).update(streetLens, "Oak Ave").endZoom().yield()
-   *   // Spoiler:  Same as Strategy.
+   *   // Nudge:    The optional address may be absent, so the workflow needs a way to stop.
+   *   // Strategy: zoom takes the affine path. Use update on the street and endZoom to return to the customer.
+   *   // Spoiler:  ForState.withState(maybeMonad, MAYBE.just(initial)).zoom(addressPath).update(streetLens, "Oak Ave").endZoom().yield()
    * </pre>
    */
   @Test
   @DisplayName("Exercise 3: zoom(AffinePath) updates inner state when target is present")
   void exercise3_zoomAffinePathPresent() {
-    MonadError<MaybeKind.Witness, Unit> maybeMonad = Instances.monadError(maybe());
+    MonadZero<MaybeKind.Witness> maybeMonad = Instances.monadZero(maybe());
     OptionalAddressCustomer initial =
         new OptionalAddressCustomer(
             "Alice", Optional.of(new Address("123 Main St", "Springfield", "62701")));
@@ -245,7 +248,7 @@ public class Tutorial05_ZoomAndMagnify {
   @Test
   @DisplayName("Exercise 4: zoom(AffinePath) short-circuits to Nothing when target is absent")
   void exercise4_zoomAffinePathAbsent() {
-    MonadError<MaybeKind.Witness, Unit> maybeMonad = Instances.monadError(maybe());
+    MonadZero<MaybeKind.Witness> maybeMonad = Instances.monadZero(maybe());
     OptionalAddressCustomer initial = new OptionalAddressCustomer("Alice", Optional.empty());
     AffinePath<OptionalAddressCustomer, Address> addressPath = AffinePath.of(optionalAddressAffine);
 
@@ -272,9 +275,9 @@ public class Tutorial05_ZoomAndMagnify {
    * ReaderPath<AppEnv, User>}, then run it against {@code production}.
    *
    * <pre>
-   *   // Nudge:    There is a single magnify call on ReaderPath that takes a FocusPath.
-   *   // Strategy: loadUser.magnify(dbPath).run(production)
-   *   // Spoiler:  Same as Strategy.
+   *   // Nudge:    The reader needs only the database settings from a larger environment.
+   *   // Strategy: magnify takes the database path. Run the resulting reader with the outer environment.
+   *   // Spoiler:  loadUser.magnify(dbPath).run(production)
    * </pre>
    */
   @Test
@@ -315,9 +318,9 @@ public class Tutorial05_ZoomAndMagnify {
    * function-based escape hatch, then verify both forms produce the same result.
    *
    * <pre>
-   *   // Nudge:    The escape hatch is named local; it takes a plain Function.
-   *   // Strategy: loadUser.local(AppEnv::db).run(production)
-   *   // Spoiler:  Same as Strategy.
+   *   // Nudge:    Extract the database settings directly from the environment.
+   *   // Strategy: local takes the function that extracts the database settings. Run the reader with the full environment.
+   *   // Spoiler:  loadUser.local(AppEnv::db).run(production)
    * </pre>
    */
   @Test
@@ -334,7 +337,8 @@ public class Tutorial05_ZoomAndMagnify {
     //
     // The right escape hatch when you do not have an optic is local(Function).
 
-    // TODO: Replace answerRequired() with loadUser.local(AppEnv::db).run(production).
+    // TODO: Adapt the reader with a function that extracts the database settings, then run it
+    //       against production.
     User viaLocal = answerRequired();
 
     // Confirm the optic form gives the same answer.

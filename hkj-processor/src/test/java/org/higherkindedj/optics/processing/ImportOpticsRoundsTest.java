@@ -5,6 +5,7 @@ package org.higherkindedj.optics.processing;
 import static com.google.testing.compile.CompilationSubject.assertThat;
 import static com.google.testing.compile.Compiler.javac;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.assertGeneratedCodeContains;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -12,10 +13,13 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.SourceVersion;
@@ -28,7 +32,10 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * {@code @ImportOptics} over types another annotation processor writes in the same build: an
@@ -1843,6 +1850,241 @@ class ImportOpticsRoundsTest {
   }
 
   @Nested
+  @DisplayName("A spec over a class another importer generates")
+  class NamesAGeneratedClass {
+
+    private static final String WITHER = "@Wither(value = \"withA\", getter = \"a\")";
+    private static final String CONSTRUCTOR = "@ViaConstructor(parameterOrder = {\"a\", \"b\"})";
+    private static final String SETTER = "@ViaCopyAndSet(setter = \"setA\")";
+
+    /** Compiles a spec's one lens over a Person of these members, beside the importer. */
+    private static Compilation compileSpec(
+        String strategy, String focus, String members, String inherited) {
+      return compile(
+          Map.of(),
+          source(
+              "com.myapp.Imports",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.annotations.ImportOptics;
+
+              @ImportOptics({Imports.Address.class})
+              interface Imports {
+                record Address(String street) {}
+              }
+              """),
+          source(
+              "com.myapp.Person",
+              """
+              package com.myapp;
+
+              public class Person extends Base {
+                public Person() {}
+
+                public Person(Person person) {}
+
+                %s
+              }
+
+              class Base {
+                %s
+              }
+              """
+                  .formatted(members, inherited)),
+          source(
+              "com.myapp.PersonOpticsSpec",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.Lens;
+              import org.higherkindedj.optics.annotations.*;
+
+              @ImportOptics
+              public interface PersonOpticsSpec extends OpticsSpec<Person> {
+                %s
+                Lens<Person, %s> a();
+              }
+              """
+                  .formatted(strategy, focus)));
+    }
+
+    /** A builder whose setter takes one type and whose build() returns another. */
+    private static String builder(String taken, String built) {
+      return """
+             public Builder toBuilder() { return null; }
+
+             public static class Builder {
+               public Builder a(%s a) { return this; }
+               public %s build() { return null; }
+             }
+             """
+          .formatted(taken, built);
+    }
+
+    static Stream<Arguments> mismatches() {
+      String readsIt = "public AddressLenses a() { return null; } ";
+      String readsString = "public String a() { return null; } ";
+      return Stream.of(
+          arguments(
+              WITHER,
+              "String",
+              readsIt + "public Person withA(String a) { return null; }",
+              "'a()' reads 'AddressLenses', not the lens's focus 'String'"),
+          arguments(
+              WITHER,
+              "AddressLenses",
+              readsIt.replace("AddressLenses", "AddressLenses[]")
+                  + "public Person withA(AddressLenses a) { return null; }",
+              "'a()' reads 'AddressLenses[]', not the lens's focus 'AddressLenses'"),
+          arguments(
+              WITHER,
+              "String",
+              readsString + "public Person withA(AddressLenses a) { return null; }",
+              "No method 'withA' of 'Person' takes the lens's focus type 'String'"),
+          arguments(
+              WITHER,
+              "String",
+              readsString + "public AddressLenses withA(String a) { return null; }",
+              "'withA(String)' returns 'AddressLenses', not the source type 'Person'"),
+          arguments(
+              CONSTRUCTOR,
+              "String",
+              readsIt + "public int b() { return 0; } public Person(String a, int b) {}",
+              "'a()' reads 'AddressLenses', not the lens's focus 'String'"),
+          arguments(
+              CONSTRUCTOR,
+              "String",
+              readsString
+                  + "public AddressLenses b() { return null; } public Person(String a, int b) {}",
+              "No constructor of 'Person' takes (String, AddressLenses)"),
+          arguments(
+              "@ViaBuilder",
+              "String",
+              readsString + builder("AddressLenses", "Person"),
+              "No method 'a' of 'Person.Builder' takes the lens's focus type 'String'"),
+          arguments(
+              "@ViaBuilder",
+              "String",
+              readsString + builder("String", "AddressLenses"),
+              "'build()' returns 'AddressLenses', not the source type 'Person'"),
+          arguments(
+              SETTER,
+              "String",
+              readsString + "public void setA(AddressLenses a) {}",
+              "No method 'setA' of 'Person' takes the lens's focus type 'String'"),
+          arguments(
+              WITHER,
+              "String",
+              readsString
+                  + "public Person withA(Integer a) { return null; }"
+                  + "public Person withA(AddressLenses a) { return null; }",
+              "No method 'withA' of 'Person' takes the lens's focus type 'String'"));
+    }
+
+    @ParameterizedTest(name = "{0}: {3}")
+    @MethodSource("mismatches")
+    @DisplayName("is refused at the lens method where the types do not match")
+    void aMismatchIsRefusedAtTheLensMethod(
+        String strategy, String focus, String members, String message) {
+      Compilation compilation = compileSpec(strategy, focus, members, "");
+
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation).hadErrorContaining(message);
+    }
+
+    static Stream<Arguments> matches() {
+      String readsIt = "public AddressLenses a() { return null; } ";
+      String wither = readsIt + "public Person withA(AddressLenses a) { return null; }";
+      return Stream.of(
+          arguments(WITHER, "AddressLenses", wither),
+          arguments(WITHER, "com.myapp.AddressLenses", wither),
+          arguments(
+              WITHER, "AddressLenses", wither.replace("AddressLenses", "com.myapp.AddressLenses")),
+          arguments(WITHER, "Object", readsIt + "public Person withA(Object a) { return null; }"),
+          arguments(
+              CONSTRUCTOR,
+              "AddressLenses",
+              readsIt + "public int b() { return 0; } public Person(AddressLenses a, int b) {}"),
+          arguments("@ViaBuilder", "AddressLenses", readsIt + builder("AddressLenses", "Person")),
+          arguments(SETTER, "AddressLenses", readsIt + "public void setA(AddressLenses a) {}"));
+    }
+
+    @ParameterizedTest(name = "{0} focusing on {1}: {2}")
+    @MethodSource("matches")
+    @DisplayName("is generated where the types match")
+    void aMatchIsGenerated(String strategy, String focus, String members) {
+      Compilation compilation = compileSpec(strategy, focus, members, "");
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertThat(compilation).generatedSourceFile("com.myapp.PersonOptics").isNotNull();
+    }
+
+    static Stream<Arguments> overloads() {
+      String readsIt = "public AddressLenses a() { return null; } ";
+      String readsString = "public String a() { return null; } ";
+      String takesIt = "public Person withA(AddressLenses a) { return null; } ";
+      String takesString = "public Person withA(String a) { return null; } ";
+      return Stream.of(
+          arguments("both its own", WITHER, "String", readsString + takesString + takesIt, ""),
+          arguments("both its own", WITHER, "AddressLenses", readsIt + takesString + takesIt, ""),
+          arguments(
+              "three its own, one taking two",
+              WITHER,
+              "String",
+              readsString
+                  + takesString
+                  + takesIt
+                  + "public Person withA(AddressLenses a, int b) { return null; }",
+              ""),
+          arguments("both inherited", WITHER, "String", readsString, takesString + takesIt),
+          arguments("one inherited", WITHER, "String", readsString + takesIt, takesString),
+          arguments("one inherited", WITHER, "AddressLenses", readsIt + takesString, takesIt),
+          arguments(
+              "one overridden, its type written in full",
+              WITHER,
+              "AddressLenses",
+              readsIt + takesIt.replace("AddressLenses", "com.myapp.AddressLenses"),
+              takesString + takesIt),
+          arguments(
+              "setters",
+              SETTER,
+              "String",
+              readsString + "public void setA(String a) {} public void setA(AddressLenses a) {}",
+              ""),
+          arguments(
+              "builder setters",
+              "@ViaBuilder",
+              "String",
+              readsString
+                  + builder("String", "Person")
+                      .replace(
+                          "public Person build()",
+                          "public Builder a(AddressLenses a) { return this; } public Person build()"),
+              ""),
+          arguments(
+              "constructors",
+              CONSTRUCTOR,
+              "String",
+              readsString
+                  + "public int b() { return 0; } public Person(String a, int b) {}"
+                  + "public Person(AddressLenses a, int b) {}",
+              ""));
+    }
+
+    @ParameterizedTest(name = "{0}: {1} focusing on {2}")
+    @MethodSource("overloads")
+    @DisplayName("calls the overload that takes the lens's focus")
+    void anOverloadIsCalled(
+        String shape, String strategy, String focus, String members, String inherited) {
+      Compilation compilation = compileSpec(strategy, focus, members, inherited);
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertThat(compilation).generatedSourceFile("com.myapp.PersonOptics").isNotNull();
+    }
+  }
+
+  @Nested
   @DisplayName("What an importer does not wait for")
   class DoesNotWait {
 
@@ -2292,6 +2534,270 @@ class ImportOpticsRoundsTest {
           .onLineContaining("OpticsSpec<Ghost>");
       // Waiting to the end generates nothing in the last round, which javac would warn about.
       assertThat(compilation).hadWarningCount(0);
+    }
+  }
+
+  @Nested
+  @DisplayName("An importer reaches source through a class file")
+  class BinaryParents {
+    @TempDir Path classes;
+    private static final String IMPORTS =
+        """
+        package com.myapp;
+        import org.higherkindedj.optics.annotations.*;
+        import org.higherkindedj.optics.*;
+        """;
+
+    private Compilation build(List<JavaFileObject> inputs, TypeWriter writer) {
+      return javac()
+          .withClasspath(GeneratorTestHelper.classpathWith(classes))
+          .withProcessors(writer, new ImportOpticsProcessor())
+          .withOptions("-Xlint:unchecked,rawtypes", "-Werror")
+          .compile(inputs);
+    }
+
+    private void sameCompanion(Compilation hand, Compilation written, String name)
+        throws IOException {
+      assertThat(hand).succeededWithoutWarnings();
+      assertThat(written).succeededWithoutWarnings();
+      Assertions.assertThat(
+              written.generatedSourceFile(name).orElseThrow().getCharContent(true).toString())
+          .isEqualTo(hand.generatedSourceFile(name).orElseThrow().getCharContent(true).toString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      "superclass,withName",
+      "interface,withName",
+      "two levels,withName",
+      "source type,withName",
+      "simple name,withName",
+      "simple name,getName",
+      "class list,withName",
+      "static method,withName",
+      "binary base,withName",
+      "missing,withName",
+      "diamond,withName"
+    })
+    @DisplayName("The importer waits for an inherited method only through a declaration in source")
+    void inheritedMethod(String path, String method) throws IOException {
+      boolean getter = method.equals("getName");
+      boolean simple = path.equals("simple name");
+      boolean binary = path.equals("binary base");
+      boolean diamond = path.equals("diamond");
+      boolean mixin = path.equals("interface") || diamond;
+      String pkg = simple ? "com.myapp" : "com.gen";
+      String name = pkg + ".PersonWith";
+      String text =
+          "package "
+              + pkg
+              + "; public interface PersonWith { default "
+              + (getter
+                  ? "String getName() { return null; }"
+                  : "com.myapp.Person withName(String s) { return new com.myapp.Person(); }")
+              + "}";
+      var base =
+          source(
+              "com.myapp.PersonBase",
+              "package com.myapp; public "
+                  + (mixin ? "interface PersonBase extends " : "class PersonBase implements ")
+                  + (simple ? "PersonWith" : name)
+                  + " {}");
+      var library = new ArrayList<>(List.of(base, source(name, text)));
+      String parent = mixin ? "implements PersonBase" : "extends PersonBase";
+      boolean sourceType = path.equals("source type");
+      if (path.equals("two levels") || sourceType) {
+        library.add(
+            source("com.myapp.Mid", "package com.myapp; public class Mid extends PersonBase {}"));
+        parent = "extends Mid";
+      }
+      if (diamond) {
+        for (String side : List.of("Left", "Right")) {
+          library.add(
+              source(
+                  "com.myapp." + side,
+                  "package com.myapp; public interface " + side + "<T> extends PersonBase {}"));
+        }
+        parent = "implements Left<String>, Right<String>";
+      }
+      var person =
+          source(
+              "com.myapp.Person",
+              "package com.myapp; public final class Person "
+                  + parent
+                  + " {"
+                  + (getter
+                      ? "public Person withName(String s) { return this; }"
+                      : "public String getName() { return null; }")
+                  + (path.equals("static method")
+                      ? "public static com.gen.PersonWith other() { return null; }"
+                      : "")
+                  + "}");
+      library.add(person);
+      var upstream = javac().withOptions("-proc:none").compile(library);
+      assertThat(upstream).succeeded();
+      GeneratorTestHelper.classDirectoryWithout(
+          upstream,
+          classes,
+          binary ? new String[] {name} : new String[] {name, "com.myapp.PersonBase"});
+      var inputs = new ArrayList<JavaFileObject>();
+      if (!binary) {
+        inputs.add(base);
+      }
+      if (sourceType) {
+        inputs.add(person);
+      }
+      inputs.add(
+          source(
+              "com.myapp.PersonOpticsSpec",
+              IMPORTS
+                  + (path.equals("class list")
+                      ? "@ImportOptics({Person.class}) interface PersonOpticsSpec {}"
+                      : """
+                        @ImportOptics interface PersonOpticsSpec extends OpticsSpec<Person> {
+                            @Wither(value="withName", getter="getName") Lens<Person, String> name();
+                        }
+                        """)));
+      var written =
+          build(inputs, new TypeWriter(path.equals("missing") ? Map.of() : Map.of(name, text)));
+      inputs.add(source(name, text));
+      var hand = build(inputs, new TypeWriter(Map.of()));
+      if (path.equals("class list")) {
+        sameError(
+            hand, written, "not a record, sealed interface, enum, or class with wither methods");
+      } else if (binary || path.equals("static method")) {
+        assertThat(hand).succeeded();
+        assertThat(written).failed();
+        assertThat(written)
+            .hadErrorContaining("javac shows annotation processors none of the members");
+      } else if (path.equals("missing")) {
+        assertThat(hand).succeeded();
+        assertThat(written).failed();
+        assertThat(written).hadErrorCount(1);
+        assertThat(written).hadErrorContaining("package com.gen does not exist");
+      } else {
+        sameCompanion(hand, written, "com.myapp.PersonOptics");
+      }
+    }
+
+    private void sameError(Compilation hand, Compilation written, String message) {
+      assertThat(hand).failed();
+      assertThat(hand).hadErrorCount(1);
+      assertThat(hand).hadErrorContaining(message);
+      assertThat(written).failed();
+      assertThat(written).hadErrorCount(1);
+      Assertions.assertThat(written.errors().getFirst().getMessage(null))
+          .isEqualTo(hand.errors().getFirst().getMessage(null));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"name,true", "nmae,false"})
+    @DisplayName("A builder inherits its setter through a class file before the spec is checked")
+    void inheritedSetter(String setter, boolean valid) throws IOException {
+      String name = "com.gen.GenBuilder";
+      String text =
+          """
+          package com.gen;
+          public class GenBuilder {
+              public GenBuilder name(String s) { return this; }
+              public com.myapp.Memo build() { return new com.myapp.Memo(); }
+          }
+          """;
+      var base =
+          source(
+              "com.myapp.BuilderBase",
+              "package com.myapp; public class BuilderBase extends com.gen.GenBuilder {}");
+      var upstream =
+          javac()
+              .withOptions("-proc:none")
+              .compile(
+                  base,
+                  source(name, text),
+                  source(
+                      "com.myapp.MemoBuilder",
+                      "package com.myapp; public final class MemoBuilder extends BuilderBase {}"),
+                  source(
+                      "com.myapp.Memo",
+                      """
+                      package com.myapp;
+                      public class Memo {
+                          public String name() { return "x"; }
+                          public MemoBuilder toBuilder() { return new MemoBuilder(); }
+                      }
+                      """));
+      assertThat(upstream).succeeded();
+      GeneratorTestHelper.classDirectoryWithout(upstream, classes, name, "com.myapp.BuilderBase");
+      var spec =
+          source(
+              "com.myapp.MemoOpticsSpec",
+              IMPORTS
+                  + """
+                    @ImportOptics interface MemoOpticsSpec extends OpticsSpec<Memo> {
+                        @ViaBuilder(setter="%s") Lens<Memo, String> name();
+                    }
+                    """
+                      .formatted(setter));
+      var written = build(List.of(base, spec), new TypeWriter(Map.of(name, text)));
+      var hand = build(List.of(base, spec, source(name, text)), new TypeWriter(Map.of()));
+      if (valid) {
+        sameCompanion(hand, written, "com.myapp.MemoOptics");
+      } else {
+        sameError(hand, written, "Did you mean 'name'?");
+      }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("A comparison waits in source but a readable prism can supply its writer")
+    void comparedFocus(boolean fromSource) throws IOException {
+      String name = "com.gen.Round";
+      String text = "package com.gen; public interface Round extends com.myapp.Shape {}";
+      var shape =
+          source(
+              "com.myapp.Shape",
+              "package com.myapp; public interface Shape { boolean isCircle(); Circle asCircle(); }");
+      var parent =
+          source(
+              "com.myapp.Parent",
+              "package com.myapp; public abstract class Parent implements com.gen.Round {}");
+      var circle =
+          source(
+              "com.myapp.Circle",
+              """
+              package com.myapp;
+              public final class Circle extends Parent %s {
+                  public boolean isCircle() { return true; }
+                  public Circle asCircle() { return this; }
+              }
+              """
+                  .formatted(fromSource ? "" : "implements Shape"));
+      var spec =
+          source(
+              "com.myapp.ShapeOpticsSpec",
+              IMPORTS
+                  + """
+                    @ImportOptics interface ShapeOpticsSpec extends OpticsSpec<Shape> {
+                        @MatchWhen(predicate="isCircle", getter="asCircle") Prism<Shape, Circle> circle();
+                    }
+                    """);
+      var inputs = new ArrayList<>(List.of(shape, parent, spec));
+      if (fromSource) {
+        inputs.add(circle);
+      } else {
+        var upstream =
+            javac().withOptions("-proc:none").compile(shape, parent, circle, source(name, text));
+        assertThat(upstream).succeeded();
+        GeneratorTestHelper.classDirectoryWithout(
+            upstream, classes, name, "com.myapp.Parent", "com.myapp.Shape");
+      }
+      var written =
+          build(
+              inputs,
+              fromSource
+                  ? new TypeWriter(Map.of(name, text))
+                  : new TypeWriter(Map.of(name, text), "com.myapp.ShapeOptics"));
+      inputs.add(source(name, text));
+      sameCompanion(build(inputs, new TypeWriter(Map.of())), written, "com.myapp.ShapeOptics");
     }
   }
 }

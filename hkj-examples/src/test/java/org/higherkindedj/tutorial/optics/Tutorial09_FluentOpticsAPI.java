@@ -22,6 +22,7 @@ import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Traversal;
 import org.higherkindedj.optics.annotations.GenerateLenses;
 import org.higherkindedj.optics.annotations.GenerateTraversals;
+import org.higherkindedj.optics.fluent.OpticOps;
 import org.higherkindedj.optics.util.Traversals;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -39,7 +40,7 @@ import org.junit.jupiter.api.Test;
  *   Person updated = ageLens.modify(a -&gt; a + 1, person);
  *
  *   // Fluent spelling:
- *   Person updated = OpticOps.with(person, ageLens).modify(a -&gt; a + 1);
+ *   Person updated = OpticOps.modifying(person).through(ageLens, a -&gt; a + 1);
  * </pre>
  *
  * <p>Same semantics, pick whichever reads better in context. The fluent API is what most call sites
@@ -57,6 +58,8 @@ import org.junit.jupiter.api.Test;
  * syntax for common patterns
  *
  * <p>This tutorial covers the fluent API. For the Free Monad DSL approach, see Tutorial 11.
+ *
+ * <p>The answers use {@link OpticOps}.
  */
 public class Tutorial09_FluentOpticsAPI {
 
@@ -85,10 +88,11 @@ public class Tutorial09_FluentOpticsAPI {
    * Exercise 1: {@code OpticOps.get} / {@code OpticOps.set}.
    *
    * <pre>
-   *   // Nudge:    Source-first form: OpticOps.get(source, optic) / set(source, optic, value).
-   *   // Strategy: OpticOps.get(person, nameLens)
+   *   // Nudge:    Read one field, then replace one. The person comes first, before the optic.
+   *   // Strategy: get, on OpticOps, takes the person and the name lens. set takes the person, the
+   *   //           age lens and the new age.
+   *   // Spoiler:  OpticOps.get(person, nameLens)
    *   //           OpticOps.set(person, ageLens, 31)
-   *   // Spoiler:  exactly that.
    * </pre>
    */
   @Test
@@ -117,14 +121,12 @@ public class Tutorial09_FluentOpticsAPI {
     Lens<Person, String> nameLens = PersonLenses.name();
     Lens<Person, Integer> ageLens = PersonLenses.age();
 
-    // TODO: Replace null with OpticOps.get() to extract the name
-    // Hint: OpticOps.get(person, nameLens)
+    // TODO: Extract the name with OpticOps
     String name = answerRequired();
 
     assertThat(name).isEqualTo("Alice");
 
-    // TODO: Replace null with OpticOps.set() to update the age to 31
-    // Hint: OpticOps.set(person, ageLens, 31)
+    // TODO: Update the age to 31 with OpticOps
     Person updated = answerRequired();
 
     assertThat(updated.age()).isEqualTo(31);
@@ -135,10 +137,11 @@ public class Tutorial09_FluentOpticsAPI {
    * Exercise 2: {@code OpticOps.modify}.
    *
    * <pre>
-   *   // Nudge:    Source-first form: OpticOps.modify(source, optic, fn).
-   *   // Strategy: OpticOps.modify(person, ageLens, age -&gt; age + 1)
+   *   // Nudge:    The new value comes from the old one, so pass a function in place of a value.
+   *   // Strategy: modify, on OpticOps, takes the person, a lens, and a function from the old value
+   *   //           to the new one.
+   *   // Spoiler:  OpticOps.modify(person, ageLens, age -&gt; age + 1)
    *   //           OpticOps.modify(person, nameLens, String::toUpperCase)
-   *   // Spoiler:  exactly that.
    * </pre>
    */
   @Test
@@ -163,14 +166,12 @@ public class Tutorial09_FluentOpticsAPI {
     Lens<Person, String> nameLens = PersonLenses.name();
     Lens<Person, Integer> ageLens = PersonLenses.age();
 
-    // TODO: Replace null with OpticOps.modify() to increment age by 1
-    // Hint: OpticOps.modify(person, ageLens, age -> age + 1)
+    // TODO: Increment the age by 1 with OpticOps
     Person older = answerRequired();
 
     assertThat(older.age()).isEqualTo(31);
 
-    // TODO: Replace null with OpticOps.modify() to uppercase the name
-    // Hint: OpticOps.modify(person, nameLens, String::toUpperCase)
+    // TODO: Uppercase the name with OpticOps
     Person capitalised = answerRequired();
 
     assertThat(capitalised.name()).isEqualTo("ALICE");
@@ -180,10 +181,12 @@ public class Tutorial09_FluentOpticsAPI {
    * Exercise 3: getAll / modifyAll on collections via Traversals.
    *
    * <pre>
-   *   // Nudge:    Source-first variants of Traversals.getAll / Traversals.modify.
-   *   // Strategy: OpticOps.getAll(team, playersTraversal)
-   *   //           OpticOps.modifyAll(team, playersTraversal, p -&gt; ...)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    A traversal reaches every player at once, so one call reads or changes them all.
+   *   // Strategy: getAll, on OpticOps, takes the team and the names traversal. modifyAll takes the
+   *   //           team, the players traversal, and a function that makes a new Player.
+   *   // Spoiler:  OpticOps.getAll(team, playerNames)
+   *   //           OpticOps.modifyAll(
+   *   //               team, playersTraversal, p -&gt; new Player(p.name(), p.score() + 10))
    * </pre>
    */
   @Test
@@ -218,16 +221,14 @@ public class Tutorial09_FluentOpticsAPI {
     Traversal<Team, String> playerNames =
         TeamTraversals.players().andThen(PlayerLenses.name().asTraversal());
 
-    // TODO: Replace null with OpticOps.getAll() to extract all player names
-    // Hint: OpticOps.getAll(team, playerNames)
+    // TODO: Extract all player names with OpticOps
     List<String> names = answerRequired();
 
     assertThat(names).containsExactly("Alice", "Bob");
 
     Traversal<Team, Player> playersTraversal = TeamTraversals.players();
 
-    // TODO: Replace null with OpticOps.modifyAll() to give everyone +10 bonus points
-    // Hint: OpticOps.modifyAll(team, playersTraversal, p -> new Player(p.name(), p.score() + 10))
+    // TODO: Give everyone +10 bonus points with OpticOps
     Team bonusApplied = answerRequired();
 
     assertThat(bonusApplied.players().get(0).score()).isEqualTo(110);
@@ -235,15 +236,16 @@ public class Tutorial09_FluentOpticsAPI {
   }
 
   /**
-   * Exercise 4: Query operations on a Traversal — exists / count / find / first.
+   * Exercise 4: Query operations on a Traversal — exists / count / find.
    *
    * <pre>
-   *   // Nudge:    OpticOps.exists / count / find / first all take (source, traversal[, predicate]).
-   *   // Strategy: OpticOps.exists(team, playersTraversal, p -&gt; p.score() &gt; 100)
-   *   //           OpticOps.count(team, playersTraversal, p -&gt; p.score() &gt;= 90)
-   *   //           OpticOps.find(team, playersTraversal, p -&gt; p.score() &gt; 100)
-   *   //           OpticOps.first(team, playersTraversal)
-   *   // Spoiler:  see hint above.
+   *   // Nudge:    Three questions about the players: is there one like this, how many are there,
+   *   //           and which is the first like this?
+   *   // Strategy: exists and find, on OpticOps, take the team, a traversal and a predicate. count
+   *   //           takes only the team and a traversal.
+   *   // Spoiler:  OpticOps.exists(team, scores, score -&gt; score &gt;= 100)
+   *   //           OpticOps.count(team, TeamTraversals.players())
+   *   //           OpticOps.find(team, players, p -&gt; p.score() &gt; 100)
    * </pre>
    */
   @Test
@@ -280,22 +282,19 @@ public class Tutorial09_FluentOpticsAPI {
     Traversal<Team, Integer> scores =
         TeamTraversals.players().andThen(PlayerLenses.score().asTraversal());
 
-    // TODO: Replace false with OpticOps.exists() to check if any score >= 100
-    // Hint: OpticOps.exists(team, scores, score -> score >= 100)
+    // TODO: Check if any score is at least 100
     boolean hasHighScorers = answerRequired();
 
     assertThat(hasHighScorers).isTrue();
 
-    // TODO: Replace 0 with OpticOps.count() to count total players
-    // Hint: OpticOps.count(team, TeamTraversals.players())
+    // TODO: Count the players
     int playerCount = answerRequired();
 
     assertThat(playerCount).isEqualTo(3);
 
     Traversal<Team, Player> players = TeamTraversals.players();
 
-    // TODO: Replace null with OpticOps.find() to find first player with score > 100
-    // Hint: OpticOps.find(team, players, p -> p.score() > 100)
+    // TODO: Find the first player with a score above 100
     Optional<Player> topPlayer = answerRequired();
 
     assertThat(topPlayer).isPresent();
@@ -306,11 +305,12 @@ public class Tutorial09_FluentOpticsAPI {
    * Exercise 5: Validation through a Lens with {@code modifyEither}.
    *
    * <pre>
-   *   // Nudge:    OpticOps.modifyEither(source, lens, validator) returns Either&lt;E, S&gt;.
-   *   // Strategy: OpticOps.modifyEither(user, emailLens, e -&gt;
-   *   //               e.contains("@") ? Either.right(e.toLowerCase())
-   *   //                               : Either.left("Invalid email"))
-   *   // Spoiler:  see hint above.
+   *   // Nudge:    The new email may be refused, so the answer is either an error or an updated
+   *   //           user.
+   *   // Strategy: modifyEither, on OpticOps, takes the user, the email lens and the validator. The
+   *   //           second blank does the same for the invalid user.
+   *   // Spoiler:  OpticOps.modifyEither(user, emailLens, validateEmail)
+   *   //           OpticOps.modifyEither(invalidUser, emailLens, validateEmail)
    * </pre>
    */
   @Test
@@ -346,8 +346,7 @@ public class Tutorial09_FluentOpticsAPI {
           return Either.right(email.toLowerCase());
         };
 
-    // TODO: Replace null with OpticOps.modifyEither() to validate and normalise email
-    // Hint: OpticOps.modifyEither(user, emailLens, validateEmail)
+    // TODO: Validate and normalise the email
     Either<String, User> validResult = answerRequired();
 
     assertThatEither(validResult)
@@ -357,7 +356,7 @@ public class Tutorial09_FluentOpticsAPI {
     // Test with invalid email
     User invalidUser = new User("user2", "notanemail");
 
-    // TODO: Replace null with OpticOps.modifyEither() on invalid email
+    // TODO: Validate the invalid user's email
     Either<String, User> invalidResult = answerRequired();
 
     assertThatEither(invalidResult)
@@ -369,10 +368,11 @@ public class Tutorial09_FluentOpticsAPI {
    * Exercise 6: Validation through a Lens with {@code modifyMaybe}.
    *
    * <pre>
-   *   // Nudge:    Same shape as modifyEither, returns Maybe instead of Either.
-   *   // Strategy: OpticOps.modifyMaybe(person, ageLens, age -&gt;
-   *   //               age &gt; 0 &amp;&amp; age &lt; 150 ? Maybe.just(age) : Maybe.nothing())
-   *   // Spoiler:  see hint above.
+   *   // Nudge:    An invalid age gives no person at all, and no reason why.
+   *   // Strategy: modifyMaybe, on OpticOps, takes the person, the age lens and the validator. The
+   *   //           second blank does the same for the invalid person.
+   *   // Spoiler:  OpticOps.modifyMaybe(person, ageLens, validateAge)
+   *   //           OpticOps.modifyMaybe(invalidPerson, ageLens, validateAge)
    * </pre>
    */
   @Test
@@ -400,8 +400,7 @@ public class Tutorial09_FluentOpticsAPI {
     Function<Integer, Maybe<Integer>> validateAge =
         age -> (age >= 0 && age <= 150) ? Maybe.just(age) : Maybe.nothing();
 
-    // TODO: Replace null with OpticOps.modifyMaybe() to validate age
-    // Hint: OpticOps.modifyMaybe(person, ageLens, validateAge)
+    // TODO: Validate the age
     Maybe<Person> validResult = answerRequired();
 
     assertThatMaybe(validResult).isJust();
@@ -409,7 +408,7 @@ public class Tutorial09_FluentOpticsAPI {
     // Test with invalid age
     Person invalidPerson = new Person("Bob", 200);
 
-    // TODO: Replace null with OpticOps.modifyMaybe() on invalid age
+    // TODO: Validate the invalid person's age
     Maybe<Person> invalidResult = answerRequired();
 
     assertThatMaybe(invalidResult).isNothing();
@@ -419,12 +418,11 @@ public class Tutorial09_FluentOpticsAPI {
    * Exercise 7: Multi-field validation accumulating errors via {@code modifyAllValidated}.
    *
    * <pre>
-   *   // Nudge:    Validates every focused element via a Traversal; accumulates errors.
-   *   // Strategy: OpticOps.modifyAllValidated(order, itemPriceTraversal,
-   *   //               price -&gt; price &gt; 0 ? Validated.valid(price)
-   *   //                                  : Validated.invalid("Negative price"),
-   *   //               Semigroups.string(", "))
-   *   // Spoiler:  see hint above.
+   *   // Nudge:    Check every price, and keep every error instead of stopping at the first.
+   *   // Strategy: modifyAllValidated, on OpticOps, takes the order, the prices traversal and the
+   *   //           validator. The second blank does the same for the valid order and its traversal.
+   *   // Spoiler:  OpticOps.modifyAllValidated(order, prices, validatePrice)
+   *   //           OpticOps.modifyAllValidated(validOrder, validPrices, validatePrice)
    * </pre>
    */
   @Test
@@ -469,8 +467,7 @@ public class Tutorial09_FluentOpticsAPI {
                 ? Validated.valid(price)
                 : Validated.invalid("Price must be positive: " + price);
 
-    // TODO: Replace null with OpticOps.modifyAllValidated() to validate all prices
-    // Hint: OpticOps.modifyAllValidated(order, prices, validatePrice)
+    // TODO: Validate all the prices, and keep every error
     Validated<List<String>, Order> result = answerRequired();
 
     // Should be invalid because we have negative and zero prices
@@ -486,7 +483,7 @@ public class Tutorial09_FluentOpticsAPI {
     Traversal<Order, Double> validPrices =
         OrderTraversals.items().andThen(ItemLenses.price().asTraversal());
 
-    // TODO: Replace null with OpticOps.modifyAllValidated() on valid order
+    // TODO: Validate all the prices of the valid order
     Validated<List<String>, Order> validResult = answerRequired();
 
     assertThatValidated(validResult).isValid();

@@ -299,8 +299,8 @@ For the full treatment, including stack-safe operations on large lists, see [Lis
 Three things can keep such a navigator from being generated in full, and the processor says which in a note against the field:
 
 - **The dependency did not run the processor.** Its records carry the annotation but it generated no `Focus` classes, so there is nothing to compose, and the field gets no navigator.
-- **A field names a type this module cannot see.** A dependency's record may use a type from one of *its* dependencies that is not on this module's compile classpath. That field is left out of the navigator, and the rest are generated as usual.
-- **The dependency's `Focus` class does not match its record.** A companion generated from an older version of the record, or a class of the same name the processor did not write, has no method a navigator can compose for some field. That field is left out, and rebuilding the dependency with the processor restores it.
+- **A field names a type this module cannot see.** A dependency's record may use a type from one of *its* dependencies that is not on this module's compile classpath. That field is left out of the navigator. Where a type parameter's bound needs it, there is no navigator.
+- **The dependency's `Focus` class does not match its record.** A companion from an older version of the record, or a hand-written class of that name, may lack a field's method, or bound that method's type parameters too tightly. That field is left out. Rebuild the dependency with the processor or, for a hand-written class, do as the note says.
 
 [Multi-module builds](../tooling/manual_setup.md#multi-module-builds) has the build-side detail.
 

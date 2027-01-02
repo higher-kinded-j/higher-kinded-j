@@ -32,7 +32,7 @@ Four external systems, four effect algebras, one program, four interpreters:
 
 ## The Four Effect Algebras
 
-Each algebra: sealed interface + `@EffectAlgebra` + CPS records with `mapK`.
+Each algebra: sealed interface + `@EffectAlgebra` + CPS records.
 
 ### PaymentGatewayOp
 
@@ -41,21 +41,14 @@ Each algebra: sealed interface + `@EffectAlgebra` + CPS records with `mapK`.
 public sealed interface PaymentGatewayOp<A>
     permits PaymentGatewayOp.Authorise, PaymentGatewayOp.Charge, PaymentGatewayOp.Refund {
 
-  <B> PaymentGatewayOp<B> mapK(Function<? super A, ? extends B> f);
-
   record Authorise<A>(Money amount, PaymentMethod method,
-      Function<AuthorisationToken, A> k) implements PaymentGatewayOp<A> {
-    @Override
-    public <B> PaymentGatewayOp<B> mapK(Function<? super A, ? extends B> f) {
-      return new Authorise<>(amount, method, k.andThen(f));
-    }
-  }
+      Function<AuthorisationToken, A> k) implements PaymentGatewayOp<A> {}
 
   record Charge<A>(Money amount, PaymentMethod method,
-      Function<ChargeResult, A> k) implements PaymentGatewayOp<A> { /* same pattern */ }
+      Function<ChargeResult, A> k) implements PaymentGatewayOp<A> {}
 
   record Refund<A>(TransactionId transactionId, Money amount,
-      Function<ChargeResult, A> k) implements PaymentGatewayOp<A> { /* same pattern */ }
+      Function<ChargeResult, A> k) implements PaymentGatewayOp<A> {}
 }
 ```
 
@@ -64,10 +57,8 @@ public sealed interface PaymentGatewayOp<A>
 ```java
 @EffectAlgebra
 public sealed interface FraudCheckOp<A> permits FraudCheckOp.CheckTransaction {
-  <B> FraudCheckOp<B> mapK(Function<? super A, ? extends B> f);
-
   record CheckTransaction<A>(Money amount, Customer customer,
-      Function<RiskScore, A> k) implements FraudCheckOp<A> { /* mapK pattern */ }
+      Function<RiskScore, A> k) implements FraudCheckOp<A> {}
 }
 ```
 
@@ -76,8 +67,6 @@ public sealed interface FraudCheckOp<A> permits FraudCheckOp.CheckTransaction {
 ```java
 @EffectAlgebra
 public sealed interface LedgerOp<A> permits LedgerOp.RecordEntry, LedgerOp.GetBalance {
-  <B> LedgerOp<B> mapK(Function<? super A, ? extends B> f);
-
   record RecordEntry<A>(LedgerEntry entry, Function<LedgerEntry, A> k) implements LedgerOp<A> {}
   record GetBalance<A>(CustomerId accountId, Function<Money, A> k) implements LedgerOp<A> {}
 }
@@ -89,8 +78,6 @@ public sealed interface LedgerOp<A> permits LedgerOp.RecordEntry, LedgerOp.GetBa
 @EffectAlgebra
 public sealed interface NotificationOp<A>
     permits NotificationOp.SendReceipt, NotificationOp.AlertFraudTeam {
-  <B> NotificationOp<B> mapK(Function<? super A, ? extends B> f);
-
   record SendReceipt<A>(Customer customer, ChargeResult chargeResult,
       Function<Unit, A> k) implements NotificationOp<A> {}
   record AlertFraudTeam<A>(Customer customer, RiskScore riskScore,
@@ -123,7 +110,7 @@ Use `Function.identity()` as continuation to get the natural result type directl
 |----------------|---------|
 | `PaymentGatewayOpKind` | HKT marker + Witness |
 | `PaymentGatewayOpKindHelper` | widen/narrow conversions |
-| `PaymentGatewayOpFunctor` | Functor instance (delegates to `mapK`) |
+| `PaymentGatewayOpFunctor` | Functor instance (composes onto each continuation) |
 | `PaymentGatewayOpOps` | Smart constructors + `Bound` inner class |
 | `PaymentGatewayOpInterpreter` | Abstract interpreter skeleton |
 
@@ -159,7 +146,7 @@ Inject routing:
 | LedgerOp | Right > Right > Left | `injectLedger()` |
 | NotificationOp | Right > Right > Right | `injectNotification()` |
 
-`@ComposeEffects` generates `PaymentEffectsSupport` with the typed injects, the composed functor and the `BoundSet`. The example's integration point is `PaymentEffectsWiring`, a thin facade over it that adds what a composition cannot derive, and is what `PaymentService` and the interpreters use:
+`@ComposeEffects` generates `PaymentEffectsSupport` with the typed injects, the composed functor and the `BoundSet`. The example's integration point is `PaymentEffectsWiring`, a thin facade over it that adds an `interpret` spelling the composed witness once, and is what `PaymentService` and the interpreters use:
 
 ```java
 PaymentEffectsWiring.functor()    // Composed EitherFFunctor

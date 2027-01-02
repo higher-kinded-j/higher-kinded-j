@@ -103,9 +103,7 @@ sealed interface LogOp<A> permits LogOp.Info {
 record AppEffects(Class<ConsoleOp<?>> console, Class<DbOp<?>> db, Class<LogOp<?>> log) {}
 
 /** The algebra the "Pattern for Each Record" template is written against. */
-interface MyOp<A> {
-  <B> MyOp<B> mapK(Function<? super A, ? extends B> f);
-}
+interface MyOp<A> {}
 
 record ParamType1(String value) {}
 

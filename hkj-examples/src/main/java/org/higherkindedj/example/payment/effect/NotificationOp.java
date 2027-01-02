@@ -23,9 +23,6 @@ import org.jspecify.annotations.NullMarked;
 public sealed interface NotificationOp<A>
     permits NotificationOp.SendReceipt, NotificationOp.AlertFraudTeam {
 
-  /** Maps a function over the result type. */
-  <B> NotificationOp<B> mapK(Function<? super A, ? extends B> f);
-
   /**
    * Send a payment receipt to the customer.
    *
@@ -35,12 +32,7 @@ public sealed interface NotificationOp<A>
    * @param <A> the result type
    */
   record SendReceipt<A>(Customer customer, ChargeResult chargeResult, Function<Unit, A> k)
-      implements NotificationOp<A> {
-    @Override
-    public <B> NotificationOp<B> mapK(Function<? super A, ? extends B> f) {
-      return new SendReceipt<>(customer, chargeResult, k.andThen(f));
-    }
-  }
+      implements NotificationOp<A> {}
 
   /**
    * Alert the fraud team about a high-risk transaction.
@@ -51,10 +43,5 @@ public sealed interface NotificationOp<A>
    * @param <A> the result type
    */
   record AlertFraudTeam<A>(Customer customer, RiskScore riskScore, Function<Unit, A> k)
-      implements NotificationOp<A> {
-    @Override
-    public <B> NotificationOp<B> mapK(Function<? super A, ? extends B> f) {
-      return new AlertFraudTeam<>(customer, riskScore, k.andThen(f));
-    }
-  }
+      implements NotificationOp<A> {}
 }

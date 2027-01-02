@@ -16,7 +16,6 @@ import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Traversal;
 import org.higherkindedj.optics.each.VStreamTraversals;
-import org.higherkindedj.optics.util.IndexedTraversals;
 import org.higherkindedj.optics.util.Traversals;
 
 /**
@@ -193,12 +192,14 @@ public interface StreamTraversal<S, A> {
    * <p><b>Warning:</b> The resulting Traversal materialises all elements via the Applicative
    * context. This loses the laziness advantage of StreamTraversal. Only safe for finite sources.
    *
-   * <p>The Traversal reads the focused elements once, applies the function to each, and puts the
-   * results back in their places. This default puts them back through {@link #modify}, which suits
-   * a structure that {@code modify} builds at once, as {@link #forList()}'s does. If {@code modify}
-   * is lazy, override this method: the default's result would read the source again each time it is
-   * read, and fail the second time. {@link #forVStream()} and {@link #fromTraversal} override it,
-   * and an {@link #andThen} composition composes its parts' Traversals.
+   * <p>The Traversal reads the focused elements once, applies the function to them with {@link
+   * Traversals#traverseList}, which stops at the first failure the applicative can stop at, and
+   * puts the results back in their places. This default puts them back through {@link #modify},
+   * which suits a structure that {@code modify} builds at once, as {@link #forList()}'s does. If
+   * {@code modify} is lazy, override this method: the default's result would read the source again
+   * each time it is read, and fail the second time. {@link #forVStream()} and {@link
+   * #fromTraversal} override it, and an {@link #andThen} composition composes its parts'
+   * Traversals.
    *
    * @return a materialising Traversal; never null
    */
@@ -211,18 +212,13 @@ public interface StreamTraversal<S, A> {
         VStream<A> elements = self.stream(source);
         List<A> elementList = elements.toList().run();
 
-        List<Kind<G, A>> effects = new ArrayList<>(elementList.size());
-        for (A a : elementList) {
-          effects.add(f.apply(a));
-        }
-
-        Kind<G, List<A>> sequenced = IndexedTraversals.sequenceList(effects, applicative);
+        Kind<G, List<A>> traversed = Traversals.traverseList(elementList, f, applicative);
         return applicative.map(
             list -> {
               Iterator<A> iter = list.iterator();
               return self.modify(_ -> iter.next(), source);
             },
-            sequenced);
+            traversed);
       }
     };
   }

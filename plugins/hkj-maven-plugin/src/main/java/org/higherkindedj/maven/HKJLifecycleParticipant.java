@@ -53,7 +53,14 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
   public HKJLifecycleParticipant() {}
 
   private static final String GROUP_ID = "io.github.higher-kinded-j";
-  private static final String PLUGIN_KEY = GROUP_ID + ":hkj-maven-plugin";
+  static final String PLUGIN_KEY = GROUP_ID + ":hkj-maven-plugin";
+
+  /**
+   * The context value a project carries once this participant has configured it, for a goal to
+   * read. A string key and a {@code Boolean}, so that it reads the same from the plugin's own class
+   * loader as from the extension's.
+   */
+  static final String CONFIGURED = "org.higherkindedj.maven.configured";
 
   /** The one JDK release whose preview features the opt-in module is built with. */
   static final int PREVIEW_JDK = 25;
@@ -120,6 +127,7 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
       configureDependencies(project, config);
       configureCompilerPlugin(project, config);
       configureSurefirePlugin(project, config);
+      project.setContextValue(CONFIGURED, Boolean.TRUE);
       if (config.skills()) {
         wantSkills.add(project);
       }
@@ -318,7 +326,7 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
                         }));
   }
 
-  private static Optional<Plugin> findPlugin(MavenProject project, String pluginKey) {
+  static Optional<Plugin> findPlugin(MavenProject project, String pluginKey) {
     return project.getBuildPlugins().stream().filter(p -> pluginKey.equals(p.getKey())).findFirst();
   }
 
@@ -337,6 +345,10 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
 
     if (config.spring()) {
       addDependency(project, "hkj-spring-boot-starter", config.version(), "compile");
+    }
+
+    if (config.testAssertions()) {
+      addDependency(project, "hkj-test", config.version(), "test");
     }
   }
 

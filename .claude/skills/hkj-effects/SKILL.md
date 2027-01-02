@@ -42,21 +42,9 @@ An effect algebra is a `sealed interface` where each permitted `record` represen
 public sealed interface ConsoleOp<A>
     permits ConsoleOp.ReadLine, ConsoleOp.PrintLine {
 
-  <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f);
+  record ReadLine<A>(Function<String, A> k) implements ConsoleOp<A> {}
 
-  record ReadLine<A>(Function<String, A> k) implements ConsoleOp<A> {
-    @Override
-    public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
-      return new ReadLine<>(k.andThen(f));
-    }
-  }
-
-  record PrintLine<A>(String message, Function<Unit, A> k) implements ConsoleOp<A> {
-    @Override
-    public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
-      return new PrintLine<>(message, k.andThen(f));
-    }
-  }
+  record PrintLine<A>(String message, Function<Unit, A> k) implements ConsoleOp<A> {}
 }
 ```
 
@@ -66,7 +54,7 @@ public sealed interface ConsoleOp<A>
 |----------------|---------|
 | `{Op}Kind` | HKT marker type + `Witness` inner class |
 | `{Op}KindHelper` | `widen()` / `narrow()` conversions |
-| `{Op}Functor` | Functor instance (delegates to `mapK`) |
+| `{Op}Functor` | Functor instance (calls `mapK` where the algebra declares it) |
 | `{Op}Ops` | Smart constructors + `Bound` inner class |
 | `{Op}Interpreter<M>` | Abstract interpreter skeleton with one `handle{Variant}` method per record |
 
@@ -78,12 +66,7 @@ record OperationName<A>(
     ParamType1 param1,           // operation parameters
     ParamType2 param2,
     Function<ResultType, A> k    // CPS continuation (ResultType = natural result)
-) implements MyOp<A> {
-    @Override
-    public <B> MyOp<B> mapK(Function<? super A, ? extends B> f) {
-        return new OperationName<>(param1, param2, k.andThen(f));
-    }
-}
+) implements MyOp<A> {}
 ```
 
 **Key**: The `Function<ResultType, A> k` parameter is the continuation. `ResultType` is what the operation naturally produces. `A` is the generic type parameter after applying transformations.
@@ -108,8 +91,10 @@ public record AppEffects(
 | Generated Member | Purpose |
 |----------------|---------|
 | `{Effects}Support.injectXxx()` | An `Inject` per effect, routing it to its position in the `EitherF` nesting |
-| `{Effects}Support.functor(...)` | The composed `EitherFFunctor`, from one `Functor` per effect |
+| `{Effects}Support.functor()` | The composed `EitherFFunctor`, over each algebra's generated `Functor` |
+| `{Effects}Support.functor(...)` | The same, from one `Functor` per effect that you pass |
 | `{Effects}Support.BoundSet` | Record holding the `Bound` instances for all effect types |
+| `{Effects}Support.boundSet()` | The `BoundSet`, with every `Bound` wired to `functor()` |
 
 The processor takes the record name and appends `Support` (e.g., `AppEffects` -> `AppEffectsSupport`).
 
@@ -117,18 +102,11 @@ The processor takes the record name and appends `Support` (e.g., `AppEffects` ->
 
 ## Step 3: Write Programs
 
-Programs use the `Bound` instance of each effect, held by the `BoundSet`. `@ComposeEffects` generates the `BoundSet` record but no factory for it, so build one from the generated `inject` methods, the composed functor and each algebra's `{Op}Ops.boundTo(inject, functor)`. Pass `Function.identity()` as the continuation to get the natural result type. The composed witness type is long to spell, so use `var`:
+Programs use the `Bound` instance of each effect, held by the `BoundSet`. The generated `boundSet()` builds it. Pass `Function.identity()` as the continuation to get the natural result type. The composed witness type is long to spell, so use `var`:
 
 <!-- verify -->
 ```java
-var functor =
-    AppEffectsSupport.functor(
-        ConsoleOpFunctor.instance(), DbOpFunctor.instance(), LogOpFunctor.instance());
-var bounds =
-    new AppEffectsSupport.BoundSet(
-        ConsoleOpOps.boundTo(AppEffectsSupport.injectConsole(), functor),
-        DbOpOps.boundTo(AppEffectsSupport.injectDb(), functor),
-        LogOpOps.boundTo(AppEffectsSupport.injectLog(), functor));
+var bounds = AppEffectsSupport.boundSet();
 var console = bounds.console();
 var db = bounds.db();
 
@@ -308,11 +286,13 @@ Free<F, A> programWithRecovery = riskyProgram.handleError(
 
 **Warning**: `handleError` only works when the target monad supports `MonadError`. With `Id` monad (which has no error channel), recovery is silently skipped.
 
+A step that can fail with a domain error gives an `Either`, and `handleError` never sees its `Left`. Chain such steps with `Free.bindEither(program, next)`, which runs `next` only after a `Right`, and change the `Right` with `Free.mapRight(program, f)`. Neither needs a `MonadError`.
+
 ---
 
 ## Key Warnings
 
 1. **Two things deepen the stack**: `foldMap` keeps a `Writer`'s log, a `List`'s other elements and an `EitherOrBoth`'s warnings, and a deep program runs into `Id`, `Either`, `WriterT<Id, ...>`, `State` or `IO` without overflowing. An instruction that gives several results, such as a `List` of two, runs the rest once per result, and a `Reader` or `ReaderT` target nests one call per instruction when it runs.
-2. **CPS continuation is required**: Every record must have a `Function<ResultType, A> k` parameter and implement `mapK`.
+2. **A result needs a continuation**: Every record that gives a result must have a `Function<ResultType, A> k` parameter. The generated Functor composes onto it. Declare `mapK` only where a record holds `A` in another type, such as `List<A>`: without it, the build refuses that record.
 3. **Exhaustive handling**: The generated interpreter skeleton has one abstract method per record variant. The compiler enforces that all operations are handled.
 4. **Java 21 at least**: The generated interpreter dispatches with a pattern `switch`, so `@EffectAlgebra` refuses an algebra compiled below Java 21, and `@ComposeEffects` a field naming one. Compile at release 25 or later.

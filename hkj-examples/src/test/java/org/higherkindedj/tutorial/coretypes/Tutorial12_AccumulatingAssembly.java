@@ -57,7 +57,7 @@ import org.junit.jupiter.api.Test;
  * </ol>
  *
  * <p>For the full story see <a
- * href="../../../../../../../../../hkj-book/src/monads/validated_assembly.md">Accumulating
+ * href="../../../../../../../../hkj-book/src/monads/validated_assembly.md">Accumulating
  * Assembly</a> in the Core Types chapter.
  */
 @DisplayName("Tutorial 12: Accumulating Assembly")
@@ -107,10 +107,10 @@ public class Tutorial12_AccumulatingAssembly {
    * <p>Task: assemble {@code new User("Ada", "ada@example.com", 36)} from the three parsed fields.
    *
    * <pre>
-   *   // Nudge:    fields() then one field(label, value) per slot, then apply.
-   *   // Strategy: Validated.fields().field("name", name).field("email", email)
-   *   //               .field("age", age).apply(User::new)
-   *   // Spoiler:  exactly the strategy line.
+   *   // Nudge:    Open a labelled assembly, register each field with its label, and apply the constructor.
+   *   // Strategy: Start with Validated.fields(), chain .field(...) for name, email, and age,
+   *   //           and finish with .apply(User::new).
+   *   // Spoiler:  Validated.fields().field("name", name).field("email", email).field("age", age).apply(User::new)
    * </pre>
    */
   @Test
@@ -174,9 +174,10 @@ public class Tutorial12_AccumulatingAssembly {
    * <p>Task: assemble {@code Settings} from the host and port below.
    *
    * <pre>
-   *   // Nudge:    accumulate() then and(value) per field, then apply.
-   *   // Strategy: Validated.accumulate().and(host).and(port).apply(Settings::new)
-   *   // Spoiler:  exactly the strategy line.
+   *   // Nudge:    Open an unlabelled assembly, add each field in order, and apply the constructor.
+   *   // Strategy: Start with Validated.accumulate(), chain .and(...) for host and port,
+   *   //           and finish with .apply(Settings::new).
+   *   // Spoiler:  Validated.accumulate().and(host).and(port).apply(Settings::new)
    * </pre>
    */
   @Test
@@ -209,10 +210,10 @@ public class Tutorial12_AccumulatingAssembly {
    * below, labelling the address slot {@code "address"}.
    *
    * <pre>
-   *   // Nudge:    A sub-assembly result is just a Validated; feed it to field() like any other.
-   *   // Strategy: Validated.fields().field("name", ...).field("address", address)
-   *   //               .apply(Customer::new)
-   *   // Spoiler:  exactly the strategy line, with parseName("Ada") for the name.
+   *   // Nudge:    A sub-assembly result is an ordinary validated value; register it under its outer label.
+   *   // Strategy: Use Validated.fields() with .field("name", ...), .field("address", address),
+   *   //           and .apply(Customer::new).
+   *   // Spoiler:  Validated.fields().field("name", parseName("Ada")).field("address", address).apply(Customer::new)
    * </pre>
    */
   @Test
@@ -246,9 +247,10 @@ public class Tutorial12_AccumulatingAssembly {
    * <p>Task: assemble {@code Config} from the two lenient parses below.
    *
    * <pre>
-   *   // Nudge:    Same accumulate()/and()/apply shape as exercise 3, on EitherOrBoth.
-   *   // Strategy: EitherOrBoth.accumulate().and(port).and(timeout).apply(Config::new)
-   *   // Spoiler:  exactly the strategy line.
+   *   // Nudge:    Use the same unlabelled assembly shape on the tolerant carrier.
+   *   // Strategy: Start with EitherOrBoth.accumulate(), chain .and(...) for port and timeout,
+   *   //           and finish with .apply(Config::new).
+   *   // Spoiler:  EitherOrBoth.accumulate().and(port).and(timeout).apply(Config::new)
    * </pre>
    */
   @Test

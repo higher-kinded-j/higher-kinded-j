@@ -6,8 +6,7 @@
 // one that shows the declaration. A snippet that declares its own copy shadows this one, and the
 // processor generates from that instead.
 //
-// The wiring example builds the generated `AppEffectsSupport.BoundSet` itself, as a reader does,
-// and the interpreting examples fold the composed program it writes, which `program` holds here.
+// The interpreting examples fold a composed program, which `program` holds here.
 //
 // NOTE: imports in a fixture serve the snippets it is spliced into. Spotless excludes
 // src/test/resources/fixtures so an "unused import" cleanup cannot break fixtures
@@ -22,6 +21,7 @@ import org.higherkindedj.hkt.Natural;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.annotation.ComposeEffects;
 import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.eitherf.EitherFKind;
 import org.higherkindedj.hkt.eitherf.Interpreters;
 import org.higherkindedj.hkt.inject.Inject;
@@ -110,6 +110,12 @@ final class IODb extends DbOpInterpreter<IOKind.Witness> {
   }
 }
 
+record Item(String sku) {}
+
+record Receipt(String number) {}
+
+record OrderError(String reason) {}
+
 class Fixture {
 
   static final Scanner scanner = new Scanner(System.in);
@@ -127,13 +133,28 @@ class Fixture {
   static final Free<ConsoleOpKind.Witness, String> riskyOperation =
       ConsoleOpOps.readLine(Function.identity());
 
+  /** The steps the `bindEither` example chains, each an instruction that can give a `Left`. */
+  static Free<DbOpKind.Witness, Either<OrderError, Item>> findItem(String sku) {
+    return DbOpOps.load(
+        sku,
+        found ->
+            found.isEmpty()
+                ? Either.left(new OrderError("no such item: " + sku))
+                : Either.right(new Item(found)));
+  }
+
+  static Free<DbOpKind.Witness, Either<OrderError, Receipt>> reserve(Item item) {
+    return DbOpOps.save(
+        item.sku(),
+        saved ->
+            saved.isEmpty()
+                ? Either.left(new OrderError("out of stock: " + item.sku()))
+                : Either.right(new Receipt(saved)));
+  }
+
   private static Free<EitherFKind.Witness<ConsoleOpKind.Witness, DbOpKind.Witness>, String>
       composedProgram() {
-    var functor = AppEffectsSupport.functor(ConsoleOpFunctor.instance(), DbOpFunctor.instance());
-    var bounds =
-        new AppEffectsSupport.BoundSet(
-            ConsoleOpOps.boundTo(AppEffectsSupport.injectConsole(), functor),
-            DbOpOps.boundTo(AppEffectsSupport.injectDb(), functor));
+    var bounds = AppEffectsSupport.boundSet();
     return bounds
         .console()
         .readLine(Function.identity())

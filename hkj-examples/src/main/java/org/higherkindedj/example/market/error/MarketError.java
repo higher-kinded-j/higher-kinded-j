@@ -24,7 +24,8 @@ import org.higherkindedj.optics.annotations.GenerateErrorEnvelope;
  * carrying the shared fields (code, message, timestamp) and the typed {@link MarketErrorContext}
  * (issue #610). Construct variants through the generated {@link MarketErrors} companion, whose
  * factories derive the code and message from the variant name and offer {@code TimeSource}
- * overloads for deterministic timestamps.
+ * overloads for deterministic timestamps. {@link FeedDisconnected} and {@link EnrichmentFailed}
+ * have an {@code of} of their own, whose message gives the cause.
  */
 @GenerateErrorEnvelope
 public sealed interface MarketError {
@@ -67,7 +68,23 @@ public sealed interface MarketError {
    * @param envelope the shared error envelope
    */
   record FeedDisconnected(String exchangeName, ErrorEnvelope<MarketErrorContext> envelope)
-      implements MarketError {}
+      implements MarketError {
+
+    /**
+     * Creates a disconnection carrying the feed's failure detail as its message; the exchange is
+     * also recorded in the typed context.
+     *
+     * @param exchangeName the disconnected exchange
+     * @param detail the feed's failure detail
+     * @return a FeedDisconnected
+     */
+    public static FeedDisconnected of(String exchangeName, String detail) {
+      return new FeedDisconnected(
+          exchangeName,
+          ErrorEnvelope.of(
+              "FEED_DISCONNECTED", detail, MarketErrors.context().exchange(exchangeName).build()));
+    }
+  }
 
   /**
    * Reference data or FX rate lookup failed.

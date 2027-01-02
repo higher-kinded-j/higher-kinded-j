@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
  * is a {@code instanceof Right r &amp;&amp; ...} ladder per access:
  *
  * <pre>
- *   if (user.email() instanceof Validated.Valid&lt;Error,String&gt; v) {
+ *   if (user.email() instanceof Valid&lt;Error, String&gt; v) {
  *       return v.value().toUpperCase();
  *   }
  * </pre>

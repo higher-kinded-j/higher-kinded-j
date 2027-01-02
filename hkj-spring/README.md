@@ -201,9 +201,10 @@ EitherPath<ApiError, UserDto> path = userClientApi.getUser("42");
 path.run().fold(this::handleError, this::renderUser);   // typed error, no status-code archaeology
 ```
 
-Supported return types: `EitherPath<E, T>`, `VTaskPath<Either<E, T>>`, `MaybePath<T>`. A concrete
+Supported return types: `EitherPath<E, T>`, `VTaskPath<Either<E, T>>`, `MaybePath<T>`. In the first
+two, `T` can be a `Maybe`, for a lookup that can find nothing or fail with a typed error. A concrete
 error type decodes with no extra annotations; a sealed `DomainError` hierarchy needs
-`@JsonTypeInfo`/`@JsonSubTypes`. The decoder is a replaceable `ResponseErrorDecoderFactory` bean.
+`@JsonTypeInfo`/`@JsonSubTypes`, or variants that declare their statuses with `@ErrorStatus`. The decoder is a replaceable `ResponseErrorDecoderFactory` bean.
 
 **Talking to non-HKJ servers.** The default decoder expects the `{"success":false,"error":…}`
 envelope. For an empty body, or one that does not bind to your error type, it raises
@@ -215,6 +216,11 @@ the status/body to your error type instead. A client-only app without the server
 auto-configuration should register `HkjJacksonModule` on its `JsonMapper` so nested `Either`/`Validated`
 errors deserialise. A `Unit` error type reads no body, so it never raises this and needs no module.
 Declare `Unit`, not `Void`, for errors that carry nothing: a `Void` error type is a compile error.
+
+**Shared error statuses.** Where the client shares the server's sealed error type, a status that exactly
+one variant declares with `@ErrorStatus` decodes into that variant. It applies only where Jackson cannot
+read the declared type itself. See
+[Shared Error Statuses](HTTP_CLIENT.md#shared-error-statuses-errorstatus).
 
 **Per-status error types.** Map individual statuses to distinct error subtypes with `@OnStatus`
 (each subtype must be assignable to the method's declared error type):
@@ -239,10 +245,13 @@ hkj:
 ```
 
 For each method, a configured status whose type is **assignable** to that method's declared error
-type decodes into the subtype; non-assignable mappings and unmapped statuses fall back to the declared
-type. Precedence is **`@OnStatus` (per-method) → global config → declared type**, so a method's
+type decodes into the subtype; a non-assignable mapping or an unmapped status decodes as it would with no
+mapping. Precedence is **`@OnStatus` (per-method) → global config → a variant's `@ErrorStatus` → declared type**, so a method's
 explicit `@OnStatus` always wins. A configured class that can't be resolved, `java.lang.Void` or a
 primitive such as `int` fails fast at startup.
+
+A status outside 100 to 999 is refused, by the processor in an `@OnStatus` and at startup in the
+configuration. One outside 400 to 599 draws a warning, since `RestClient` does not treat it as an error.
 
 **Generics.** A generic `@HkjHttpClient` interface is supported codegen-only — the native interface
 and facade carry the type parameters, but the `@ImportHttpServices`/`@Bean` wiring is skipped (a
@@ -252,7 +261,8 @@ bean; see [Generic Clients](HTTP_CLIENT.md#generic-clients).
 
 **Retrying what is safe to repeat.** `HkjHttpClients.withRetry(client, retryOn, policy)` gives a copy of a
 generated client that repeats its GET, HEAD, OPTIONS, TRACE, PUT and DELETE methods and sends the rest once;
-`@Idempotent` corrects a method whose HTTP method gives the wrong answer. See
+`@Idempotent` corrects a method whose HTTP method gives the wrong answer. `retryOn` reads the status, or, as a
+`RetryOn`, the decoded error. A fourth argument, `unsentPolicy`, also repeats a POST whose request never left. See
 [Retrying What Is Safe to Repeat](HTTP_CLIENT.md#retrying-what-is-safe-to-repeat).
 
 **Retry-After.** A retry can wait as long as a server's `Retry-After` asks, up to its `maxDelay`. The copy from
@@ -307,7 +317,7 @@ hkj-spring/
 │   │   └── ErrorResponseHeaders            # Internal helper that copies carrier headers
 │   ├── web/validation/
 │   │   ├── BeanValidationExceptionResolver # A failed @Valid request -> the FieldError 422
-│   │   └── BindingResults                  # BindingResult -> Validated of located FieldErrors
+│   │   └── BindingResults                  # BindingResult <-> located FieldErrors, both ways
 │   ├── effect/
 │   │   ├── EnableEffectBoundary            # Auto-wire interpreters
 │   │   ├── Interpreter                     # Interpreter stereotype
@@ -326,14 +336,15 @@ hkj-spring/
 │   ├── HkjOperationCustomizer          # Success body + one response per error status
 │   ├── HkjModelConverter               # Jackson module wire shapes for nested HKJ types
 │   └── HkjOpenApiAutoConfiguration     # Registers both beside springdoc (hkj.openapi.enabled)
-├── thymeleaf/         # Optional: a Thymeleaf dialect for HKJ types in templates
+├── thymeleaf/         # Optional: HKJ types in Thymeleaf templates, and htmx fragments
 │   ├── HkjDialect                      # Gives every template the attributes and expression objects
 │   ├── BranchAttributeProcessor        # hkj:just, hkj:nothing, hkj:right, hkj:left
 │   ├── UnknownAttributeProcessor       # Refuses a misspelt one
 │   ├── MaybeExpressions                # #maybe: isJust, isNothing, orNull, orElse
 │   ├── TryExpressions                  # #try: isSuccess, isFailure, value, message
 │   ├── ValidatedExpressions            # #validated: isValid, isInvalid, value, error
-│   └── HkjThymeleafAutoConfiguration   # Registers the dialect (hkj.thymeleaf.enabled)
+│   ├── PageOrFragment                  # Whether a request wants the page or an htmx fragment
+│   └── HkjThymeleafAutoConfiguration   # Registers the dialect (hkj.thymeleaf.enabled) and PageOrFragment
 ├── starter/           # Dependency aggregator
 ├── example/           # Path handlers server example (Level 0)
 ├── client-example/    # @HkjHttpClient client that calls the example server
@@ -471,10 +482,12 @@ The handler:
 
 `RequestContext` and `SecurityContext`, in `org.higherkindedj.hkt.context`, register their keys, so a
 servlet filter that binds them reaches the path. Register a key of your own with
-`ContextPropagation.register`. A `ThreadLocal`, such as the logging MDC, crosses only once it is
-registered with `ContextPropagation.registerThreadLocal`. For the MDC, declare a `@Bean` that returns
-`ContextPropagation.registerThreadLocal(MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear)`,
-and Spring closes the registration with the application context.
+`ContextPropagation.register`. A `ThreadLocal` crosses once it is registered with
+`ContextPropagation.registerThreadLocal`. The starter registers the logging MDC and Spring
+Security's `SecurityContextHolder` itself, so a `@PreAuthorize` method called in the path admits the
+request's user; `hkj.propagation.mdc=false` and `hkj.propagation.security-context=false` turn each
+off. Register a `ThreadLocal` of your own in a `@Bean` method that returns the
+`ContextPropagation.Registration`, and Spring closes it with the application context.
 
 ### Virtual Thread SSE Streaming with VStreamPath
 

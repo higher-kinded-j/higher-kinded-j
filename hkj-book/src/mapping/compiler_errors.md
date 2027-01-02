@@ -153,6 +153,8 @@ When the processor cannot write correct code for a spec, it refuses at compile t
 | The message says | What it means |
 |---|---|
 | [`is generic, which a … does not support yet`](#generic-bean-or-patch) | A bean, PATCH or sealed mapping is generic |
+| [`is named by neither side of its pair`](#type-parameter-not-in-the-pair) | A spec declares a type parameter its pair never names |
+| [`the class it is nested in`](#type-parameter-of-the-enclosing-class) | A nested spec names its enclosing class's type parameter |
 | [`needs a generic spec`](#abstract-leaf-needs-a-generic-spec) | A concrete spec declares a leaf with no body |
 
 **[Merge and error envelopes](#merge-and-error-envelopes)**
@@ -169,6 +171,12 @@ When the processor cannot write correct code for a spec, it refuses at compile t
 | [`is a class, not a record`](#envelope-variant-not-a-record) | An envelope variant is a class |
 | [`which this companion does not support`](#envelope-generic) | An envelope hierarchy is generic |
 | [`@GenerateErrorEnvelope: … cannot be reached from`](#envelope-cannot-be-reached) | An envelope's type is hidden from its companion's package |
+
+**[Your build's Java level](#java-level)**
+
+| The message says | What it means |
+|---|---|
+| [`this compilation is at Java 8`](#below-java-16) | The build compiles below Java 16, often because it sets no release |
 
 **[At your call site](#at-your-call-site)**
 
@@ -241,7 +249,7 @@ interface AuthorMapping extends MappingSpec<Author, AuthorDto> {}
 
 A wire component's type differs from its domain counterpart's, and nothing converts between them.
 
-**Fix.** Add the method the message spells out, or put it in place of the one the message names, a `default ValidatedPrism` that parses the field: a [standard codec](codecs.md#standard-codecs) such as `StandardCodecs.uuid()`, or your own. Where one side is a primitive, the message asks for its wrapper type first. A `List` against a `Set` lands here too, because elements map only when both sides declare the same container. So does a `Page<int[]>` against a spec over `Page<T[]>`, since no type argument is a primitive: declare a spec for that pair. So does a `Page<String>` against `NumberPageMapping<T extends Number>`, whose bound refuses `String`: the message names the bound, and [A bounded spec covers only what its bounds admit](rules.md#generic-spec-bounds) says what to declare.
+**Fix.** Add the method the message spells out, or put it in place of the one the message names, a `default ValidatedPrism` that parses the field: a [standard codec](codecs.md#standard-codecs) such as `StandardCodecs.uuid()`, or your own. Where one side is a primitive, the message asks for its wrapper type first. A `List` against a `Set` lands here too, because elements map only when both sides declare the same container. So does a `Page<int[]>` against a spec over `Page<T[]>`, since no type argument is a primitive: declare a spec for that pair. So does a `Page<String>` against `NumberPageMapping<T extends Number>`, whose bound refuses `String`: the message names the bound, and [A bounded spec covers only what its bounds admit](rules.md#generic-spec-bounds) says what to declare. Where the message says nothing in the pair binds a spec's [type parameter](#type-parameter-not-in-the-pair), remove that parameter if the message says to; if not, declare a spec of your own.
 
 ```
 @GenerateMapping: target field 'CustomerDto.email' has no usable source. The types differ
@@ -1566,7 +1574,7 @@ interface StorefrontMapping extends MappingSpec<Storefront, StorefrontDto> {}
 
 A sealed pair has a domain subtype that no spec maps, so the generated switch would miss a case.
 
-**Fix.** Declare a spec for the subtype pair, in this module or in a dependency compiled with `hkj-processor`. Where the message names a spec that maps the pair but cannot take part, change that spec instead, since a second one would make the pair ambiguous.
+**Fix.** Declare a spec for the subtype pair, in this module or in a dependency compiled with `hkj-processor`. Where the message names a spec that maps the pair but cannot take part, change that spec instead, since a second one would make the pair ambiguous. The exceptions are a dependency's spec, over which your own takes precedence, and a spec with [a type parameter its pair never names](#type-parameter-not-in-the-pair) that takes its prism through `of(...)`. Declare your own for either.
 
 ```
 @GenerateMapping: permitted subtype 'com.example.Bank' of 'Payment' has no mapping spec. Sealed
@@ -3214,6 +3222,65 @@ interface PageBeanMapping<T> extends MappingSpec<Page<T>, PageBean<T>> {}
 ```
 ~~~
 
+### `type parameter 'T' of 'X' is named by neither side of its pair` {#type-parameter-not-in-the-pair}
+
+The spec declares a type parameter that its domain and wire types never name. A mapping that uses the spec works out its type arguments from those types, so it could never find this one.
+
+**Fix.** Remove the type parameter, or name it in the pair, as `PageMapping<T>` does over `Page<T>` and `PageDto<T>`. If another parameter's bound names it, give that one a bound that does not, such as `C extends Comparable<?>`. A spec over two concrete types that takes its prism from the caller, through an abstract leaf, keeps its type parameter and is not refused.
+
+```
+@GenerateMapping: type parameter 'T' of 'CircleMapping' is named by neither side of its pair. A
+mapping, a sealed dispatch or a merge that uses a generic spec binds its type parameters from
+the pair, here (com.example.Circle, com.example.CircleDto), so nothing could bind this one, and
+none of them could use the spec. Remove 'T', or name it in the pair.
+```
+
+The rule: [The boundaries of a generic spec](rules.md#generic-boundaries).
+
+~~~admonish example title="A declaration that produces it" collapsible=true
+<!-- verify:rejects "is named by neither side of its pair" -->
+```java
+record Circle(int radius) {}
+
+record CircleDto(int radius) {}
+
+@GenerateMapping
+interface CircleMapping<T> extends MappingSpec<Circle, CircleDto> {}
+```
+~~~
+
+### `'X' names the type parameter 'T' of 'Y', the class it is nested in` {#type-parameter-of-the-enclosing-class}
+
+The spec is nested in a generic class, and its pair names an inner class of that class without a type argument. Written alone, `Basket` means `Shop<C>.Basket`, and the generated `Impl`, which is outside `Shop`, has no `C`.
+
+**Fix.** Write the type argument out, as `Shop<String>.Basket`, or as `Shop<S>.Basket` with a type parameter `S` that the spec declares and its pair names.
+
+```
+@GenerateMapping: 'BasketPageMapping' names the type parameter 'C' of 'Shop', the class it is
+nested in. An inner class written alone takes the type arguments of the class around it. The
+Impl is generated outside 'Shop', so it can write 'C' only where the spec declares one of that
+name, within the same bounds. Write the inner class with a type argument for 'Shop' (e.g.
+'Shop<User>'), either a concrete type or one of the spec's own type parameters.
+```
+
+The rule: [The boundaries of a generic spec](rules.md#generic-boundaries).
+
+~~~admonish example title="A declaration that produces it" collapsible=true
+<!-- verify:rejects "the class it is nested in" -->
+```java
+record Page<T>(T item) {}
+
+record PageDto<T>(T item) {}
+
+class Shop<C> {
+  class Basket {}
+
+  @GenerateMapping
+  interface BasketPageMapping extends MappingSpec<Page<Basket>, PageDto<Basket>> {}
+}
+```
+~~~
+
 ### `abstract leaf 'x' needs a generic spec` {#abstract-leaf-needs-a-generic-spec}
 
 A concrete spec declares a leaf with no body, and only an element-mapped generic spec defers a leaf to `of(...)`.
@@ -3564,11 +3631,40 @@ class OrderTracking {
 
 ---
 
+## Your build's Java level {#java-level}
+
+### `this compilation is at Java 8, where javac reads a record as a plain class` {#below-java-16}
+
+The build compiles at Java 15 or earlier, whatever JDK runs it, so the processor refuses every `@GenerateMapping` and `@GenerateMerge` in it. A Maven build that sets neither a release nor a source compiles at Java 8.
+
+**Fix.** Compile at Java 25 or later: `<maven.compiler.release>25</maven.compiler.release>` in the POM's properties, or javac's `--release 25`.
+
+```
+@GenerateMapping: this compilation is at Java 8, where javac reads a record as a plain class.
+The processor reads records, and javac reads a compiled record as one only from Java 16. Compile
+at release 25, the release Higher-Kinded-J is built on, with javac's --release 25, Gradle's
+options.release or Maven's maven.compiler.release set to 25.
+```
+
+The rule: [A spec is compiled at the release the library is built on](rules.md#java-level).
+
+~~~admonish example title="A declaration that produces it" collapsible=true
+<!-- verify:rejects@8 "where javac reads a record as a plain class" -->
+```java
+final class Order {}
+final class OrderDto {}
+
+@GenerateMapping interface OrderMapping extends MappingSpec<Order, OrderDto> {}
+```
+~~~
+
+---
+
 ## At your call site {#at-your-call-site}
 
 ### `cannot find symbol: class XMappingImpl` {#no-impl-class}
 
-The generated Impl does not exist. Most often the spec was refused, which writes no Impl, so every use of it reports this too. It is missing too where the spec waited for something that never came: a type or constant another processor was to write, or [another spec's Impl](#names-a-waiting-specs-impl). javac then also reports that type or constant as `cannot find symbol`, as [Mapping over types other processors generate](../tooling/manual_setup.md#mapping-over-types-other-processors-generate) explains.
+The generated Impl does not exist. Most often the spec was refused, which writes no Impl, so every use of it reports this too. It is missing too where the spec waited for something that never came: a type or constant another processor was to write, or [another spec's Impl](#names-a-waiting-specs-impl). javac then also reports that type or constant as `cannot find symbol`. Where only a class file names the type, the spec reports it instead: `generated nothing for '…'`. See [Mapping over types other processors generate](../tooling/manual_setup.md#mapping-over-types-other-processors-generate).
 
 **Fix.** If the build also printed a `@GenerateMapping:` error, fix that first. If javac reports a type or constant the spec names as `cannot find symbol`, supply it, for example by adding the processor that writes it to the processor path. Otherwise annotate the spec, and check that `hkj-processor` is on the annotation processor path, not only the compile classpath. Called as `AuthorMappingImpl.INSTANCE.build(...)`, the same cause reads `package AuthorMappingImpl does not exist`.
 

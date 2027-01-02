@@ -45,7 +45,9 @@ import org.higherkindedj.example.market.pipeline.PipelineConfig;
 import org.higherkindedj.example.market.risk.RiskCalculator;
 import org.higherkindedj.example.market.risk.RiskPipeline;
 import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.vstream.VStream;
+import org.higherkindedj.hkt.vstream.VStreamPar;
 import org.higherkindedj.hkt.vstream.VStreamThrottle;
 import org.higherkindedj.hkt.vstream.Watermark;
 import org.higherkindedj.hkt.vtask.Scope;
@@ -72,8 +74,11 @@ class Fixture {
 
   static final VStream<PriceTick> fallbackFeed = lse.ticks();
 
-  static final TickEnricher enricher =
-      new TickEnricher(new InMemoryReferenceDataService(), new InMemoryFxRateService(), 8);
+  static final InMemoryReferenceDataService refData = new InMemoryReferenceDataService();
+
+  static final InMemoryFxRateService fxService = new InMemoryFxRateService();
+
+  static final TickEnricher enricher = new TickEnricher(refData, fxService, 8);
 
   static final RiskPipeline riskPipeline = new RiskPipeline(new RiskCalculator(), 4);
 
@@ -88,7 +93,7 @@ class Fixture {
 
   static final PipelineConfig config = PipelineConfig.defaults();
 
-  static final Consumer<MarketError> onLateTick = _ -> {};
+  static final Consumer<MarketError> onError = _ -> {};
 
   static final Alert alert =
       new Alert(new Symbol("AAPL"), Alert.Severity.INFO, "quiet", Instant.now());

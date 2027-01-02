@@ -42,7 +42,13 @@ import javax.lang.model.util.Types;
  *
  * <p>javapoet's {@link AnnotationSpec#get(AnnotationMirror)} leaves out an array written empty,
  * which changes the annotation where the member's default is not empty, and does not compile where
- * the member has no default. {@link #copyOf} keeps it, at any depth.
+ * the member has no default. {@link #copyOf} keeps it, at any depth. It writes a {@code float} or
+ * {@code double} that is not finite as {@code NaN} or {@code Infinity}, which are names and not
+ * literals; {@link #copyOf} writes the constant that holds it. It writes a character outside ASCII
+ * in a string or {@code char} as it is, so a line separator cuts the literal in two, and a
+ * character the output's encoding lacks becomes {@code ?}; {@link #copyOf} writes its escape.
+ * hkj-processor writes its copies the same way, in its {@code CopiedAnnotation}; a change here
+ * belongs there too.
  *
  * <p>A client restates the methods it inherits, and a base interface in another package may have
  * annotated them with something only that package can name. {@link #writabilityIn} reads that from
@@ -273,8 +279,8 @@ final class AnnotationSpecs {
 
   /** The annotation as written, each member in the order it was written. */
   static AnnotationSpec copyOf(AnnotationMirror annotation) {
-    // javapoet writes each value, one block per array element; only an empty array and a nested
-    // annotation, which may hold one, are written here instead.
+    // javapoet writes each value, one block per array element; only the values it writes wrongly,
+    // and a nested annotation, which may hold one, are written here instead.
     Map<String, List<CodeBlock>> written = AnnotationSpec.get(annotation).members();
     AnnotationSpec.Builder copy =
         AnnotationSpec.builder(
@@ -309,7 +315,11 @@ final class AnnotationSpecs {
     return copy.build();
   }
 
-  /** One value as written: javapoet's block, or a nested annotation copied by {@link #copyOf}. */
+  /**
+   * One value as written: javapoet's block, a nested annotation copied by {@link #copyOf}, the
+   * constant that names a {@code float} or {@code double} with no literal, or the literal of a
+   * string or {@code char} with its escapes.
+   */
   private static CodeBlock blockOf(AnnotationValue value, CodeBlock written) {
     return value.accept(
         new SimpleAnnotationValueVisitor14<CodeBlock, Void>(written) {
@@ -317,8 +327,43 @@ final class AnnotationSpecs {
           public CodeBlock visitAnnotation(AnnotationMirror nested, Void unused) {
             return CodeBlock.of("$L", copyOf(nested));
           }
+
+          @Override
+          public CodeBlock visitString(String string, Void unused) {
+            return literal(value);
+          }
+
+          @Override
+          public CodeBlock visitChar(char character, Void unused) {
+            return literal(value);
+          }
+
+          @Override
+          public CodeBlock visitFloat(float number, Void unused) {
+            return Float.isFinite(number) ? written : notFinite(Float.class, number);
+          }
+
+          @Override
+          public CodeBlock visitDouble(double number, Void unused) {
+            return Double.isFinite(number) ? written : notFinite(Double.class, number);
+          }
         },
         null);
+  }
+
+  /**
+   * A string or {@code char} as javac writes it in source, which escapes every character outside
+   * ASCII.
+   */
+  private static CodeBlock literal(AnnotationValue value) {
+    return CodeBlock.of("$L", value.toString());
+  }
+
+  /** The constant that names a value with no literal, on the class that boxes its type. */
+  private static CodeBlock notFinite(Class<?> boxed, double number) {
+    String constant =
+        Double.isNaN(number) ? "NaN" : number > 0 ? "POSITIVE_INFINITY" : "NEGATIVE_INFINITY";
+    return CodeBlock.of("$T.$L", boxed, constant);
   }
 
   /**

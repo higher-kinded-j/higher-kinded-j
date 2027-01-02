@@ -300,12 +300,19 @@ final class ClientMethods {
    * binds, what the clause writes is the clause's own, read where the clause is.
    */
   static Stream<Written> restatedBy(ClientMethod method) {
-    ExecutableElement element = method.element();
-    TypeElement declaring = method.declaring();
+    return restatedBy(method.element(), method.declaring());
+  }
+
+  /**
+   * Every type {@code method}, declared by {@code declaring}, writes in its signature: its return
+   * type, each parameter type and each bound of its own type parameters, each read as {@link
+   * #withinAsWritten} reads it with {@code declaring} as the writer.
+   */
+  static Stream<Written> restatedBy(ExecutableElement method, TypeElement declaring) {
     return Stream.of(
-            Stream.of(element.getReturnType()),
-            element.getParameters().stream().map(Element::asType),
-            element.getTypeParameters().stream()
+            Stream.of(method.getReturnType()),
+            method.getParameters().stream().map(Element::asType),
+            method.getTypeParameters().stream()
                 .flatMap(parameter -> parameter.getBounds().stream()))
         .flatMap(types -> types)
         .flatMap(type -> withinAsWritten(new Written(type, declaring)));

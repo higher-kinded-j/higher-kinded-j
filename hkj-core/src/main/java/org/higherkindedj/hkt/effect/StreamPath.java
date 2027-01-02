@@ -8,6 +8,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Spliterator;
+import java.util.Spliterators;
 import java.util.function.BiFunction;
 import java.util.function.BinaryOperator;
 import java.util.function.Consumer;
@@ -17,10 +19,13 @@ import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 import org.higherkindedj.hkt.Monoid;
+import org.higherkindedj.hkt.Pair;
 import org.higherkindedj.hkt.effect.capability.Chainable;
 import org.higherkindedj.hkt.effect.capability.Combinable;
 import org.higherkindedj.hkt.effect.capability.Deferred;
+import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.maybe.Maybe;
 
 /**
@@ -36,10 +41,10 @@ import org.higherkindedj.hkt.maybe.Maybe;
  * including side effects, run again for each terminal operation. A supplier passed to {@link
  * #fromSupplier(Supplier)} must return a fresh, unused stream each time.
  *
- * <p>Some operations materialise their input: {@code zipWith}, {@code foldRight}, {@code sorted},
- * {@code toNonDetPath} and {@code toListPath}. They use memory proportional to the input and cannot
- * finish on an infinite source. Use them only with finite streams, even when the source came from a
- * lazy factory.
+ * <p>Some operations materialise their input: {@code foldRight}, {@code sorted}, {@code
+ * toNonDetPath} and {@code toListPath}. They use memory proportional to the input and cannot finish
+ * on an infinite source. Use them only with finite streams, even when the source came from a lazy
+ * factory.
  *
  * <p>The factory determines when source elements are read: {@link #of(Stream)} reads its entire
  * source when called. For very large or infinite sources, use {@link #iterate(Object,
@@ -296,6 +301,21 @@ public final class StreamPath<A> implements Chainable<StreamPath<?>, A>, Deferre
 
   // ===== Combinable implementation =====
 
+  /**
+   * Combines this path with another, pairing elements by position.
+   *
+   * <p>The result is as long as the shorter path. When it runs, it reads both paths one element at
+   * a time and stops at the end of the shorter one, so the other can be infinite. For every
+   * combination of the two paths' elements instead, use {@link #via} or {@link #toNonDetPath()}.
+   *
+   * @param other the path to pair with; must be a StreamPath
+   * @param combiner the function to combine each pair; must not be null, and must not return null
+   * @param <B> the type of the other path's elements
+   * @param <C> the type of the combined result
+   * @return a new path with one combined element for each pair
+   * @throws NullPointerException if other or combiner is null
+   * @throws IllegalArgumentException if other is not a StreamPath
+   */
   @Override
   public <B, C> StreamPath<C> zipWith(
       Combinable<? extends StreamPath<?>, B> other,
@@ -310,20 +330,57 @@ public final class StreamPath<A> implements Chainable<StreamPath<?>, A>, Deferre
     @SuppressWarnings("unchecked")
     StreamPath<B> typedOther = (StreamPath<B>) otherStream;
 
-    // Cartesian product - all combinations (materialises streams)
-    return new StreamPath<>(
-        () -> {
-          List<A> thisElements = this.toList();
-          List<B> otherElements = typedOther.toList();
-          return thisElements.stream()
-              .flatMap(
-                  a ->
-                      otherElements.stream()
-                          .map(
-                              b ->
-                                  Objects.requireNonNull(
-                                      combiner.apply(a, b), "combiner must not return null")));
-        });
+    return new StreamPath<>(() -> zip(run().iterator(), typedOther.run().iterator(), combiner));
+  }
+
+  /**
+   * Combines this path with two others using a ternary function, pairing elements by position.
+   *
+   * <p>The result is as long as the shortest path, and it reads the three paths one element at a
+   * time, as {@link #zipWith} does.
+   *
+   * @param second the second path; must not be null
+   * @param third the third path; must not be null
+   * @param combiner the function to combine each triple; must not be null, and must not return null
+   * @param <B> the type of the second path's elements
+   * @param <C> the type of the third path's elements
+   * @param <D> the type of the combined result
+   * @return a new path with one combined element for each triple
+   * @throws NullPointerException if any argument is null
+   */
+  public <B, C, D> StreamPath<D> zipWith3(
+      StreamPath<B> second,
+      StreamPath<C> third,
+      Function3<? super A, ? super B, ? super C, ? extends D> combiner) {
+    Objects.requireNonNull(second, "second must not be null");
+    Objects.requireNonNull(third, "third must not be null");
+    Objects.requireNonNull(combiner, "combiner must not be null");
+
+    // Zip this with second, then zip the result with third
+    return zipWith(second, Pair::new)
+        .zipWith(third, (pair, c) -> combiner.apply(pair.first(), pair.second(), c));
+  }
+
+  /** Pairs two iterators' elements by position, stopping when either runs out. */
+  private static <A, B, C> Stream<C> zip(
+      Iterator<A> first,
+      Iterator<B> second,
+      BiFunction<? super A, ? super B, ? extends C> combiner) {
+    Iterator<C> pairs =
+        new Iterator<>() {
+          @Override
+          public boolean hasNext() {
+            return first.hasNext() && second.hasNext();
+          }
+
+          @Override
+          public C next() {
+            return Objects.requireNonNull(
+                combiner.apply(first.next(), second.next()), "combiner must not return null");
+          }
+        };
+    return StreamSupport.stream(
+        Spliterators.spliteratorUnknownSize(pairs, Spliterator.ORDERED), false);
   }
 
   // ===== Chainable implementation =====

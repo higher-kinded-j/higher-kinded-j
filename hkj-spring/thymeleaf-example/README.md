@@ -18,6 +18,10 @@ In a GitHub Codespace the dev container forwards port 8082, so the Ports tab ope
 - **The step after the last.** The tour does not have it, so the controller's `Either` is a `Left`.
   The starter renders it at 404, in the view the `Left` names, and htmx 4 swaps a 404 in like any
   other response.
+- **Book a table.** Leave out the name, give a guest an email address with no @, and write a long
+  diet note. The form comes back at 422 with each error beside its field, and htmx swaps it in. Name
+  both guests and the booking takes three seats, when two are left: that error is about the whole
+  booking, so it shows above the form.
 
 ## How it is built
 
@@ -27,11 +31,18 @@ In a GitHub Codespace the dev container forwards port 8082, so the Ports tab ope
 | `tour/StepPage.java` | A step with the steps either side of it, each a `Maybe<Step>`. |
 | `tour/StepNotFound.java` | The `Left`. A `ViewCarrier`, so it names the view it renders in. |
 | `tour/Samples.java` | The values the demos read. |
-| `tour/TourController.java` | Returns `Either<StepNotFound, ModelAndView>`: the whole page for a visit, the panel alone when htmx sends `HX-Request-Type: partial`, each with `Vary: HX-Request-Type`. |
+| `tour/TourController.java` | Returns `Either<StepNotFound, ModelAndView>` from one handler. It takes a `PageOrFragment`, so a visit gets the whole page and htmx the panel alone. |
 | `templates/tour.html` | The page, and the panel fragment htmx swaps. `hkj:just` renders each link only where there is a step to go to. |
 | `templates/demos.html` | One fragment for each feature the tour shows working. |
+| `booking/BookingForm.java` | The form as posted, every field a string. Its compact constructor gives a missing list or map an empty default. |
+| `booking/Bookings.java` | The parser. Reports every problem at once, each `FieldError` at its path, as a mapper does. |
+| `booking/FormRejected.java` | The form's `Left`. A `ViewCarrier` and an `HttpStatusCarrier`, so it shows the form again at 422. |
+| `booking/BookingController.java` | Returns `Either<FormRejected, String>`. `BindingResults.reject` puts the errors in the form's `BindingResult`. |
+| `templates/bookings.html` | The booking page, and the form fragment htmx swaps. |
+| `messages.properties` | A message for one path of the form, in place of the parser's. |
 | `TourPagesTest.java` | Renders every page and panel, as a browser and htmx ask for them. |
 | `TourSliceTest.java` | Renders the tour in a `@WebMvcTest` slice, which has the dialect too. |
+| `BookingPagesTest.java` | Posts the booking form, as a browser and htmx do, and reads each error beside its field. |
 
 The application needs four dependencies beside the starter:
 

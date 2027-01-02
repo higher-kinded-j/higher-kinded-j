@@ -6,7 +6,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import org.higherkindedj.hkt.effect.VTaskPath;
@@ -51,7 +50,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  *   <li>Successful execution → HTTP 200 OK with result as JSON body
  *   <li>Failed execution → HTTP 500 Internal Server Error (configurable)
- *   <li>Timeout → HTTP 504 Gateway Timeout
+ *   <li>Timeout → HTTP 504 Gateway Timeout, unless the response is already being written, which is
+ *       then written in full
  *   <li>A registered thread-local that cannot be set, or put back, on the path's thread → the
  *       failure, written as any failure is
  * </ul>
@@ -102,7 +102,7 @@ public class VTaskPathReturnValueHandler
   private final int failureStatus;
   private final boolean includeExceptionDetails;
   private final long timeoutMillis;
-  private final @Nullable HkjMetricsService metricsService;
+  private final OutcomeRecorder outcomes;
 
   /**
    * Creates a new VTaskPathReturnValueHandler with the specified settings.
@@ -123,7 +123,7 @@ public class VTaskPathReturnValueHandler
     this.failureStatus = failureStatus;
     this.includeExceptionDetails = includeExceptionDetails;
     this.timeoutMillis = timeoutMillis;
-    this.metricsService = metricsService;
+    this.outcomes = new OutcomeRecorder(log, "a VTaskPath", metricsService);
   }
 
   @Override
@@ -170,10 +170,8 @@ public class VTaskPathReturnValueHandler
     // without one takes the MVC default or the container's own
     DeferredResult<Void> deferredResult = new DeferredResult<>(timeoutMillis);
 
-    // Exactly one of the timeout callback and the completion callback may write the response:
-    // after a timeout the container completes (and may recycle) the request, so a late
-    // completion must not touch the response object.
-    AtomicBoolean responseWritten = new AtomicBoolean(false);
+    // Exactly one of the timeout callback and the completion callback writes the response
+    ResponseClaim claim = new ResponseClaim();
 
     long startNanos = System.nanoTime();
     // Each step that runs on a thread of its own takes the request's context here, on the request's
@@ -189,31 +187,33 @@ public class VTaskPathReturnValueHandler
     Runnable timingOut =
         RequestKeys.answering(
             () -> {
-              // If completion already won the write race it owns the response and will settle
-              // the request — do NOT cancel or setResult here, or we could complete/recycle the
-              // response out from under the completion callback's in-flight write. The winner
-              // of the CAS is the one request handler that records metrics, so a timeout is
-              // filed exactly once and as a timeout — not as the CancellationException that
-              // cancel() completes the future with.
-              if (!responseWritten.compareAndSet(false, true)) {
+              // Waits out a completion that is already answering: the completion settles the
+              // request. Whoever holds the claim is the one request handler that records metrics,
+              // so a timeout is filed exactly once and as a timeout — not as the
+              // CancellationException that cancel() completes the future with.
+              if (!claim.byTimeout()) {
                 return;
               }
               try {
-                writeTimeoutResponse(response);
-              } catch (Exception e) {
-                log.error("Failed to write timeout response", e);
+                try {
+                  writeTimeoutResponse(response);
+                } catch (Exception e) {
+                  log.error("Failed to write timeout response", e);
+                }
+                outcomes.recording(
+                    metrics -> {
+                      metrics.recordVTaskError("timeout");
+                      metrics.recordVTaskDuration((System.nanoTime() - startNanos) / 1_000_000);
+                    });
+              } finally {
+                // cancel() settles the future so the (now no-op) completion callback fires, and
+                // interrupts the task. A task that catches the interrupt and carries on keeps
+                // running; the response does not wait for it (see VTask.runAsync).
+                Objects.requireNonNull(started.get()).cancel(true);
+                // Settle the DeferredResult so Spring does not dispatch an
+                // AsyncRequestTimeoutException onto the committed response.
+                deferredResult.setResult(null);
               }
-              if (metricsService != null) {
-                metricsService.recordVTaskError("timeout");
-                metricsService.recordVTaskDuration((System.nanoTime() - startNanos) / 1_000_000);
-              }
-              // cancel() settles the future so the (now no-op) completion callback fires, and
-              // interrupts the task. A task that catches the interrupt and carries on keeps
-              // running; the response does not wait for it (see VTask.runAsync).
-              Objects.requireNonNull(started.get()).cancel(true);
-              // Settle the DeferredResult so Spring does not dispatch an
-              // AsyncRequestTimeoutException onto the committed response.
-              deferredResult.setResult(null);
             });
     deferredResult.onTimeout(timingOut);
 
@@ -221,38 +221,42 @@ public class VTaskPathReturnValueHandler
         SuccessStatusResolver.resolveSuccessStatus(returnType, HttpStatus.OK.value());
 
     BiConsumer<@Nullable Object, @Nullable Throwable> write =
-        (result, throwable) -> {
-          // Only the writer that wins the response race records the outcome, so each request
-          // contributes exactly one correctly-attributed metric. A timeout that already won is
-          // recorded by onTimeout above; this callback then no-ops.
-          if (!responseWritten.compareAndSet(false, true)) {
-            return;
-          }
-          long durationMillis = (System.nanoTime() - startNanos) / 1_000_000;
-          if (metricsService != null) {
-            if (throwable != null) {
-              Throwable cause = JsonResponses.unwrapAsyncException(throwable);
-              metricsService.recordVTaskError(cause.getClass().getSimpleName());
-            } else {
-              metricsService.recordVTaskSuccess();
-            }
-            metricsService.recordVTaskDuration(durationMillis);
-          }
-          try {
-            if (throwable != null) {
-              Throwable cause = JsonResponses.unwrapAsyncException(throwable);
-              int status = FailureLog.failed(log, "VTaskPath failed", cause, failureStatus);
-              writeFailureResponse(cause, response, status);
-            } else {
-              writeSuccessResponse(result, response, successStatus);
-            }
-            deferredResult.setResult(null);
-          } catch (Throwable e) {
-            // An Error too: the future would swallow it, and nothing else settles the request
-            log.error("Failed to write async response", e);
-            deferredResult.setErrorResult(e);
-          }
-        };
+        (result, throwable) ->
+            // Only the writer that holds the claim records the outcome, so each request
+            // contributes exactly one correctly-attributed metric. A timeout that already won is
+            // recorded by onTimeout above; this callback then no-ops.
+            claim.byCompletion(
+                () -> {
+                  long durationMillis = (System.nanoTime() - startNanos) / 1_000_000;
+                  // Before the response, so that a client that has its answer finds it counted
+                  outcomes.recording(
+                      metrics -> {
+                        if (throwable != null) {
+                          Throwable cause = JsonResponses.unwrapAsyncException(throwable);
+                          metrics.recordVTaskError(OutcomeRecorder.errorType(cause));
+                        } else {
+                          metrics.recordVTaskSuccess();
+                        }
+                        metrics.recordVTaskDuration(durationMillis);
+                      });
+                  try {
+                    if (throwable != null) {
+                      Throwable cause = JsonResponses.unwrapAsyncException(throwable);
+                      int status = FailureLog.failed(log, "VTaskPath failed", cause, failureStatus);
+                      writeFailureResponse(cause, response, status);
+                    } else {
+                      writeSuccessResponse(result, response, successStatus);
+                    }
+                    deferredResult.setResult(null);
+                  } catch (Throwable e) {
+                    // An Error too: the future would swallow it, and nothing else settles the
+                    // request
+                    if (!SecurityRefusal.is(e)) {
+                      log.error("Failed to write async response", e);
+                    }
+                    deferredResult.setErrorResult(e);
+                  }
+                });
     // The thread that settles the future writes the response, and a serialiser or a declared status
     // may read a key or a thread-local. The future has settled by then, so write runs at once, with
     // the request's context, or with its keys alone should a registered thread-local fail to be
@@ -262,6 +266,11 @@ public class VTaskPathReturnValueHandler
 
     CompletableFuture<?> future = work.runAsync();
     started.set(future);
+
+    // Spring dispatches a settled request again, with this container. Marked handled, it takes the
+    // null result as a response already written, and looks for no view to render. The mark comes
+    // before async processing starts, which is what hands the container to that dispatch
+    mavContainer.setRequestHandled(true);
 
     // Enter async mode BEFORE installing the completion callback: whenComplete runs synchronously
     // when the future is already complete, so an already-settled fast task must not write and

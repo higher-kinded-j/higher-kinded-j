@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing;
 
+import com.palantir.javapoet.AnnotationSpec;
+import com.palantir.javapoet.ClassName;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -10,7 +12,6 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.Name;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
@@ -22,6 +23,7 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
+import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
  * Utility class for reading what a declaration says about {@code null}.
@@ -76,6 +78,9 @@ public final class NullableAnnotations {
           "edu.umd.cs.findbugs.annotations.NonNull",
           "lombok.NonNull",
           "org.checkerframework.checker.nullness.qual.NonNull");
+
+  /** Simple names an annotation reads as nullable by, whichever library declares it. */
+  private static final Set<String> READS_NULLABLE = Set.of("Nullable", "CheckForNull");
 
   private static final String NULL_MARKED = "org.jspecify.annotations.NullMarked";
   private static final String NULL_UNMARKED = "org.jspecify.annotations.NullUnmarked";
@@ -169,6 +174,19 @@ public final class NullableAnnotations {
   }
 
   /**
+   * Whether an annotation, as generated code writes it, says anything about {@code null}, by the
+   * names {@link #annotatesNullness(TypeMirror)} reads one by.
+   *
+   * @param annotation the annotation, such as one on a type variable's use
+   * @return whether it says whether what it annotates may be {@code null}
+   */
+  static boolean annotatesNullness(AnnotationSpec annotation) {
+    ClassName type = (ClassName) annotation.type();
+    return READS_NULLABLE.contains(type.simpleName())
+        || NON_NULL_ANNOTATION_NAMES.contains(type.canonicalName());
+  }
+
+  /**
    * Why a type rules {@code null} out where {@code site} names it, or empty where it does not:
    * declared non-null, as {@link #nonNullReason(TypeMirror, Element)} reads it, or a type variable
    * with no {@code @Nullable} of its own inside a {@code NullMarked} scope, which is then the
@@ -249,7 +267,7 @@ public final class NullableAnnotations {
             Stream.of(
                     component.getAnnotationMirrors(),
                     component.asType().getAnnotationMirrors(),
-                    component.getAccessor().getAnnotationMirrors())
+                    ProcessorUtils.accessorOf(component).getAnnotationMirrors())
                 .<AnnotationMirror>flatMap(List::stream),
             field)
         .toList();
@@ -332,9 +350,8 @@ public final class NullableAnnotations {
   }
 
   private static boolean readsNullable(AnnotationMirror mirror) {
-    Name name = mirror.getAnnotationType().asElement().getSimpleName();
-    return name.contentEquals("Nullable")
-        || name.contentEquals("CheckForNull")
+    return READS_NULLABLE.contains(
+            mirror.getAnnotationType().asElement().getSimpleName().toString())
         || mirror.getElementValues().entrySet().stream()
             .anyMatch(
                 value ->
@@ -348,12 +365,13 @@ public final class NullableAnnotations {
 
   /**
    * Whether a type variable can only stand for non-null types: declared inside a {@code NullMarked}
-   * scope, where an unannotated bound is non-null, with no bound that reads as nullable.
+   * scope, where an unannotated bound is non-null, with at least one bound that does not read as
+   * nullable. An intersection takes a null only where every bound does, as JSpecify reads it.
    */
   private static boolean hasNonNullBound(TypeVariable variable) {
     TypeParameterElement parameter = (TypeParameterElement) variable.asElement();
-    return parameter.getBounds().stream()
-            .noneMatch(
+    return !parameter.getBounds().stream()
+            .allMatch(
                 bound ->
                     bound.getAnnotationMirrors().stream()
                         .anyMatch(NullableAnnotations::readsNullable))
@@ -418,7 +436,10 @@ public final class NullableAnnotations {
     return hasNullable(
         Stream.concat(
                 declaredOn(component).stream(),
-                component.getAccessor().getReturnType().getAnnotationMirrors().stream())
+                ProcessorUtils.accessorOf(component)
+                    .getReturnType()
+                    .getAnnotationMirrors()
+                    .stream())
             .toList());
   }
 

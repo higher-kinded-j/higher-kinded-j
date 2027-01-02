@@ -17,6 +17,7 @@ import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.test.fixtures.HeldTask;
+import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -336,16 +337,16 @@ class VTaskContextTest {
   class ExecutionMethodsTests {
 
     @Test
-    @DisplayName("run() returns Try with success")
-    void runReturnsTryWithSuccess() {
+    @DisplayName("runSafe() returns Try with success")
+    void runSafeReturnsTryWithSuccess() {
       VTaskContext<Integer> context = VTaskContext.pure(TEST_INT);
 
       assertThatVTaskContext(context).succeeds().hasValue(TEST_INT);
     }
 
     @Test
-    @DisplayName("run() returns Try with failure")
-    void runReturnsTryWithFailure() {
+    @DisplayName("runSafe() returns Try with failure")
+    void runSafeReturnsTryWithFailure() {
       VTaskContext<Integer> context =
           VTaskContext.of(
               () -> {
@@ -353,6 +354,15 @@ class VTaskContextTest {
               });
 
       assertThatVTaskContext(context).fails().withExceptionType(RuntimeException.class);
+    }
+
+    @Test
+    @DisplayName("the deprecated run() gives what runSafe() gives")
+    @SuppressWarnings("removal")
+    void deprecatedRunGivesWhatRunSafeGives() {
+      VTaskContext<Integer> context = VTaskContext.pure(TEST_INT);
+
+      assertThat(context.run()).isEqualTo(context.runSafe()).isEqualTo(Try.success(TEST_INT));
     }
 
     @Test

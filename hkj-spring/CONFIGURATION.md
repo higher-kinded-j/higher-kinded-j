@@ -9,17 +9,18 @@ This document provides a complete reference for all configuration properties ava
 3. [JSON Serialisation Configuration](#json-serialisation-configuration)
 4. [Async Configuration](#async-configuration)
 5. [Virtual Thread Configuration](#virtual-thread-configuration)
-6. [Effect Boundary Configuration](#effect-boundary-configuration)
-7. [OpenAPI Configuration](#openapi-configuration)
-8. [Thymeleaf Configuration](#thymeleaf-configuration)
-9. [Client HTTP Configuration](#client-http-configuration)
-10. [Complete Example](#complete-example)
-11. [Disabling Features](#disabling-features)
-12. [Declared Error Statuses](#declared-error-statuses)
-13. [Error Status Resolver Beans](#error-status-resolver-beans)
-14. [Error Status Code Strategy Bean](#error-status-code-strategy-bean)
-15. [HTTP Header Injection on Errors](#http-header-injection-on-errors)
-16. [Known Limitations](#known-limitations)
+6. [Propagation Configuration](#propagation-configuration)
+7. [Effect Boundary Configuration](#effect-boundary-configuration)
+8. [OpenAPI Configuration](#openapi-configuration)
+9. [Thymeleaf Configuration](#thymeleaf-configuration)
+10. [Client HTTP Configuration](#client-http-configuration)
+11. [Complete Example](#complete-example)
+12. [Disabling Features](#disabling-features)
+13. [Declared Error Statuses](#declared-error-statuses)
+14. [Error Status Resolver Beans](#error-status-resolver-beans)
+15. [Error Status Code Strategy Bean](#error-status-code-strategy-bean)
+16. [HTTP Header Injection on Errors](#http-header-injection-on-errors)
+17. [Known Limitations](#known-limitations)
 
 ## Quick Start
 
@@ -567,7 +568,7 @@ Default timeout for `CompletableFuturePath` responses in milliseconds.
 
 - **Type:** `long`
 - **Default:** `30000` (30 seconds)
-- **Effect:** Maximum time to wait for the future to complete before the `DeferredResult` times out (HTTP 504). The starter then cancels the future, which interrupts the work only when the path wraps a future that can be interrupted, as `Path.future(task.runAsync())` does, `withTimeout` included. A `map` or `via` makes a new future, which breaks the chain. Set to 0 for no timeout.
+- **Effect:** Maximum time to wait for the future to complete before the `DeferredResult` times out (HTTP 504). The starter then cancels the future, which interrupts the work only when the path wraps a future that can be interrupted, as `Path.future(task.runAsync())` does, `withTimeout` included. A `map` or `via` makes a new future, which breaks the chain. A response begun before the timeout is written in full. From the timeout on, it holds one of the container's threads until the write ends, however long that takes. Set to 0 for no timeout.
 
 **Example:**
 ```yaml
@@ -586,7 +587,7 @@ Default timeout for VTaskPath responses in milliseconds.
 
 - **Type:** `long`
 - **Default:** `30000` (30 seconds)
-- **Effect:** Maximum time to wait for VTask completion before timing out the DeferredResult (HTTP 504). The starter then interrupts the task, without waiting for it: a sleep, a wait or a blocking socket read in the task fails, though a task that catches the interrupt and carries on keeps running. Set to 0 for no timeout.
+- **Effect:** Maximum time to wait for VTask completion before timing out the DeferredResult (HTTP 504). The starter then interrupts the task, without waiting for it: a sleep, a wait or a blocking socket read in the task fails, though a task that catches the interrupt and carries on keeps running. A response begun before the timeout is written in full. From the timeout on, it holds one of the container's threads until the write ends, however long that takes. Set to 0 for no timeout.
 
 **Example:**
 ```yaml
@@ -610,6 +611,21 @@ hkj:
     stream-timeout-ms: 120000  # 2 minutes
 ```
 
+### `hkj.virtual-threads.end-streams-on-shutdown`
+
+Whether open VStreamPath streams end as soon as the application starts to shut down.
+
+- **Type:** `boolean`
+- **Default:** `true`
+- **Effect:** Each open stream ends with an SSE `error` event, or with 503 when it has sent nothing yet, so it does not hold up a graceful shutdown. Set to `false` to let a stream run on until `spring.lifecycle.timeout-per-shutdown-phase` (30 seconds by default), for one that ends by itself and should finish.
+
+**Example:**
+```yaml
+hkj:
+  virtual-threads:
+    end-streams-on-shutdown: false
+```
+
 ### `hkj.virtual-threads.health-error-threshold`
 
 The error rate above which the `hkjVirtualThread` health component reports `DOWN`.
@@ -617,6 +633,34 @@ The error rate above which the `hkjVirtualThread` health component reports `DOWN
 - **Type:** `double`, from `0.0` to `1.0`
 - **Default:** `0.5`
 - **Effect:** Applies to `VTaskPath` and `VStreamPath` responses separately. See [ACTUATOR.md](ACTUATOR.md#hkjvirtualthreadhealthindicator).
+
+## Propagation Configuration
+
+The starter registers the logging MDC and Spring Security's `SecurityContextHolder` with `ContextPropagation.registerThreadLocal`, so a returned `VTaskPath` or `VStreamPath`, and each task `Par` or `Scope` forks, holds the values of the thread that started it. Spring closes each registration with the application context.
+
+### `hkj.propagation.mdc`
+
+Carry the logging MDC.
+
+- **Type:** `boolean`
+- **Default:** `true`
+- **Effect:** When `false`, the starter does not register the MDC. Registered only when SLF4J is on the class path.
+
+### `hkj.propagation.security-context`
+
+Carry Spring Security's `SecurityContextHolder`.
+
+- **Type:** `boolean`
+- **Default:** `true`
+- **Effect:** When `false`, the starter does not register the security context. Registered only when Spring Security is on the class path. Each thread it sets gets a context of its own, holding the request's `Authentication`.
+
+**Example:**
+```yaml
+hkj:
+  propagation:
+    mdc: true
+    security-context: false
+```
 
 ## Effect Boundary Configuration
 
@@ -670,7 +714,9 @@ in one JVM, such as two test contexts, share the converter of whichever started 
 This property applies when `hkj-spring-boot-thymeleaf` is on the classpath beside Thymeleaf's
 Spring integration, which `spring-boot-starter-thymeleaf` brings. The module registers
 `HkjDialect`, which gives every template the Higher-Kinded-J attributes, such as `hkj:just`, and
-expression objects, such as `#maybe`. See the book's
+expression objects, such as `#maybe`. In a Spring MVC application it also lets a handler take a
+`PageOrFragment`, which says whether a request wants the whole page or an htmx fragment of it. See
+the book's
 [Thymeleaf and htmx](https://higher-kinded-j.github.io/latest/spring/thymeleaf_and_htmx.html)
 page.
 
@@ -680,8 +726,8 @@ page.
 - **Default:** `true`
 - **Effect:** When `false`, the module registers no `HkjDialect`, so a template that writes
   `#maybe` fails to render, and `hkj:just` neither guards its element nor binds a
-  name. An application that declares its own `HkjDialect` bean keeps it,
-  whatever `hkj.thymeleaf.enabled` says.
+  name. An application that declares its own `HkjDialect` bean keeps it, whatever
+  `hkj.thymeleaf.enabled` says. A handler can take a `PageOrFragment` either way.
 
 Spring Boot adds every dialect bean to the template engine it configures, in a `@WebMvcTest` or
 `@WebFluxTest` slice too. An application that
@@ -732,11 +778,17 @@ maps an error type to a status; the client maps a status back to an error type.
 
 - **Type:** `Map<Integer, String>` (status code → fully-qualified error class name)
 - **Default:** Empty map
-- **Key:** HTTP status code (e.g. `404`)
+- **Key:** HTTP status code (e.g. `404`), from 400 to 599
 - **Value:** Fully-qualified class name of the error type to decode into
+- **Checked:** A key outside 100 to 999 fails the context at startup, so a typo such as `4004` is
+  reported: `hkj.client.status-error-mappings.4004 can never match: a status code is a three-digit
+  number from 100 to 999`. A key from 100 to 399 or from 600 to 999 is logged as a warning, since
+  Spring's `RestClient` does not treat such a response as an error. The entry then has no effect
+  unless the application adds its own status handler.
 - **Effect:** For a given method, a configured status whose type is **assignable** to that method's
-  declared error type decodes into the subtype. Non-assignable mappings and unmapped statuses fall
-  back to the method's declared error type. A class that cannot be loaded, `java.lang.Void` or a
+  declared error type decodes into the subtype. A non-assignable mapping or an unmapped status
+  decodes as it would with no mapping. A mapping of 404 does not reach a method that returns a
+  `Maybe` inside an `Either`, which reads a 404 as `Nothing`. A class that cannot be loaded, `java.lang.Void` or a
   primitive such as `int` fails fast at startup.
 
 **Example:**
@@ -752,7 +804,10 @@ hkj:
 
 1. A method's own `@OnStatus(value = ..., error = ...)` annotation
 2. `hkj.client.status-error-mappings` (when the mapped type is assignable to the declared error type)
-3. The method's declared error type
+3. The one variant of a sealed declared error type whose `@ErrorStatus` declares the status, where
+   Jackson cannot read the declared type itself (see
+   [Shared Error Statuses](HTTP_CLIENT.md#shared-error-statuses-errorstatus))
+4. The method's declared error type
 
 So a per-method `@OnStatus` always wins over the global map, and the global map only ever narrows to
 a subtype of what the method already declares: it never widens or changes the declared error channel.
@@ -808,6 +863,7 @@ hkj:
   virtual-threads:
     default-timeout-ms: 30000
     stream-timeout-ms: 60000
+    end-streams-on-shutdown: true
 
   effect-boundary:
     enabled: true
@@ -987,6 +1043,7 @@ hkj.effect-boundary.enabled=true
 # Virtual thread configuration
 hkj.virtual-threads.default-timeout-ms=30000
 hkj.virtual-threads.stream-timeout-ms=60000
+hkj.virtual-threads.end-streams-on-shutdown=true
 
 # Client HTTP configuration (@HkjHttpClient)
 hkj.client.status-error-mappings.404=com.example.UserNotFoundError

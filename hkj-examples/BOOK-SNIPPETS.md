@@ -150,6 +150,10 @@ HKJ checker's warn-default checks are the same kind: `effect/compiler_errors.md`
 `map-nests-effect` warning under `verify:reports`. An error-default check, such as
 `discarded-effect`, takes `verify:rejects`, as `effect/composition.md` shows.
 
+Either diagnostic marker may name an older Java level, as in `<!-- verify:rejects@8 "…" -->`, for a
+message about the level itself. The snippet is then compiled at that release, without preview
+features, and keeps only the fixture's imports.
+
 A fragment must be at least ten characters, so it cannot be whittled down until it matches any
 message at all. Quote the distinctive middle of the message rather than the `@Annotation:` prefix,
 and prefer the concrete names your reproducer produces (`narrows to 'Card', which is not a 'Bank'`)

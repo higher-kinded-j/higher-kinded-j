@@ -16,7 +16,8 @@ public interface ResponseErrorDecoderFactory {
   /**
    * Creates a decoder that produces errors of the given type. The default implementation may apply
    * a global, configuration-driven status → error-type mapping (see {@code
-   * hkj.client.status-error-mappings}).
+   * hkj.client.status-error-mappings}), and may select a variant of a sealed type by its
+   * {@code @ErrorStatus}.
    *
    * @param errorType the declared error type
    * @param <E> the typed error
@@ -25,9 +26,9 @@ public interface ResponseErrorDecoderFactory {
   <E> ResponseErrorDecoder<E> create(Class<E> errorType);
 
   /**
-   * Creates a decoder for exactly {@code errorType}, ignoring any global status mapping. Used for
-   * explicit per-status overrides ({@link OnStatus}) so a per-method mapping always wins over the
-   * global baseline. Defaults to {@link #create}.
+   * Creates a decoder for exactly {@code errorType}, ignoring any global status mapping and any
+   * variant's {@code @ErrorStatus}. Used for explicit per-status overrides ({@link OnStatus}) so a
+   * per-method mapping always wins over the global baseline. Defaults to {@link #create}.
    *
    * @param errorType the declared error type
    * @param <E> the typed error

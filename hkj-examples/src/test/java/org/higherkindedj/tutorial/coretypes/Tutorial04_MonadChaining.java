@@ -75,7 +75,7 @@ import org.junit.jupiter.api.Test;
  * </ol>
  *
  * <p>For the typeclass deep-dive see <a
- * href="../../../../../../../../../hkj-book/src/functional/monad.md">Monad</a> in the Foundations
+ * href="../../../../../../../../hkj-book/src/functional/monad.md">Monad</a> in the Foundations
  * chapter.
  */
 @DisplayName("Tutorial 04: Monad Chaining")
@@ -97,9 +97,8 @@ public class Tutorial04_MonadChaining {
    * value, and {@code flatMap} unwraps it so we don't get nested {@code Either<E, Either<E, A>>}.
    *
    * <pre>
-   *   // Nudge:    parse() returns an Either; flatMap is the right tool when the function returns
-   *   //           a wrapped value.
-   *   // Strategy: input.flatMap(parse).
+   *   // Nudge:    When a step returns a wrapped value, chain it without nesting wrappers.
+   *   // Strategy: Call input.flatMap(...) with the parse function.
    *   // Spoiler:  input.flatMap(parse)
    * </pre>
    */
@@ -133,8 +132,8 @@ public class Tutorial04_MonadChaining {
    * reads top-to-bottom in the order the data flows.
    *
    * <pre>
-   *   // Nudge:    Three steps -&gt; three flatMap calls.
-   *   // Strategy: input.flatMap(parse).flatMap(validatePositive).flatMap(divideHundredBy).
+   *   // Nudge:    Three dependent steps chain sequentially from top to bottom.
+   *   // Strategy: Chain three input.flatMap(...) calls for parse, validatePositive, and divideHundredBy.
    *   // Spoiler:  input.flatMap(parse).flatMap(validatePositive).flatMap(divideHundredBy)
    * </pre>
    */
@@ -175,12 +174,10 @@ public class Tutorial04_MonadChaining {
    * invoked. This is the same control flow as {@code if (e.isError()) return e;} in the imperative
    * version, but it is automatic.
    *
-   * <p>This exercise is partly pre-filled to show the chain shape.
-   *
    * <pre>
-   *   // Nudge:    Same chain as exercise 2; the input is invalid so validation fails.
-   *   // Strategy: input.flatMap(parse).flatMap(validatePositive).
-   *   // Spoiler:  already filled in below.
+   *   // Nudge:    Chain the parsing and positive-check steps; an invalid result stops the chain.
+   *   // Strategy: Chain input.flatMap(...) with parse and validatePositive.
+   *   // Spoiler:  input.flatMap(parse).flatMap(validatePositive)
    * </pre>
    */
   @Test
@@ -200,7 +197,7 @@ public class Tutorial04_MonadChaining {
 
     Either<String, String> input = Either.right("-5"); // will fail validation
 
-    Either<String, Integer> result = input.flatMap(parse).flatMap(validatePositive);
+    Either<String, Integer> result = answerRequired();
 
     assertThatEither(result).isLeft().hasLeft("Must be positive");
   }
@@ -223,8 +220,8 @@ public class Tutorial04_MonadChaining {
    * call is {@code flatMap}.
    *
    * <pre>
-   *   // Nudge:    validate returns Either, so we want flatMap (otherwise the result is nested).
-   *   // Strategy: value.flatMap(validate).
+   *   // Nudge:    Since the transformation returns a wrapped value, pick the flattening combinator.
+   *   // Strategy: Call value.flatMap(...) with validate.
    *   // Spoiler:  value.flatMap(validate)
    * </pre>
    */
@@ -252,8 +249,8 @@ public class Tutorial04_MonadChaining {
    * that may return {@code Nothing}; the chain short-circuits the first time we hit absence.
    *
    * <pre>
-   *   // Nudge:    Two flatMap calls: lookup then read field.
-   *   // Strategy: userId.flatMap(findUser).flatMap(User::email).
+   *   // Nudge:    Chain the user lookup and the optional email lookup sequentially.
+   *   // Strategy: Chain userId.flatMap(...) with findUser and User::email.
    *   // Spoiler:  userId.flatMap(findUser).flatMap(User::email)
    * </pre>
    */
@@ -290,10 +287,9 @@ public class Tutorial04_MonadChaining {
    * {@code Stream.flatMap}.
    *
    * <pre>
-   *   // Nudge:    The outer flatMap iterates numbers1; the inner map iterates numbers2.
-   *   // Strategy: monad.flatMap(n1 -&gt; monad.map(n2 -&gt; n1 + "-" + n2, LIST.widen(numbers2)),
-   *   //                         numbers1)
-   *   // Spoiler:  see the solution.
+   *   // Nudge:    Iterate the first list in the outer step and pair each element with the second.
+   *   // Strategy: Use monad.flatMap(...) over numbers1 and monad.map(...) over LIST.widen(numbers2).
+   *   // Spoiler:  monad.flatMap(n1 -&gt; monad.map(n2 -&gt; n1 + "-" + n2, LIST.widen(numbers2)), numbers1)
    * </pre>
    */
   @Test
@@ -365,9 +361,10 @@ public class Tutorial04_MonadChaining {
    * <p>Task: write the body using {@code app.map2} on {@code Instances.monadError(either())}.
    *
    * <pre>
-   *   // Nudge:    Same shape as Tutorial 03 exercise 2, here applied to a Pair.
-   *   // Strategy: EITHER.narrow(app.map2(EITHER.widen(name), EITHER.widen(age), Pair::new))
-   *   // Spoiler:  see the solution file.
+   *   // Nudge:    Combine the two independent values directly with the two-argument applicative combinator.
+   *   // Strategy: Widen name and age with EITHER.widen(...), combine via app.map2(..., Pair::new),
+   *   //           and narrow with EITHER.narrow(...).
+   *   // Spoiler:  EITHER.narrow(app.map2(EITHER.widen(name), EITHER.widen(age), Pair::new))
    * </pre>
    */
   @Test

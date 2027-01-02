@@ -13,9 +13,12 @@ import org.higherkindedj.hkt.effect.ValidationPath;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.validated.FieldError;
 import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.context.request.NativeWebRequest;
@@ -75,6 +78,10 @@ import tools.jackson.databind.json.JsonMapper;
  * }
  * }</pre>
  *
+ * <p>Given an {@link HkjMetricsService}, the handler counts each {@code Validated} it answers with,
+ * as valid or invalid, and records an {@code Invalid}'s {@code errorCount}. It does so before the
+ * response is written. A failure to record is logged, and leaves the response as it was.
+ *
  * <p>Example usage:
  *
  * <pre>{@code
@@ -100,9 +107,15 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public class ValidationPathReturnValueHandler implements BodyWritingHandler {
 
+  private static final Logger log = LoggerFactory.getLogger(ValidationPathReturnValueHandler.class);
+
+  /** What this handler answers, as {@link OutcomeRecorder} names it in the log. */
+  private static final String SUBJECT = "a Validated";
+
   private final ObjectWriter objectWriter;
   private final int invalidStatus;
   private final int fieldErrorStatus;
+  private final OutcomeRecorder outcomes;
 
   /**
    * Creates a new ValidationPathReturnValueHandler with the specified settings.
@@ -114,9 +127,42 @@ public class ValidationPathReturnValueHandler implements BodyWritingHandler {
    */
   public ValidationPathReturnValueHandler(
       JsonMapper jsonMapper, int invalidStatus, int fieldErrorStatus) {
+    this(jsonMapper, invalidStatus, fieldErrorStatus, new OutcomeRecorder(log, SUBJECT, null));
+  }
+
+  /**
+   * Creates a new ValidationPathReturnValueHandler that also counts each {@code Validated} it
+   * answers with.
+   *
+   * @param jsonMapper the Jackson 3.x JsonMapper for JSON serialisation
+   * @param invalidStatus the HTTP status code for invalid results (default 400)
+   * @param fieldErrorStatus the HTTP status code for invalid results made entirely of located
+   *     {@link FieldError}s (default 422)
+   * @param metricsService the metrics service that records each {@code Validated}
+   * @throws NullPointerException if {@code metricsService} is null; the constructor without it
+   *     counts nothing
+   */
+  public ValidationPathReturnValueHandler(
+      JsonMapper jsonMapper,
+      int invalidStatus,
+      int fieldErrorStatus,
+      HkjMetricsService metricsService) {
+    this(
+        jsonMapper,
+        invalidStatus,
+        fieldErrorStatus,
+        new OutcomeRecorder(
+            log,
+            SUBJECT,
+            Objects.requireNonNull(metricsService, "metricsService must not be null")));
+  }
+
+  private ValidationPathReturnValueHandler(
+      JsonMapper jsonMapper, int invalidStatus, int fieldErrorStatus, OutcomeRecorder outcomes) {
     this.objectWriter = jsonMapper.writer();
     this.invalidStatus = invalidStatus;
     this.fieldErrorStatus = fieldErrorStatus;
+    this.outcomes = outcomes;
   }
 
   /**
@@ -178,6 +224,7 @@ public class ValidationPathReturnValueHandler implements BodyWritingHandler {
           return null;
         },
         value -> {
+          outcomes.recording(HkjMetricsService::recordValidatedValid);
           writeValidResponse(value, response, successStatus);
           return null;
         });
@@ -213,6 +260,9 @@ public class ValidationPathReturnValueHandler implements BodyWritingHandler {
       // unchanged so their JSON shape is preserved.
       Object materialised = JsonResponses.materialiseErrors(errors);
       List<FieldErrorItem> fieldErrorItems = fieldErrorItems(materialised);
+      int errorCount = fieldErrorItems == null ? countErrors(materialised) : fieldErrorItems.size();
+      // Not sooner: only the materialised errors can be counted without using them up
+      outcomes.recording(metrics -> metrics.recordValidatedInvalid(errorCount));
       int status =
           ErrorResponseStatus.declaredBy(errors, materialised)
               .orElse(fieldErrorItems == null ? invalidStatus : fieldErrorStatus);
@@ -224,7 +274,6 @@ public class ValidationPathReturnValueHandler implements BodyWritingHandler {
       JsonResponses.setJsonContentType(response);
 
       Object renderedErrors = fieldErrorItems == null ? materialised : fieldErrorItems;
-      int errorCount = fieldErrorItems == null ? countErrors(materialised) : fieldErrorItems.size();
       Map<String, Object> body =
           Map.of("valid", false, "errors", renderedErrors, "errorCount", errorCount);
 

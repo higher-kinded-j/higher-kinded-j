@@ -67,6 +67,7 @@ import javax.lang.model.util.SimpleAnnotationValueVisitor14;
 import javax.lang.model.util.Types;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
+import org.higherkindedj.optics.processing.internal.CopiedAnnotation;
 import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.WrittenType;
 
@@ -929,6 +930,26 @@ public final class ProcessorUtils {
   }
 
   /**
+   * The accessor a record declares for a component, explicit or implicit. Not {@code
+   * RecordComponentElement.getAccessor()}: for a record read from its class file, as Gradle's
+   * incremental build hands over an unchanged one, javac answers that with the first method of the
+   * component's name, which is a bridge method where the accessor implements an interface method
+   * with another erased return type. The bridge returns the erased type, so whatever the accessor
+   * declares inside its own is lost. javac leaves a bridge out of a type's enclosed elements. Where
+   * javac hides the record's members, only its own answer is left.
+   *
+   * @param component the record component
+   * @return the method the record itself declares
+   */
+  public static ExecutableElement accessorOf(RecordComponentElement component) {
+    return ElementFilter.methodsIn(component.getEnclosingElement().getEnclosedElements()).stream()
+        .filter(method -> method.getSimpleName().equals(component.getSimpleName()))
+        .filter(method -> method.getParameters().isEmpty())
+        .findFirst()
+        .orElseGet(component::getAccessor);
+  }
+
+  /**
    * The accessors of a record's components, in declaration order; none for a type that is not a
    * record.
    *
@@ -937,7 +958,7 @@ public final class ProcessorUtils {
    * @since 0.6.0
    */
   public static Stream<ExecutableElement> accessorsOf(TypeElement record) {
-    return record.getRecordComponents().stream().map(RecordComponentElement::getAccessor);
+    return record.getRecordComponents().stream().map(ProcessorUtils::accessorOf);
   }
 
   /**
@@ -2533,7 +2554,7 @@ public final class ProcessorUtils {
                         annotation.getAnnotationType().asElement(), annotation));
       }
       List<AnnotationSpec> specs =
-          annotations.values().stream().filter(writable).map(AnnotationSpec::get).toList();
+          annotations.values().stream().filter(writable).map(CopiedAnnotation::specOf).toList();
       // Dispatch on the kind, as javapoet's own visitor does, rather than on the interface: javac's
       // intersection implements DeclaredType, so a pattern switch would send one down the declared
       // arm and ask it for a class element it does not have. Everything this does not rebuild -

@@ -17,11 +17,15 @@ import java.util.stream.Stream;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.ModuleElement;
+import javax.lang.model.element.Name;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
 
@@ -114,8 +118,9 @@ final class WaitingClients {
   }
 
   /**
-   * A hidden type that an annotation the client restates is, names in a value, or reaches through a
-   * default, a bound or a supertype.
+   * A hidden type that an annotation the client restates on an interface, a method or a parameter
+   * is, names in a value, or reaches through a default, a bound or a supertype. One on a type is
+   * left off instead, as {@link Copying#decide} says.
    *
    * @param written the top-level type a processor wrote that it belongs to
    * @param name the type as javac names it
@@ -537,10 +542,12 @@ final class WaitingClients {
     /**
      * What the types the client restates wait for, each as its writer writes it: the bounds of its
      * type parameters, every type each declaration of a method writes, as {@link
-     * ClientMethods#restatedBy} reads it, and the type arguments of each clause in {@code
-     * hierarchy}, which the client restates where it binds a base's type variables. A clause is
-     * read where it stands, whether or not a declaration names the variable it binds. Each type is
-     * read with what a type-use annotation on it names.
+     * ClientMethods#restatedBy} reads it, the type arguments of each clause in {@code hierarchy},
+     * which the client restates where it binds a base's type variables, and each abstract method
+     * declared on an interface in {@code hierarchy}, whether or not {@code getAllMembers} kept it
+     * (overloads of one parameter count hide each other while an unresolved parameter reads as an
+     * error type). A clause is read where it stands, whether or not a declaration names the
+     * variable it binds. Each type is read with what a type-use annotation on it names.
      *
      * <p>This search waits for no type a class file writes, whether a declaration or a clause does:
      * {@link Restating} waits only for a type source names, and {@link Copying} only for an
@@ -564,9 +571,50 @@ final class WaitingClients {
                               .flatMap(
                                   clause ->
                                       ClientMethods.withinAsWritten(
-                                          new ClientMethods.Written(clause, type)))))
+                                          new ClientMethods.Written(clause, type)))),
+              hierarchy.stream()
+                  .flatMap(
+                      type ->
+                          ElementFilter.methodsIn(type.getEnclosedElements()).stream()
+                              .filter(method -> method.getModifiers().contains(Modifier.ABSTRACT))
+                              .flatMap(method -> ClientMethods.restatedBy(method, type))),
+              hidingIn(hierarchy))
           .flatMap(written -> written)
           .flatMap(this::foundAt);
+    }
+
+    /**
+     * The parameter types of each {@code default} or private method in {@code hierarchy} with the
+     * name and parameter count of an abstract one, as written. The client restates none of them,
+     * but while one is unresolved its method hides the abstract one from {@code getAllMembers}, as
+     * an overload the client implements does. No other type such a method names is read, nor any a
+     * {@code static} one does, as {@code static} hides nothing: either may name a class generated
+     * from the client itself, which never arrives while the client waits.
+     */
+    private static Stream<ClientMethods.Written> hidingIn(List<TypeElement> hierarchy) {
+      record Shape(Name name, int parameters) {
+        static Shape of(ExecutableElement method) {
+          return new Shape(method.getSimpleName(), method.getParameters().size());
+        }
+      }
+      Set<Shape> implemented =
+          hierarchy.stream()
+              .flatMap(type -> ElementFilter.methodsIn(type.getEnclosedElements()).stream())
+              .filter(method -> method.getModifiers().contains(Modifier.ABSTRACT))
+              .map(Shape::of)
+              .collect(Collectors.toSet());
+      return hierarchy.stream()
+          .flatMap(
+              type ->
+                  ElementFilter.methodsIn(type.getEnclosedElements()).stream()
+                      .filter(method -> !method.getModifiers().contains(Modifier.ABSTRACT))
+                      .filter(method -> !method.getModifiers().contains(Modifier.STATIC))
+                      .filter(method -> implemented.contains(Shape.of(method)))
+                      .flatMap(method -> method.getParameters().stream())
+                      .flatMap(
+                          parameter ->
+                              ClientMethods.withinAsWritten(
+                                  new ClientMethods.Written(parameter.asType(), type))));
     }
 
     /**

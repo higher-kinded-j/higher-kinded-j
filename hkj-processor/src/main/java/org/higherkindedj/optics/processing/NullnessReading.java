@@ -234,7 +234,7 @@ final class NullnessReading {
    * which may be a value where the field holds {@code null}.
    */
   static boolean readsNullable(RecordComponentElement component) {
-    return NullableAnnotations.declaresNullable(component.getAccessor());
+    return NullableAnnotations.declaresNullable(ProcessorUtils.accessorOf(component));
   }
 
   /**
@@ -1017,7 +1017,7 @@ final class NullnessReading {
                 () ->
                     copiedFrom(
                         from,
-                        from.getAccessor().getReturnType(),
+                        ProcessorUtils.accessorOf(from).getReturnType(),
                         to,
                         parameter,
                         scan,

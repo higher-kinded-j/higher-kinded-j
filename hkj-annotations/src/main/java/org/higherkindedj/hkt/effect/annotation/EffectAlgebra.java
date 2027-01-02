@@ -22,11 +22,20 @@ import java.lang.annotation.Target;
  *       — generated code rewrites it to {@code A}, the name those methods declare for themselves
  * </ul>
  *
- * <p>An operation that gives a result carries a <em>continuation</em>, a {@code Function<X, A>}
- * from the operation's own result {@code X} to {@code A}, and the interface declares {@code mapK},
- * which composes a function onto it. An interpreter passes the operation's result to the
- * continuation. Without the two, a program that uses the operation compiles, and fails with a
- * {@link ClassCastException} when it is interpreted.
+ * <p>When the interface declares {@code mapK}, the generated {@code Functor} delegates to it.
+ * Otherwise, the processor derives {@code map} from each record's components:
+ *
+ * <ul>
+ *   <li>Components that do not reference the result type parameter are copied unchanged.
+ *   <li>A component that is the result type parameter itself is mapped with {@code f.apply(...)}.
+ *   <li>A {@code Function<X, A>} continuation, where {@code X} does not reference {@code A}, is
+ *       mapped by composing {@code .andThen(f)} (for example {@code Function<String, A>}).
+ * </ul>
+ *
+ * <p>Any other component that references the result type parameter — such as {@code List<A>},
+ * {@code Function<A, String>}, an array ({@code A[]}), or a custom {@code Function} subtype — is
+ * refused at compile time. Declare {@code mapK} on the interface and implement it in each operation
+ * when an algebra uses those shapes or needs custom mapping logic.
  *
  * <h2>Generated Classes</h2>
  *
@@ -47,21 +56,9 @@ import java.lang.annotation.Target;
  * <pre>{@code
  * @EffectAlgebra
  * public sealed interface ConsoleOp<A> {
- *     <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f);
+ *     record ReadLine<A>(Function<String, A> k) implements ConsoleOp<A> {}
  *
- *     record ReadLine<A>(Function<String, A> k) implements ConsoleOp<A> {
- *         @Override
- *         public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
- *             return new ReadLine<>(k.andThen(f));
- *         }
- *     }
- *
- *     record PrintLine<A>(String message, Function<Unit, A> k) implements ConsoleOp<A> {
- *         @Override
- *         public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
- *             return new PrintLine<>(message, k.andThen(f));
- *         }
- *     }
+ *     record PrintLine<A>(String message, Function<Unit, A> k) implements ConsoleOp<A> {}
  * }
  * }</pre>
  *
