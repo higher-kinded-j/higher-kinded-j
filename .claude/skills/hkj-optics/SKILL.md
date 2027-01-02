@@ -284,13 +284,15 @@ Validated<NonEmptyList<FieldError>, LineItem> patched =
 `Accumulated<S>` exits via `.apply(s)` (-> `Validated`), `.applyPath(s)` (-> `ValidationPath`, i.e.
 straight into an effect pipeline), or `.toValidated()`.
 
-**The leaf factories take a `FocusPath<S, A>` or a `Setter<S, A>`, never a raw `Lens`.** The
+**The leaf factories take a `FocusPath<S, A>`, a `Setter<S, A>` or a `Lens<S, A>`.** The
 idiomatic source is a generated `@GenerateFocus` path, because its label is what locates a parse
-failure. If you only have a `Lens`, wrap it: `FocusPath.of(lens, "sku")`.
+failure. A generated lens serves a `@Nullable`, `Optional` or collection component taken whole; a
+parse failure through it needs `.at("sku")`.
 
 | Leaf | Fails? | Notes |
 |------|--------|-------|
 | `Edit.set(path, value)` | No | Always applies |
+| `Edit.clear(path)` | No | Writes `null`; the focus must be `@Nullable` |
 | `Edit.modify(path, fn)` | No | Always applies |
 | `Edit.setIfPresent(path, @Nullable value)` | No | Skipped when `null` |
 | `Edit.modifyIfPresent(path, @Nullable b, (b, a) -> a)` | No | Skipped when `null` |

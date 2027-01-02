@@ -24,7 +24,9 @@ import org.jspecify.annotations.Nullable;
  * <p>The error rule reads each error of its type, one of a subtype included, whichever method of
  * the client gives it. It has nothing to read where a method declares another error type or none,
  * as a {@code MaybePath} method does, and where the body does not decode, as a proxy's HTML page
- * does not. Such a response is repeated only when a rule given to {@link #otherwise} selects it.
+ * does not. Nor has it for a 404 that means {@code Nothing} to a method that returns a {@code
+ * Maybe} inside an {@code Either}. Such a response is repeated only when a rule given to {@link
+ * #otherwise} selects it.
  *
  * <p>The error an {@link OnUndecodable} method gives is read like any other. So is one whose
  * components are null, since a record can bind JSON of another shape, so the rule has to allow for

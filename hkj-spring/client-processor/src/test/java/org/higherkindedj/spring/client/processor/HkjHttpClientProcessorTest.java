@@ -5,6 +5,7 @@ package org.higherkindedj.spring.client.processor;
 import static com.google.testing.compile.CompilationSubject.assertThat;
 import static com.google.testing.compile.Compiler.javac;
 
+import com.google.common.truth.Truth;
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
 import java.io.IOException;
@@ -337,6 +338,142 @@ class HkjHttpClientProcessorTest {
           "  @DeleteExchange(\"/{id}\")",
           "  EitherPath<UserError, T> delete(@PathVariable String id);",
           "}");
+    }
+  }
+
+  @Nested
+  @DisplayName("a lookup that can also fail with a typed error")
+  class MaybeInAnEither {
+
+    private static final String MAYBE = "org.higherkindedj.hkt.maybe.Maybe";
+
+    private String generated(String simpleName, JavaFileObject... sources) {
+      Compilation compilation = compile(sources);
+      assertThat(compilation).succeededWithoutWarnings();
+      return contents(compilation.generatedSourceFile("com.example." + simpleName).orElseThrow())
+          .replaceAll("\\s+", " ");
+    }
+
+    private JavaFileObject lookups(String success) {
+      return userApi(
+          "  @PostExchange(\"/now\") EitherPath<UserError, " + success + "> now();",
+          "  @PostExchange(\"/later\") VTaskPath<Either<UserError, " + success + ">> later();");
+    }
+
+    @Test
+    @DisplayName("asks Spring for what the Maybe holds, and reads a 404 as Nothing")
+    void readsTheMaybe() {
+      JavaFileObject[] sources = {lookups(MAYBE + "<UserDto>"), USER_DTO, USER_ERROR};
+
+      Truth.assertThat(generated("UserApiHttpExchange", sources))
+          .containsMatch(
+              "ResponseEntity<UserDto> now\\(.*ResponseEntity<UserDto> later\\(|"
+                  + "ResponseEntity<UserDto> later\\(.*ResponseEntity<UserDto> now\\(");
+      String client = generated("UserApiClient", sources);
+      Truth.assertThat(client)
+          .contains(
+              "HkjClientExchange.either(HkjClientExchange.nothingOn404("
+                  + "HkjClientExchange.maybeBody(this.retry.repeatingUnsent("
+                  + "() -> this.http.now()))), this.nowDecoder)");
+      Truth.assertThat(client)
+          .contains(
+              "HkjClientExchange.eitherVTask(HkjClientExchange.nothingOn404("
+                  + "HkjClientExchange.maybeBody(this.retry.repeatingUnsent("
+                  + "() -> this.http.later()))), this.laterDecoder)");
+    }
+
+    @Test
+    @DisplayName("ignores the body where the Maybe holds a Unit")
+    void unitIgnoresTheBody() {
+      JavaFileObject[] sources = {lookups(MAYBE + "<org.higherkindedj.hkt.Unit>"), USER_ERROR};
+
+      Truth.assertThat(generated("UserApiHttpExchange", sources))
+          .contains("ResponseEntity<Void> now(");
+      Truth.assertThat(generated("UserApiClient", sources))
+          .contains(
+              "HkjClientExchange.either(HkjClientExchange.nothingOn404("
+                  + "HkjClientExchange.maybeUnitBody(this.retry.repeatingUnsent("
+                  + "() -> this.http.now()))), this.nowDecoder)");
+    }
+
+    @Test
+    @DisplayName("leaves a 404 an error where the method's @OnStatus names it, and only there")
+    void onStatus404Wins() {
+      String client =
+          generated(
+              "UserApiClient",
+              userApi(
+                  "  @org.higherkindedj.spring.client.OnStatus(value = 404, error = UserError.class)",
+                  "  @GetExchange(\"/a\") EitherPath<UserError, " + MAYBE + "<UserDto>> named();",
+                  "  @org.higherkindedj.spring.client.OnStatus(value = 409, error = UserError.class)",
+                  "  @GetExchange(\"/b\") EitherPath<UserError, " + MAYBE + "<UserDto>> other();"),
+              USER_DTO,
+              USER_ERROR);
+
+      Truth.assertThat(client)
+          .contains(
+              "HkjClientExchange.either(HkjClientExchange.maybeBody(this.retry.repeating("
+                  + "() -> this.http.named(), this.namedDecoder)), this.namedDecoder)");
+      Truth.assertThat(client)
+          .contains(
+              "HkjClientExchange.either(HkjClientExchange.nothingOn404(HkjClientExchange.maybeBody("
+                  + "this.retry.repeatingLookup(() -> this.http.other(), this.otherDecoder))),"
+                  + " this.otherDecoder)");
+    }
+
+    @Test
+    @DisplayName("reads a Maybe that an extends clause binds a base's type variable to")
+    void boundByAnExtendsClause() {
+      JavaFileObject base =
+          JavaFileObjects.forSourceLines(
+              "com.example.Base",
+              "package com.example;",
+              "public interface Base<R> {",
+              "  @org.springframework.web.service.annotation.PostExchange(\"/find\")",
+              "  org.higherkindedj.hkt.effect.EitherPath<UserError, R> find();",
+              "}");
+      JavaFileObject child =
+          JavaFileObjects.forSourceLines(
+              "com.example.UserApi",
+              "package com.example;",
+              "@org.higherkindedj.spring.client.HkjHttpClient",
+              "public interface UserApi extends Base<" + MAYBE + "<UserDto>> {}");
+
+      Truth.assertThat(generated("UserApiHttpExchange", base, child, USER_DTO, USER_ERROR))
+          .contains("ResponseEntity<UserDto> find(");
+      Truth.assertThat(generated("UserApiClient", base, child, USER_DTO, USER_ERROR))
+          .contains("HkjClientExchange.nothingOn404(");
+    }
+
+    @ParameterizedTest
+    @DisplayName("refuses, on each Path, a Maybe that does not name the type to read a body as")
+    @ValueSource(
+        strings = {
+          MAYBE,
+          MAYBE + "<?>",
+          MAYBE + "<? extends UserDto>",
+          "? extends " + MAYBE + "<UserDto>"
+        })
+    void unnamedTypeIsRefused(String success) {
+      Compilation compilation = compile(lookups(success), USER_DTO, USER_ERROR);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(2);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "from the success type "
+                  + success.replace("UserDto", "com.example.UserDto")
+                  + ". Write it as a Maybe that names the type, such as Maybe<UserDto>.");
+    }
+
+    @Test
+    @DisplayName("refuses a Maybe of Void, on each Path, with a fix line naming Unit")
+    void voidIsRefused() {
+      Compilation compilation = compile(lookups(MAYBE + "<Void>"), USER_ERROR);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(2);
+      assertThat(compilation).hadErrorContaining("Replace Void with org.higherkindedj.hkt.Unit");
     }
   }
 

@@ -198,7 +198,9 @@ Every supported return type maps to the same native method shape, `ResponseEntit
 | `EitherPath<E, T>` | `ResponseEntity<T>` |
 | `VTaskPath<Either<E, T>>` | `ResponseEntity<T>` |
 | `MaybePath<T>` | `ResponseEntity<T>` |
+| `EitherPath<E, Maybe<T>>` or `VTaskPath<Either<E, Maybe<T>>>` | `ResponseEntity<T>` |
 | `EitherPath<E, Unit>`, `VTaskPath<Either<E, Unit>>` or `MaybePath<Unit>` | `ResponseEntity<Void>` |
+| `EitherPath<E, Maybe<Unit>>` or `VTaskPath<Either<E, Maybe<Unit>>>` | `ResponseEntity<Void>` |
 
 You never reference the generated names. You autowire your own interface. Nor can a class HKJ did not generate take one, bar a hand-written class added after the client, as [Incremental compilation](../tooling/manual_setup.md#incremental-compilation) says. Where such a class already has one of the names, the processor writes none of the client's files and reports `has the name of a class no HKJ generator wrote`. That class may be compiled beside the client, a dependency's, or a hand-written class Gradle's incremental build did not recompile. Rename that class, or rename the client.
 
@@ -227,14 +229,15 @@ Each method picks how the call is run and what shape the result takes. (`Right`/
 | `EitherPath<E, T>` | Eager, blocks the calling thread | `Right(body)` | `Left(decoded error)` | A straightforward request/response call |
 | `VTaskPath<Either<E, T>>` | Deferred onto a virtual thread | `Right(body)` | `Left(decoded error)` | You want a circuit breaker or a timeout, or to run the call later |
 | `MaybePath<T>` | Eager, blocks the calling thread | `Just(body)` | 404 → `Nothing` | Absence is normal and untyped (a lookup that may miss) |
+| `EitherPath<E, Maybe<T>>` or `VTaskPath<Either<E, Maybe<T>>>` | As `EitherPath<E, T>` or `VTaskPath<Either<E, T>>` | `Right(Just(body))`, or `Right(Nothing)` with no body | 404 → `Right(Nothing)`, any other → `Left(decoded error)` | [A lookup that may miss, and may fail with a typed error](#lookups-that-can-fail) |
 | `EitherPath<E, Unit>` | Eager, blocks the calling thread | `Right(Unit.INSTANCE)`, body ignored | `Left(decoded error)` | The endpoint sends no body, such as a `DELETE` answered with 204 |
 | `VTaskPath<Either<E, Unit>>` | Deferred onto a virtual thread | `Right(Unit.INSTANCE)`, body ignored | `Left(decoded error)` | As above, with a circuit breaker or a timeout |
 | `MaybePath<Unit>` | Eager, blocks the calling thread | `Just(Unit.INSTANCE)`, body ignored | 404 → `Nothing` | The endpoint sends no body and may answer 404 |
 | `EitherPath<Unit, T>` or `VTaskPath<Either<Unit, T>>` | As `EitherPath<E, T>` or `VTaskPath<Either<E, T>>` | `Right(body)` | `Left(Unit.INSTANCE)`, body ignored | The caller needs to know only that the call failed |
 
 ~~~admonish note title="Semantics worth pinning"
-- **Empty 2xx body.** A `Right` always holds a value, so `EitherPath` throws an `EmptyResponseBodyException` for an empty body, and `VTaskPath` fails its task with one. The request has been made by then, so exclude that type from a retry policy. `MaybePath` yields `Nothing`. For an endpoint that sends no body, declare `Unit`; `Void` is refused when the client is generated.
-- **`MaybePath` only treats 404 as absence.** Other non-2xx statuses propagate as the original exception. `MaybePath` models "might be missing", not "might fail".
+- **Empty 2xx body.** A `Right` always holds a value, so `EitherPath` throws an `EmptyResponseBodyException` for an empty body, and `VTaskPath` fails its task with one. The request has been made by then, so exclude that type from retries. `MaybePath`, or a `Maybe` in the `Either`, yields `Nothing`. For an endpoint that sends none, declare `Unit`; the processor refuses `Void`.
+- **`MaybePath` only treats 404 as absence.** Other non-2xx statuses propagate as the original exception. `MaybePath` models "might be missing", not "might fail". For both, see [Lookups that can fail](#lookups-that-can-fail).
 - **Thread-safety.** The generated client is a stateless singleton, safe for concurrent use; the eager variants block the caller, the deferred `VTaskPath` runs on a virtual thread when the task is run.
 ~~~
 
@@ -243,6 +246,32 @@ Only an HTTP **error response** (`RestClientResponseException`) is folded into t
 
 A cancelled call is a stop rather than a failure. A `VTaskPath` method then fails with an `InterruptedException` whose cause is the client's exception, so `handleError` and the other recoveries let it through, as [An interrupt is a stop](../monads/vtask_monad.md#an-interrupt-is-a-stop) describes. A call counts as cancelled when it fails with the thread's interrupt status set, whatever the client threw, or with an exception that reports an interrupt. A `withRetry` copy's interrupted retry counts too, with its `RetryExhaustedException` as the cause. `unsafeRun()` wraps that in a `VTaskExecutionException`; `runSafe()` holds the `InterruptedException` itself. A timeout's `InterruptedIOException` subclass reports no interrupt and stays an ordinary failure.
 ~~~
+
+### Lookups that can fail {#lookups-that-can-fail}
+
+**The problem:** a lookup can find nothing, and it can fail with a typed error. A `MaybePath` has no typed error, and an `EitherPath<E, T>` gives a user who is not there as a `Left`, beside the real failures.
+
+**The solution:** put a `Maybe` in the success type:
+
+<!-- verify -->
+```java
+@GetExchange("/{id}")
+EitherPath<ApiError, Maybe<UserDto>> findUser(@PathVariable String id);
+```
+
+| The response | The call gives |
+|---|---|
+| 2xx with a body | `Right(Just(body))` |
+| 2xx with no body | `Right(Nothing)` |
+| 404 | `Right(Nothing)`, and the body is not decoded |
+| Any other error response | `Left(decoded error)` |
+
+`VTaskPath<Either<ApiError, Maybe<UserDto>>>` gives the same outcomes once its task runs. A `Maybe<Unit>` asks only whether something is there: any 2xx gives `Right(Just(Unit.INSTANCE))`, whatever the body.
+
+- **An `@OnStatus(404)` on the method wins.** A 404 is then a `Left` of the type it names, and only a 2xx with no body gives `Nothing`.
+- **No other mapping of 404 does.** One in `hkj.client.status-error-mappings`, or a variant's `@ErrorStatus(404)`, says nothing about this method, so its 404 still gives `Nothing`.
+- **Changing a method's `T` to `Maybe<T>` changes its 404.** What was a `Left` becomes `Nothing`, even where a variant of the error type declares 404. Code that handles the missing case in the `Left` has to move it, or the method keeps it with an `@OnStatus(404)`.
+- **Name the type the `Maybe` holds.** The processor refuses a raw `Maybe` and a `Maybe<?>`, as neither says what to read the body as.
 
 ---
 
@@ -403,6 +432,8 @@ A `CircuitBreaker` counts a call that returned a value as a success, a `Left` in
 
 There are three ways to override how a status maps to an error type. They apply **in precedence order: a per-method `@OnStatus` beats the global `hkj.client.status-error-mappings`. That beats a variant's own [`@ErrorStatus`](#status-picks-the-variant), which beats the method's declared type.**
 
+A method that returns a [`Maybe` inside an `Either`](#lookups-that-can-fail) decodes a 404 only under its own `@OnStatus(404)`.
+
 The first two choose the type a body decodes into, so an empty 401 still throws under an `@OnStatus` for 401. An [`@OnUndecodable`](#undecodable-bodies) method on the error type the client's method declares covers it, with an `@OnStatus` or without.
 
 | You want | Use |
@@ -452,7 +483,7 @@ hkj:
       429: com.example.RateLimitError
 ```
 
-For each method, a configured status whose type is **assignable** to that method's declared error type decodes into the subtype; a non-assignable or unmapped status decodes as it would with no mapping. An unresolvable class name, `java.lang.Void` or a primitive such as `int` fails fast at startup.
+For each method, a configured status whose type is **assignable** to that method's declared error type decodes into the subtype; a non-assignable or unmapped status decodes as it would with no mapping. A mapping of 404 does not reach a [lookup that can fail](#lookups-that-can-fail). An unresolvable class name, `java.lang.Void` or a primitive such as `int` fails fast at startup.
 
 A key follows the same rule as an [`@OnStatus`](#1-per-method-onstatus) status. One outside 100 to 999 fails the context, with a message naming the key, and one from 100 to 399 or from 600 to 999 is logged as a warning.
 
@@ -564,6 +595,7 @@ The error rule reads every error of its type, one of a subtype included, whichev
 | Does not decode, such as a proxy's HTML page | The `otherwise` rule selects it. With no `otherwise`, never |
 | Does not decode, but the type has an [`@OnUndecodable`](#undecodable-bodies) method | The error rule selects the error that method gives |
 | Answers a method that declares another error type, or a `MaybePath` | The `otherwise` rule selects it. With no `otherwise`, never |
+| Is a 404 that means `Nothing` to a [lookup that can fail](#lookups-that-can-fail) | The `otherwise` rule selects it. With no `otherwise`, never |
 
 - **Allow for null components in the error rule.** JSON of another shape can bind to a record, with nulls for what it lacks, and the rule then reads that record.
 - **What a rule throws reaches the caller, after one request.** That is so for the error rule and for the `otherwise` rule.

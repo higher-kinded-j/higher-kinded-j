@@ -328,6 +328,66 @@ class ExchangeRetryTest {
   }
 
   @Nested
+  @DisplayName("A lookup, whose 404 means Nothing")
+  class Lookup {
+
+    private final AtomicInteger decodes = new AtomicInteger();
+    private final ResponseErrorDecoder<String> decoder =
+        response -> {
+          decodes.incrementAndGet();
+          return "error " + response.statusValue();
+        };
+    private final RestClientResponseException notFound = response(HttpStatus.NOT_FOUND, "");
+    private final RestClientResponseException unavailable =
+        response(HttpStatus.SERVICE_UNAVAILABLE, "");
+
+    @Test
+    @DisplayName("is given back as it is by ExchangeRetry.none()")
+    void noneGivesItBack() {
+      Supplier<String> exchange = () -> "answer";
+
+      assertThat(ExchangeRetry.none().repeatingLookup(exchange, decoder)).isSameAs(exchange);
+    }
+
+    @Test
+    @DisplayName("needs an exchange and a decoder")
+    void refusesNull() {
+      assertThatThrownBy(() -> ExchangeRetry.none().repeatingLookup(null, decoder))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("exchange must not be null");
+      assertThatThrownBy(() -> ExchangeRetry.none().repeatingLookup(() -> "answer", null))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("decoder must not be null");
+    }
+
+    @Test
+    @DisplayName("is repeated by a status rule as any other exchange is, and never decoded")
+    void statusRule() {
+      Exchange exchange = new Exchange(unavailable, unavailable);
+
+      assertThat(retry(THREE_TIMES).repeatingLookup(exchange, decoder).get()).isEqualTo("answer");
+      assertThat(exchange.calls()).isEqualTo(3);
+      assertThat(decodes).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("throws its 404 undecoded past an error rule, which reads any other error")
+    void errorRule() {
+      ExchangeRetry anyError =
+          ExchangeRetry.of(RetryOn.error(String.class, _ -> true), THREE_TIMES);
+      Exchange missing = new Exchange(notFound);
+      Exchange busy = new Exchange(unavailable, unavailable);
+
+      assertThatThrownBy(() -> anyError.repeatingLookup(missing, decoder).get()).isSameAs(notFound);
+      assertThat(missing.calls()).isEqualTo(1);
+      assertThat(decodes).hasValue(0);
+      assertThat(anyError.repeatingLookup(busy, decoder).get()).isEqualTo("answer");
+      assertThat(busy.calls()).isEqualTo(3);
+      assertThat(decodes).hasValue(2);
+    }
+  }
+
+  @Nested
   @DisplayName("A thrown failure")
   class ThrownFailures {
 

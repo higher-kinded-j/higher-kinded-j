@@ -787,7 +787,8 @@ maps an error type to a status; the client maps a status back to an error type.
   unless the application adds its own status handler.
 - **Effect:** For a given method, a configured status whose type is **assignable** to that method's
   declared error type decodes into the subtype. A non-assignable mapping or an unmapped status
-  decodes as it would with no mapping. A class that cannot be loaded, `java.lang.Void` or a
+  decodes as it would with no mapping. A mapping of 404 does not reach a method that returns a
+  `Maybe` inside an `Either`, which reads a 404 as `Nothing`. A class that cannot be loaded, `java.lang.Void` or a
   primitive such as `int` fails fast at startup.
 
 **Example:**

@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -41,14 +42,15 @@ final class SnippetExtractor {
    * Opt-in marker. Must sit on its own line immediately before the fence.
    *
    * <p>Bare, it asks for the snippet to compile. With a tail it asks for a diagnostic instead:
-   * {@code :rejects "fragment"} or {@code :reports "fragment"}. Everything after {@code verify} is
-   * captured so a marker that is misspelt fails loudly rather than being read as the bare form.
+   * {@code :rejects "fragment"} or {@code :reports "fragment"}, either of which may name an older
+   * Java level to compile at, as in {@code :rejects@8 "fragment"}. Everything after {@code verify}
+   * is captured so a marker that is misspelt fails loudly rather than being read as the bare form.
    */
   private static final Pattern MARKER = Pattern.compile("^\\s*<!--\\s*verify\\b(.*?)\\s*-->\\s*$");
 
   /** The tail of a marker that quotes a diagnostic. */
   private static final Pattern DIAGNOSTIC_TAIL =
-      Pattern.compile("^:(rejects|reports)\\s+\"(.+)\"$");
+      Pattern.compile("^:(rejects|reports)(?:@(\\d+))?\\s+\"(.+)\"$");
 
   /**
    * How short a quoted fragment may be. A fragment is the whole assertion, so one short enough to
@@ -183,8 +185,13 @@ final class SnippetExtractor {
     record Reports(String fragment) implements Expectation {}
   }
 
-  /** One verified snippet: its source, what it asserts, and where it came from. */
-  record Snippet(int index, int lineNumber, String body, Expectation expectation) {}
+  /**
+   * One verified snippet: its source, what it asserts, and where it came from.
+   *
+   * @param release the older Java level the marker names, or empty for the toolchain's own
+   */
+  record Snippet(
+      int index, int lineNumber, String body, Expectation expectation, OptionalInt release) {}
 
   /** Every verified snippet on one page. */
   record Page(Path file, String slug, List<Snippet> snippets) {
@@ -222,7 +229,13 @@ final class SnippetExtractor {
       for (; line < lines.size() && !FENCE_CLOSE.matcher(lines.get(line)).matches(); line++) {
         body.append(lines.get(line)).append('\n');
       }
-      snippets.add(new Snippet(snippets.size(), fence + 2, body.toString(), expectation));
+      snippets.add(
+          new Snippet(
+              snippets.size(),
+              fence + 2,
+              body.toString(),
+              expectation,
+              releaseOf(marker.group(1))));
       i = line;
     }
     return new Page(page, slugOf(page, bookRoot), snippets);
@@ -245,7 +258,7 @@ final class SnippetExtractor {
                   + "`<!-- verify:reports \"quoted diagnostic\" -->`.")
               .formatted(page.getFileName(), lineNumber, tail));
     }
-    String fragment = diagnostic.group(2);
+    String fragment = diagnostic.group(3);
     if (fragment.strip().length() < MINIMUM_FRAGMENT_LENGTH) {
       throw new IllegalStateException(
           ("%s:%d: the quoted diagnostic \"%s\" is too short to assert anything. Quote at least"
@@ -255,6 +268,14 @@ final class SnippetExtractor {
     return "rejects".equals(diagnostic.group(1))
         ? new Expectation.Rejects(fragment)
         : new Expectation.Reports(fragment);
+  }
+
+  /** The level a diagnostic marker names, as in {@code :rejects@8 "..."}; empty without one. */
+  private static OptionalInt releaseOf(String tail) {
+    var diagnostic = DIAGNOSTIC_TAIL.matcher(tail.strip());
+    return diagnostic.matches() && diagnostic.group(2) != null
+        ? OptionalInt.of(Integer.parseInt(diagnostic.group(2)))
+        : OptionalInt.empty();
   }
 
   /** "effect/path_vresult.md" -> "effect_path_vresult". A legal Java identifier, and unique. */

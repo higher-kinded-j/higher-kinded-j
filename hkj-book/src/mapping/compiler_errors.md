@@ -172,6 +172,12 @@ When the processor cannot write correct code for a spec, it refuses at compile t
 | [`which this companion does not support`](#envelope-generic) | An envelope hierarchy is generic |
 | [`@GenerateErrorEnvelope: … cannot be reached from`](#envelope-cannot-be-reached) | An envelope's type is hidden from its companion's package |
 
+**[Your build's Java level](#java-level)**
+
+| The message says | What it means |
+|---|---|
+| [`this compilation is at Java 8`](#below-java-16) | The build compiles below Java 16, often because it sets no release |
+
 **[At your call site](#at-your-call-site)**
 
 | The message says | What it means |
@@ -3620,6 +3626,35 @@ class OrderTracking {
     record NotFound(String id, ErrorEnvelope<LookupContext> envelope) implements LookupError {}
   }
 }
+```
+~~~
+
+---
+
+## Your build's Java level {#java-level}
+
+### `this compilation is at Java 8, where javac reads a record as a plain class` {#below-java-16}
+
+The build compiles at Java 15 or earlier, whatever JDK runs it, so the processor refuses every `@GenerateMapping` and `@GenerateMerge` in it. A Maven build that sets neither a release nor a source compiles at Java 8.
+
+**Fix.** Compile at Java 25 or later: `<maven.compiler.release>25</maven.compiler.release>` in the POM's properties, or javac's `--release 25`.
+
+```
+@GenerateMapping: this compilation is at Java 8, where javac reads a record as a plain class.
+The processor reads records, and javac reads a compiled record as one only from Java 16. Compile
+at release 25, the release Higher-Kinded-J is built on, with javac's --release 25, Gradle's
+options.release or Maven's maven.compiler.release set to 25.
+```
+
+The rule: [A spec is compiled at the release the library is built on](rules.md#java-level).
+
+~~~admonish example title="A declaration that produces it" collapsible=true
+<!-- verify:rejects@8 "where javac reads a record as a plain class" -->
+```java
+final class Order {}
+final class OrderDto {}
+
+@GenerateMapping interface OrderMapping extends MappingSpec<Order, OrderDto> {}
 ```
 ~~~
 
