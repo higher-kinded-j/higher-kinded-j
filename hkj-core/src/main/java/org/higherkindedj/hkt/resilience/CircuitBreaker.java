@@ -209,6 +209,7 @@ public final class CircuitBreaker {
       new InheritableThreadLocal<>();
 
   private final Object identity = new Object();
+  private final String name;
   private final CircuitBreakerConfig config;
   private final AtomicReference<InternalState> stateRef;
 
@@ -219,7 +220,8 @@ public final class CircuitBreaker {
   private final AtomicLong rejectedCalls = new AtomicLong();
   private final AtomicLong stateTransitions = new AtomicLong();
 
-  private CircuitBreaker(CircuitBreakerConfig config) {
+  private CircuitBreaker(String name, CircuitBreakerConfig config) {
+    this.name = name;
     this.config = config;
     this.stateRef =
         new AtomicReference<>(new InternalState(Status.CLOSED, 0, 0, 0, 0, Instant.now()));
@@ -236,7 +238,27 @@ public final class CircuitBreaker {
    */
   public static CircuitBreaker create(CircuitBreakerConfig config) {
     Objects.requireNonNull(config, "config must not be null");
-    return new CircuitBreaker(config);
+    return new CircuitBreaker("", config);
+  }
+
+  /**
+   * Creates a circuit breaker with the given name and configuration. The name goes in the message
+   * of each {@link CircuitOpenException} it throws, which records no stack trace, so that a
+   * rejection in a log says which breaker made it.
+   *
+   * @param name the breaker's name; must not be null or blank
+   * @param config the configuration; must not be null
+   * @return a new CircuitBreaker
+   * @throws NullPointerException if name or config is null
+   * @throws IllegalArgumentException if name is blank
+   */
+  public static CircuitBreaker create(String name, CircuitBreakerConfig config) {
+    Objects.requireNonNull(name, "name must not be null");
+    Objects.requireNonNull(config, "config must not be null");
+    if (name.isBlank()) {
+      throw new IllegalArgumentException("name must not be blank");
+    }
+    return new CircuitBreaker(name, config);
   }
 
   /**
@@ -245,7 +267,7 @@ public final class CircuitBreaker {
    * @return a new CircuitBreaker with default settings
    */
   public static CircuitBreaker withDefaults() {
-    return new CircuitBreaker(CircuitBreakerConfig.defaults());
+    return new CircuitBreaker("", CircuitBreakerConfig.defaults());
   }
 
   // ===== Protection =====
@@ -476,9 +498,9 @@ public final class CircuitBreaker {
   /** The exception that turns away a call arriving at {@code state}, open or with no probe free. */
   private CircuitOpenException refusal(InternalState state, Instant now) {
     return switch (state.status()) {
-      case HALF_OPEN -> new CircuitOpenException(Status.HALF_OPEN, config.callTimeout());
+      case HALF_OPEN -> new CircuitOpenException(Status.HALF_OPEN, config.callTimeout(), name);
       // A closed circuit turns no call away, so this one found it open
-      case OPEN, CLOSED -> new CircuitOpenException(Status.OPEN, openTimeLeft(state, now));
+      case OPEN, CLOSED -> new CircuitOpenException(Status.OPEN, openTimeLeft(state, now), name);
     };
   }
 

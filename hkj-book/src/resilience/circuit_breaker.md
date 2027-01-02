@@ -71,6 +71,15 @@ stateDiagram-v2
 | **OPEN** | All calls rejected immediately with `CircuitOpenException`. | HALF_OPEN (after open duration expires) |
 | **HALF_OPEN** | A call runs as a probe while running and successful probes are fewer than `successThreshold`. Any other call is rejected with a `CircuitOpenException` whose `status()` is `HALF_OPEN`. | CLOSED (`successThreshold` probes succeed) or OPEN (a probe fails) |
 
+The `CircuitOpenException` a breaker throws records no stack trace. An open breaker turns calls away as fast as they arrive, which is when the service behind it can least afford the cost, and a trace would cost more than the call it stands for. Give each breaker a name, and its rejections carry it in their message, so a log still says which breaker turned a call away:
+
+<!-- verify -->
+```java
+CircuitBreaker shippingBreaker = CircuitBreaker.create("shipping", config);
+
+// A rejection's message: Circuit breaker 'shipping' is OPEN, retry after PT41.2S
+```
+
 ## A Breaker on a Path {#path-native-circuit-breakers}
 
 The lazy Path carriers chain breaker protection directly, with one breaker shared by every call to the dependency:

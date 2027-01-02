@@ -38,11 +38,13 @@ import org.higherkindedj.hkt.vtask.VTask;
  */
 public final class Bulkhead {
 
+  private final String name;
   private final BulkheadConfig config;
   private final Semaphore semaphore;
   private final AtomicInteger waitingCount = new AtomicInteger();
 
-  private Bulkhead(BulkheadConfig config) {
+  private Bulkhead(String name, BulkheadConfig config) {
+    this.name = name;
     this.config = config;
     this.semaphore = new Semaphore(config.maxConcurrent(), config.fairness());
   }
@@ -58,7 +60,27 @@ public final class Bulkhead {
    */
   public static Bulkhead create(BulkheadConfig config) {
     Objects.requireNonNull(config, "config must not be null");
-    return new Bulkhead(config);
+    return new Bulkhead("", config);
+  }
+
+  /**
+   * Creates a bulkhead with the given name and configuration. The name goes in the message of each
+   * {@link BulkheadFullException} it throws, which records no stack trace, so that a rejection in
+   * a log says which bulkhead made it.
+   *
+   * @param name the bulkhead's name; must not be null or blank
+   * @param config the configuration; must not be null
+   * @return a new Bulkhead
+   * @throws NullPointerException if name or config is null
+   * @throws IllegalArgumentException if name is blank
+   */
+  public static Bulkhead create(String name, BulkheadConfig config) {
+    Objects.requireNonNull(name, "name must not be null");
+    Objects.requireNonNull(config, "config must not be null");
+    if (name.isBlank()) {
+      throw new IllegalArgumentException("name must not be blank");
+    }
+    return new Bulkhead(name, config);
   }
 
   /**
@@ -70,7 +92,7 @@ public final class Bulkhead {
    * @throws IllegalArgumentException if maxConcurrent is less than 1
    */
   public static Bulkhead withMaxConcurrent(int maxConcurrent) {
-    return new Bulkhead(BulkheadConfig.builder().maxConcurrent(maxConcurrent).build());
+    return new Bulkhead("", BulkheadConfig.builder().maxConcurrent(maxConcurrent).build());
   }
 
   // ===== Protection =====
@@ -142,15 +164,18 @@ public final class Bulkhead {
         boolean acquired =
             semaphore.tryAcquire(TimeUnit.NANOSECONDS.convert(waitTimeout), TimeUnit.NANOSECONDS);
         if (!acquired) {
-          throw new BulkheadFullException(config.maxConcurrent(), waitingCount.get() - 1);
+          throw new BulkheadFullException(
+              config.maxConcurrent(), waitingCount.get() - 1, name, false);
         }
       } finally {
         waitingCount.decrementAndGet();
       }
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
+      // A cancellation rather than a rejection under load: rare, and with no cause to say where
+      // it came from, so this one keeps its stack trace
       throw InterruptedWaitReports.record(
-          new BulkheadFullException(config.maxConcurrent(), waitingCount.get()));
+          new BulkheadFullException(config.maxConcurrent(), waitingCount.get(), name, true));
     }
   }
 
@@ -172,7 +197,7 @@ public final class Bulkhead {
                 return cur + 1;
               });
       if (observed >= config.maxWait()) {
-        throw new BulkheadFullException(config.maxConcurrent(), observed);
+        throw new BulkheadFullException(config.maxConcurrent(), observed, name, false);
       }
     } else {
       waitingCount.incrementAndGet();
