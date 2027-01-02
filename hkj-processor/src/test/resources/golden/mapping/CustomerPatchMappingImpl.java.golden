@@ -150,7 +150,7 @@ public final class CustomerPatchMappingImpl implements CustomerPatchMapping {
       if (entry.getKey() == null) {
         failures.add(FieldError.of("must not contain a null key"));
       } else if (entry.getValue() == null) {
-        NonEmptyList<FieldError> located = NonEmptyList.of(FieldError.of("must not be null").at(String.valueOf(entry.getKey())));
+        NonEmptyList<FieldError> located = NonEmptyList.of(FieldError.of("must not be null").at(FieldError.segmentOf(entry.getKey())));
         failures.addAll(located.toJavaList());
       }
     }

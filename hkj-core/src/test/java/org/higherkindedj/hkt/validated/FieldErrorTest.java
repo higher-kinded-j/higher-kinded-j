@@ -52,6 +52,32 @@ class FieldErrorTest {
   }
 
   @Nested
+  @DisplayName("segmentOf")
+  class SegmentOf {
+
+    @Test
+    @DisplayName("renders a key by toString(), and an array by its contents")
+    void rendersKeys() {
+      assertThat(FieldError.segmentOf("en")).isEqualTo("en");
+      assertThat(FieldError.segmentOf(List.of("a", "b"))).isEqualTo("[a, b]");
+      assertThat(FieldError.segmentOf(new String[] {"r", null})).isEqualTo("[r, null]");
+      assertThat(FieldError.segmentOf(new String[][] {{"r"}, {"s"}})).isEqualTo("[[r], [s]]");
+      assertThat(FieldError.segmentOf(new int[] {1, 2})).isEqualTo("[1, 2]");
+      assertThat(FieldError.segmentOf(new Object[0])).isEqualTo("[]");
+      assertThat(FieldError.segmentOf(null)).isEqualTo("null");
+    }
+
+    @Test
+    @DisplayName("ends for an array that holds itself")
+    void endsForAnArrayHoldingItself() {
+      Object[] self = {"a", null};
+      self[1] = self;
+
+      assertThat(FieldError.segmentOf(self)).isEqualTo("[a, [...]]");
+    }
+  }
+
+  @Nested
   @DisplayName("Path composition")
   class PathComposition {
 

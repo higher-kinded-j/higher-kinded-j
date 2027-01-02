@@ -483,7 +483,7 @@ matter: it maps build-only whatever its width, derived fields included.
   declared: any `Collection` or `Map` subtype or supertype (`ArrayList`, `Collection`,
   `LinkedHashMap`), raw, wildcard-argument, or a type variable bounded by one. A `@MapKey` map's
   copied values are scanned too, and so is a key that is itself a container, whether the map copies
-  or its values convert: a failure inside it locates under the key's rendering
+  or its values convert: a failure inside it locates under the key's rendering, an array's being its contents
   (`byPath.[a, null].1` in a `Map<List<String>, String>`), a path the value under that key can
   share. A copied map reports in entry order, each key before its value; a map whose values a leaf
   converts reports every key's failures before the values', so an order-sensitive assertion such

@@ -193,7 +193,7 @@ A `Set`, an array, an `Optional` and a `Map` lift like a `List`. Each locates a 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/mapping/StructureBook.java:widened_usage}}
 ```
 
-A domain `Optional` against a plain nullable wire component is the [bridge](#optional-nested-objects) instead. A set has no index or reliable order, so the path names the element by its value. Keys and set elements render by `toString()`, so a dot inside one reads like deeper nesting, and two that render alike share a location, though every error is still reported. `FieldError.path()`, the `segments` array in a 422, keeps each as one segment.
+A domain `Optional` against a plain nullable wire component is the [bridge](#optional-nested-objects) instead. A set has no index or reliable order, so the path names the element by its value. Keys and set elements render by `toString()`, arrays by contents, so a dot inside one reads like deeper nesting, and two that render alike share a location, though every error is still reported. `FieldError.path()`, the `segments` array in a 422, keeps each as one segment.
 
 An array that needs no conversion crosses as a clone. A record compares an array by reference, so a record with an array and no `equals` of its own is not equal to its own round trip.
 

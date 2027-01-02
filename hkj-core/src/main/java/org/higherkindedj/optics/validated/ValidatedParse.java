@@ -102,11 +102,11 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
    * the failing <em>source element's</em> rendering: a bad {@code "nope"} under a field labelled
    * {@code emails} renders as {@code emails.nope: not an email address}. A set has no index, so the
    * thing that identifies an element is its value — the same choice {@link #parseValues(Map)} makes
-   * for keys, and it carries the same caveat: elements are located via {@code toString()}, so in
-   * the RENDERED {@code pathString} an element containing a dot is indistinguishable from deeper
-   * nesting, while the structured {@link FieldError#path()} keeps the whole rendering as one
-   * segment. Elements whose {@code toString()} collides share a rendered location; every failure is
-   * still reported.
+   * for keys, and it carries the same caveat: elements are located via {@link
+   * FieldError#segmentOf}, an array by its contents, so in the RENDERED {@code pathString} an
+   * element containing a dot is indistinguishable from deeper nesting, while the structured {@link
+   * FieldError#path()} keeps the whole rendering as one segment. Elements that render alike share a
+   * rendered location; every failure is still reported.
    *
    * <p>A {@code null} element has no rendering to locate by, and a set holds at most one, so it is
    * an <em>unlocated</em> {@code must not contain a null element} under the component's own label —
@@ -136,7 +136,7 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
         if (parsed.isValid()) {
           values.add(parsed.get());
         } else {
-          addLocated(failures, parsed.getError(), source.toString());
+          addLocated(failures, parsed.getError(), FieldError.segmentOf(source));
         }
       }
     }
@@ -203,11 +203,12 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
    * is an <em>unlocated</em> {@code must not contain a null key} under the component's own label,
    * as a set's {@code null} element is, and the value under it is not parsed.
    *
-   * <p>Keys are located via {@code toString()}. In the RENDERED {@code pathString} a key containing
-   * a dot is therefore indistinguishable from deeper nesting ({@code attributes.en.gb} could be key
-   * {@code en.gb} or key {@code en} nesting {@code gb}); the structured {@link FieldError#path()}
-   * list stays exact, with the whole key as one segment. Distinct keys whose {@code toString()}
-   * collide share a rendered location, but every error is still reported.
+   * <p>Keys are located via {@link FieldError#segmentOf}: a key's {@code toString()}, or, for an
+   * array, its contents. In the RENDERED {@code pathString} a key containing a dot is therefore
+   * indistinguishable from deeper nesting ({@code attributes.en.gb} could be key {@code en.gb} or
+   * key {@code en} nesting {@code gb}); the structured {@link FieldError#path()} list stays exact,
+   * with the whole key as one segment. Distinct keys that render alike share a rendered location,
+   * but every error is still reported.
    *
    * @param sources the wire values by key, any key or value of which may be null; the map itself
    *     must not be null — a null <em>value</em> is a located {@code must not be null} under its
@@ -237,13 +238,13 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
       if (key == null) {
         failures.add(nullKey());
       } else if (source == null) {
-        failures.add(FieldError.of("must not be null").at(key.toString()));
+        failures.add(FieldError.of("must not be null").at(FieldError.segmentOf(key)));
       } else {
         Validated<NonEmptyList<FieldError>, A> parsed = parse(source);
         if (parsed.isValid()) {
           values.add(parsed.get());
         } else {
-          addLocated(failures, parsed.getError(), key.toString());
+          addLocated(failures, parsed.getError(), FieldError.segmentOf(key));
         }
       }
     }
@@ -263,7 +264,7 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
    * failing <em>source</em> key's rendering, so a bad key {@code en_GB} under a field labelled
    * {@code attributes} renders as {@code attributes.en_GB: not a locale}. Locating by the source
    * key (not the parsed one) means the location names what the caller sent, and it carries the same
-   * {@code toString()} caveat {@link #parseValues(Map)} documents. Entry order is preserved.
+   * rendering caveat {@link #parseValues(Map)} documents. Entry order is preserved.
    *
    * <p>Two source keys that parse to <b>equal</b> domain keys are a located failure, not a silent
    * collapse: a map holds one entry per key, so the second entry would be dropped along with its
@@ -299,12 +300,12 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
       Validated<NonEmptyList<FieldError>, A> parsedKey = parse(source);
       int reported = failures.size();
       if (!parsedKey.isValid()) {
-        addLocated(failures, parsedKey.getError(), source.toString());
+        addLocated(failures, parsedKey.getError(), FieldError.segmentOf(source));
       } else if (!claimed.add(parsedKey.get())) {
         failures.add(collision(source));
       }
       if (value == null) {
-        failures.add(FieldError.of("must not be null").at(source.toString()));
+        failures.add(FieldError.of("must not be null").at(FieldError.segmentOf(source)));
       } else if (failures.size() == reported) {
         values.put(parsedKey.get(), value);
       }
@@ -357,12 +358,12 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
               : valueParse.parse(rawValue);
       int reported = failures.size();
       if (!parsedKey.isValid()) {
-        addLocated(failures, parsedKey.getError(), source.toString());
+        addLocated(failures, parsedKey.getError(), FieldError.segmentOf(source));
       } else if (!claimed.add(parsedKey.get())) {
         failures.add(collision(source));
       }
       if (!parsedValue.isValid()) {
-        addLocated(failures, parsedValue.getError(), source.toString());
+        addLocated(failures, parsedValue.getError(), FieldError.segmentOf(source));
       }
       if (failures.size() == reported) {
         values.put(parsedKey.get(), parsedValue.get());
@@ -390,7 +391,7 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
    * was fixed and the map resubmitted - two round trips where accumulation promises one.
    */
   private static FieldError collision(Object sourceKey) {
-    return FieldError.of("duplicates an earlier key").at(sourceKey.toString());
+    return FieldError.of("duplicates an earlier key").at(FieldError.segmentOf(sourceKey));
   }
 
   /**

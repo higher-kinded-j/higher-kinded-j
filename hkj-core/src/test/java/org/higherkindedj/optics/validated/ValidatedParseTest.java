@@ -134,6 +134,39 @@ class ValidatedParseTest {
           List.of("first", "second", "first", "second"));
     }
 
+    @Test
+    @DisplayName("an array key or element is located by its contents")
+    void arrayKeysAndElements() {
+      ValidatedParse<String[], Integer> failing =
+          ValidatedParse.of(raw -> Validated.invalidNel(FieldError.of("bad")));
+      ValidatedParse<String[], String> alike = ValidatedParse.of(raw -> Validated.validNel("same"));
+      String[] key = {"r", "1"};
+      Map<String[], String> map = Map.of(key, "v");
+      Map<String[], String> nullValue = new LinkedHashMap<>();
+      nullValue.put(key, null);
+      Map<String[], String> twoAlike = new LinkedHashMap<>();
+      twoAlike.put(new String[] {"a"}, "1");
+      twoAlike.put(new String[] {"b"}, "2");
+      List<String> located = List.of("[r, 1]: bad");
+
+      assertThat(errors(failing.parseAll(Set.<String[]>of(key)))).isEqualTo(located);
+      assertThat(errors(failing.parseKeys(map))).isEqualTo(located);
+      assertThat(errors(failing.parseEntries(map, ValidatedParse.of(Validated::validNel))))
+          .isEqualTo(located);
+      assertThat(errors(FAILING.parseValues(Map.of(key, "v"))))
+          .containsExactly("[r, 1]: first", "[r, 1]: second");
+      assertThat(errors(FAILING.parseValues(nullValue)))
+          .containsExactly("[r, 1]: must not be null");
+      assertThat(errors(alike.parseKeys(nullValue))).containsExactly("[r, 1]: must not be null");
+      assertThat(errors(alike.parseKeys(twoAlike)))
+          .containsExactly("[b]: duplicates an earlier key");
+    }
+
+    private static List<String> errors(Validated<NonEmptyList<FieldError>, ?> parsed) {
+      assertThatValidated(parsed).isInvalid();
+      return parsed.getError().toJavaList().stream().map(FieldError::toString).toList();
+    }
+
     private static void assertReportsAll(
         Validated<NonEmptyList<FieldError>, ?> parsed,
         IntFunction<String> location,
