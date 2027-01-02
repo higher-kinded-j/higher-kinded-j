@@ -328,7 +328,7 @@ public class PortfolioRiskExample {
     // Imperative equivalent (~30 lines):
     // double total = 0;
     // if (portfolio.status() instanceof Either.Right<?,?> r) {
-    //     if (portfolio.risk() instanceof Validated.Valid<?,?> v) {
+    //     if (portfolio.risk() instanceof Valid<?,?> v) {
     //         for (AssetClass ac : portfolio.holdings()) {
     //             for (Position pos : ac.positions()) {
     //                 if (pos.livePrice() instanceof Either.Right<?,?> pr) {

@@ -37,7 +37,7 @@ class VTaskContextResilienceTest {
 
       VTaskContext<String> context = VTaskContext.pure("success").withRetry(policy);
 
-      Try<String> result = context.run();
+      Try<String> result = context.runSafe();
       assertThat(result.isSuccess()).isTrue();
       assertThat(result.orElse(null)).isEqualTo("success");
     }
@@ -58,7 +58,7 @@ class VTaskContextResilienceTest {
                   })
               .withRetry(policy);
 
-      Try<String> result = context.run();
+      Try<String> result = context.runSafe();
       assertThat(result.isSuccess()).isTrue();
       assertThat(result.orElse(null)).isEqualTo("recovered");
       assertThat(attempts.get()).isEqualTo(3);
@@ -76,7 +76,7 @@ class VTaskContextResilienceTest {
                   })
               .withRetry(policy);
 
-      Try<String> result = context.run();
+      Try<String> result = context.runSafe();
       assertThat(result.isFailure()).isTrue();
       assertThat(((Try.Failure<String>) result).cause())
           .isInstanceOf(RetryExhaustedException.class)
@@ -134,7 +134,7 @@ class VTaskContextResilienceTest {
               .withRetry(policy);
 
       assertThat(executed).isFalse();
-      context.run();
+      context.runSafe();
       assertThat(executed).isTrue();
     }
   }
@@ -155,7 +155,7 @@ class VTaskContextResilienceTest {
 
       VTaskContext<String> context = VTaskContext.pure("hello").withCircuitBreaker(cb);
 
-      Try<String> result = context.run();
+      Try<String> result = context.runSafe();
       assertThat(result.isSuccess()).isTrue();
       assertThat(result.orElse(null)).isEqualTo("hello");
     }
@@ -177,13 +177,13 @@ class VTaskContextResilienceTest {
                   throw new RuntimeException("fail");
                 })
             .withCircuitBreaker(cb)
-            .run();
+            .runSafe();
       }
 
       // Circuit should now be open
       VTaskContext<String> context = VTaskContext.pure("should not reach").withCircuitBreaker(cb);
 
-      Try<String> result = context.run();
+      Try<String> result = context.runSafe();
       assertThat(result.isFailure()).isTrue();
       assertThat(((Try.Failure<String>) result).cause()).isInstanceOf(CircuitOpenException.class);
     }
@@ -204,7 +204,7 @@ class VTaskContextResilienceTest {
                 throw new RuntimeException("trip");
               })
           .withCircuitBreaker(cb)
-          .run();
+          .runSafe();
 
       VTaskContext<String> context = VTaskContext.pure("value").withCircuitBreaker(cb);
 
@@ -221,7 +221,7 @@ class VTaskContextResilienceTest {
               .build();
       CircuitBreaker cb = CircuitBreaker.create(config);
 
-      VTaskContext.pure("ok").withCircuitBreaker(cb).run();
+      VTaskContext.pure("ok").withCircuitBreaker(cb).runSafe();
 
       assertThat(cb.currentStatus()).isEqualTo(CircuitBreaker.Status.CLOSED);
     }
@@ -238,7 +238,7 @@ class VTaskContextResilienceTest {
 
       VTaskContext<String> context = VTaskContext.pure("ok").withBulkhead(bh);
 
-      Try<String> result = context.run();
+      Try<String> result = context.runSafe();
       assertThat(result.isSuccess()).isTrue();
       assertThat(result.orElse(null)).isEqualTo("ok");
     }
@@ -268,7 +268,7 @@ class VTaskContextResilienceTest {
                   })
               .withBulkhead(bh);
 
-      Try<String> failResult = failing.run();
+      Try<String> failResult = failing.runSafe();
       assertThat(failResult.isFailure()).isTrue();
 
       // Permit should still be available
@@ -315,7 +315,7 @@ class VTaskContextResilienceTest {
               .withRetry(policy)
               .withCircuitBreaker(cb);
 
-      Try<String> result = context.run();
+      Try<String> result = context.runSafe();
       assertThat(result.isSuccess()).isTrue();
       assertThat(result.orElse(null)).isEqualTo("success");
     }
@@ -404,7 +404,7 @@ class VTaskContextResilienceTest {
       VTaskContext<String> context =
           VTaskContext.pure("resilient").withRetry(policy).withCircuitBreaker(cb).withBulkhead(bh);
 
-      Try<String> result = context.run();
+      Try<String> result = context.runSafe();
       assertThat(result.isSuccess()).isTrue();
       assertThat(result.orElse(null)).isEqualTo("resilient");
     }

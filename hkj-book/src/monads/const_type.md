@@ -105,7 +105,7 @@ An `Applicative`'s `of` must give a value with nothing in it, and its `ap` must 
 
 The library uses the same idea in two places:
 
-- A [traversal's `foldMap`](../optics/folds.md#step-4-aggregation-with-foldmap-and-monoids), and the `getAll` and `exists` built on it, run the traversal in a constant functor. A Focus path's `foldMap` uses this `Const`; a plain `Traversal`'s fold uses the optics module's own copy of it, which behaves the same.
+- A [traversal's `foldMap`](../optics/folds.md#step-4-aggregation-with-foldmap-and-monoids), and the `getAll` and `exists` built on it, run the traversal in a constant functor, and so do a Focus path's. They use the optics module's own copy of this `Const`, which behaves the same.
 - [Free Applicative](free_applicative.md#reading-a-program-before-it-runs) analyses a program the same way, with an interpreter that gives each instruction's SKU in a `Const`.
 
 The idea also explains a lens. A lens written once for any `Functor`, in the van Laarhoven style, reads its focus when it runs in `Const`, and sets it when it runs in `Id`. A lens's `modifyF` run in `Const` gives the focus and rebuilds nothing.

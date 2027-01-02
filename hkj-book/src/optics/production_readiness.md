@@ -46,7 +46,7 @@ For a single update on a small record, the cost is unlikely to matter. For tight
 
 ### `modifyF` and effect handlers
 
-`modifyF(f, source, applicative)` threads the results of `f` through the supplied `Applicative`. The cost is one call to `f` per focused element, plus whatever the applicative's `ap` and `pure` do. `Validated` accumulates every error and `Either` keeps only the first, but most traversals call `f` on every element for either: the choice shapes the answer, not the cost. `Traversals.forList()` is an exception, and stops at `Either`'s first error.
+`modifyF(f, source, applicative)` threads the results of `f` through the supplied `Applicative`. The cost is one call to `f` per focused element, plus whatever the applicative's `ap` and `pure` do. `Validated` calls `f` on every element and accumulates every error. `Either` keeps only the first, and `f` does not run on the elements after it. When nothing fails, both cost the same calls. [`modifyAllEither`](fluent_api.md#every-element-first-error-only) is an exception, and checks every element.
 
 ### Traversal allocation {#traversal-allocation}
 

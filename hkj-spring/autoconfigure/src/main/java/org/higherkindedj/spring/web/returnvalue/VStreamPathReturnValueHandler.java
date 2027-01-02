@@ -246,7 +246,7 @@ public class VStreamPathReturnValueHandler
                 } catch (Exception e) {
                   log.error("Failed to write timeout response", e);
                 }
-                recordError(() -> "timeout", 0);
+                recordError("timeout", 0);
               }
               // Settle the DeferredResult so Spring does not dispatch an
               // AsyncRequestTimeoutException onto the committed response.
@@ -343,7 +343,7 @@ public class VStreamPathReturnValueHandler
                     log.debug("SSE client disconnected after {} elements", elementCount.get());
                     afterWriter(
                         output, () -> recordAborted("ClientDisconnected", elementCount.get()));
-                    deferredResult.setResult(null);
+                    settle(() -> deferredResult.setResult(null));
                   } catch (Throwable e) {
                     if (outcomeRecorded) {
                       // The stream succeeded and was answered: only ending its request failed
@@ -354,7 +354,7 @@ public class VStreamPathReturnValueHandler
                       log.debug("SSE client disconnected after {} elements", elementCount.get());
                       afterWriter(
                           output, () -> recordAborted("ClientDisconnected", elementCount.get()));
-                      deferredResult.setResult(null);
+                      settle(() -> deferredResult.setResult(null));
                       return;
                     }
                     if (output != null && output.failure() != null) {
@@ -365,8 +365,8 @@ public class VStreamPathReturnValueHandler
                           output,
                           () -> {
                             recordError(
-                                () -> OutcomeRecorder.errorType(writerFailure), elementCount.get());
-                            deferredResult.setResult(null);
+                                OutcomeRecorder.errorType(writerFailure), elementCount.get());
+                            settle(() -> deferredResult.setResult(null));
                           });
                       return;
                     }
@@ -398,7 +398,7 @@ public class VStreamPathReturnValueHandler
                         // Closed first: the shutdown waits only until the request is settled, then
                         // closes the beans that a finaliser may use
                         closeRest(unread);
-                        deferredResult.setResult(null);
+                        settle(() -> deferredResult.setResult(null));
                       } else if (committed) {
                         // Mid-stream failure on an already-open SSE stream → error event. The
                         // status has already been sent, so the failure stays at ERROR with its
@@ -408,13 +408,13 @@ public class VStreamPathReturnValueHandler
                           afterWriter(output, () -> reportStopped(true, elementCount.get(), e));
                           return;
                         }
-                        recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
+                        recordError(OutcomeRecorder.errorType(e), elementCount.get());
                         outcomeRecorded = true;
                         deferredResult.setResult(null);
                       } else {
                         // First-pull failure on an uncommitted response we own → failure status.
                         // Settle normally so Spring's async error dispatch does not reset the body.
-                        recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
+                        recordError(OutcomeRecorder.errorType(e), elementCount.get());
                         outcomeRecorded = true;
                         int status =
                             FailureLog.failed(
@@ -425,9 +425,11 @@ public class VStreamPathReturnValueHandler
                     } catch (ClientDisconnectedException disconnected) {
                       afterWriter(
                           output, () -> recordAborted("ClientDisconnected", elementCount.get()));
-                      deferredResult.setResult(null);
+                      settle(() -> deferredResult.setResult(null));
                     } catch (Throwable writeError) {
-                      log.error("Failed to write error response", writeError);
+                      if (!SecurityRefusal.is(writeError)) {
+                        log.error("Failed to write error response", writeError);
+                      }
                       if (output != null) {
                         output.abort();
                       }
@@ -436,9 +438,9 @@ public class VStreamPathReturnValueHandler
                           output,
                           () -> {
                             if (unrecorded) {
-                              recordError(() -> OutcomeRecorder.errorType(e), elementCount.get());
+                              recordError(OutcomeRecorder.errorType(e), elementCount.get());
                             }
-                            deferredResult.setErrorResult(e);
+                            settle(() -> deferredResult.setErrorResult(e));
                           });
                     }
                   } finally {
@@ -739,6 +741,20 @@ public class VStreamPathReturnValueHandler
     }
   }
 
+  /**
+   * Settles the request of a stream that did not complete. A container that has taken the request
+   * over refuses: Tomcat does once a write to a client that has gone has failed, and then ends the
+   * request itself. So a refusal is logged at DEBUG, and goes no further.
+   */
+  private static void settle(Runnable settling) {
+    try {
+      settling.run();
+    } catch (RuntimeException refused) {
+      log.debug(
+          "A VStreamPath's request was not settled, as its container has taken it over", refused);
+    }
+  }
+
   private static void afterWriter(@Nullable SseWriter output, Runnable action) {
     if (output == null) {
       action.run();
@@ -797,11 +813,10 @@ public class VStreamPathReturnValueHandler
         });
   }
 
-  /** Names the error as it records it, so that a failure to name it goes no further either. */
-  private void recordError(Supplier<String> errorType, long elements) {
+  private void recordError(String errorType, long elements) {
     outcomes.recording(
         metrics -> {
-          metrics.recordVStreamError(errorType.get());
+          metrics.recordVStreamError(errorType);
           metrics.recordVStreamElements(elements);
         });
   }

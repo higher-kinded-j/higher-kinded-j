@@ -202,6 +202,96 @@ class ClassFileReprocessingTest {
 
               @GenerateTraversals
               public record Bridged(List<Bridged> children) implements HasChildren {}
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.Explicit",
+              """
+              package com.example;
+
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateTraversals;
+              import org.jspecify.annotations.Nullable;
+
+              @GenerateTraversals
+              public record Explicit(List<Explicit> children) implements HasChildren {
+                @Override
+                public List<@Nullable Explicit> children() {
+                  return children;
+                }
+              }
+              """));
+
+  /**
+   * Mappings between records that implement a generic interface, so each record's class file holds
+   * a bridge method of its accessor's name. The second converts the values of a map, whose keys the
+   * processor reads off the accessor.
+   */
+  private static final List<JavaFileObject> BRIDGED_MAPPING =
+      List.of(
+          JavaFileObjects.forSourceString(
+              "com.example.Keyed",
+              """
+              package com.example;
+
+              public interface Keyed<K> {
+                K key();
+              }
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.KeyedDomain",
+              """
+              package com.example;
+
+              public record KeyedDomain(String key) implements Keyed<String> {}
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.KeyedDto",
+              """
+              package com.example;
+
+              public record KeyedDto(String key) implements Keyed<String> {}
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.KeyedMapping",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+
+              @GenerateMapping
+              public interface KeyedMapping extends MappingSpec<KeyedDomain, KeyedDto> {}
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.KeyedMapDomain",
+              """
+              package com.example;
+
+              import java.util.Map;
+
+              public record KeyedMapDomain(Map<String, KeyedDomain> key)
+                  implements Keyed<Map<String, KeyedDomain>> {}
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.KeyedMapDto",
+              """
+              package com.example;
+
+              import java.util.Map;
+
+              public record KeyedMapDto(Map<String, KeyedDto> key)
+                  implements Keyed<Map<String, KeyedDto>> {}
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.KeyedMapMapping",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+
+              @GenerateMapping
+              public interface KeyedMapMapping extends MappingSpec<KeyedMapDomain, KeyedMapDto> {}
               """));
 
   private static final JavaFileObject ISO =
@@ -740,6 +830,7 @@ class ClassFileReprocessingTest {
   static Stream<Arguments> generatorsWritingNoParameterName() {
     return Stream.of(
         arguments("@GenerateMapping, every golden case", MappingGoldenFileTest.fixtures()),
+        arguments("@GenerateMapping, records behind a bridge method", BRIDGED_MAPPING),
         arguments("@GenerateIsos", List.of(ISO)),
         arguments("@GenerateTraversals, nullable containers", NULLABLE_TRAVERSALS),
         arguments("@GenerateTraversals, a list of itself behind a bridge method", BRIDGED_TREE),
@@ -821,6 +912,73 @@ class ClassFileReprocessingTest {
     assertThat(fromClassFiles.generated().get("com/example/BranchTraversals.java"))
         .contains("children()")
         .doesNotContain("childrenNested");
+  }
+
+  @Test
+  @DisplayName("a mapping reads the null elements a dependency's accessor declares behind a bridge")
+  void aMappingReadsNullElementsBehindADependencysBridge() throws Exception {
+    Path library =
+        Reprocessing.unprocessed(
+            tmp.resolve("library"),
+            List.of(
+                JavaFileObjects.forSourceString(
+                    "lib.Holder",
+                    """
+                    package lib;
+
+                    public interface Holder<T> {
+                      T value();
+                    }
+                    """),
+                JavaFileObjects.forSourceString(
+                    "lib.Scores",
+                    """
+                    package lib;
+
+                    import java.util.List;
+                    import org.jspecify.annotations.Nullable;
+
+                    public record Scores(List<Integer> value) implements Holder<List<Integer>> {
+                      @Override
+                      public List<@Nullable Integer> value() {
+                        return value;
+                      }
+                    }
+                    """)));
+
+    Run run =
+        Reprocessing.fromSource(
+            tmp.resolve("build"),
+            List.of(library),
+            List.of(
+                JavaFileObjects.forSourceString(
+                    "com.example.ScoresMapping",
+                    """
+                    package com.example;
+
+                    import java.util.List;
+                    import lib.Scores;
+                    import org.higherkindedj.optics.annotations.GenerateMapping;
+                    import org.higherkindedj.optics.annotations.MappingSpec;
+                    import org.higherkindedj.optics.validated.StandardCodecs;
+                    import org.higherkindedj.optics.validated.ValidatedPrism;
+
+                    record ScoresDto(List<String> value) {}
+
+                    @GenerateMapping
+                    interface ScoresMapping extends MappingSpec<Scores, ScoresDto> {
+                      default ValidatedPrism<String, Integer> value() {
+                        return StandardCodecs.intFromString();
+                      }
+                    }
+                    """)),
+            PARAMETERS,
+            List::of);
+
+    assertThat(run.succeeded()).isFalse();
+    assertThat(run.diagnostics())
+        .singleElement(InstanceOfAssertFactories.STRING)
+        .contains("'Scores.value()', which declares its elements @Nullable");
   }
 
   /** Each generator's annotation, the sources it generates from, and the class it writes. */

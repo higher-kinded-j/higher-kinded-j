@@ -7,16 +7,12 @@
 
 ## BoundSet
 
-**Definition:** A generated container holding `Bound` instances for each effect algebra in a composition. Each `Bound` provides smart constructors that automatically inject operations into the correct position in the composed `EitherF` chain. Obtained by constructing the generated `*Support.BoundSet`, whose components are each algebra's `Bound` at the composed witness.
+**Definition:** A generated container holding `Bound` instances for each effect algebra in a composition. Each `Bound` provides smart constructors that automatically inject operations into the correct position in the composed `EitherF` chain. Obtained from the generated `*Support.boundSet()`. Its components are each algebra's `Bound` at the composed witness.
 
 **Example:**
 <!-- verify -->
 ```java
-var functor = AppEffectsSupport.functor(
-    ConsoleOpFunctor.instance(), DbOpFunctor.instance());
-var bounds = new AppEffectsSupport.BoundSet(
-    ConsoleOpOps.boundTo(AppEffectsSupport.injectConsole(), functor),
-    DbOpOps.boundTo(AppEffectsSupport.injectDb(), functor));
+var bounds = AppEffectsSupport.boundSet();
 
 var console = bounds.console();  // ConsoleOp, bound to the composed witness
 var db = bounds.db();            // DbOp, bound to the same one
@@ -54,7 +50,7 @@ var program =
 public record AppEffects(
     Class<ConsoleOp<?>> console,
     Class<DbOp<?>> db) {}
-// Generates: AppEffectsSupport with typed injectConsole()/injectDb(), functor(...), BoundSet
+// Generates: AppEffectsSupport with typed injectConsole()/injectDb(), functor(), boundSet()
 ```
 
 **Related:** [EitherF](#eitherf), [Inject](#inject), [BoundSet](#boundset)
@@ -139,21 +135,9 @@ IO<User> loadUser(String id) {
 public sealed interface ConsoleOp<A>
     permits ConsoleOp.ReadLine, ConsoleOp.PrintLine {
 
-  <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f);
+  record ReadLine<A>(Function<String, A> k) implements ConsoleOp<A> {}
 
-  record ReadLine<A>(Function<String, A> k) implements ConsoleOp<A> {
-    @Override
-    public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
-      return new ReadLine<>(k.andThen(f));
-    }
-  }
-
-  record PrintLine<A>(String message, Function<Unit, A> k) implements ConsoleOp<A> {
-    @Override
-    public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
-      return new PrintLine<>(message, k.andThen(f));
-    }
-  }
+  record PrintLine<A>(String message, Function<Unit, A> k) implements ConsoleOp<A> {}
 }
 ```
 
@@ -252,7 +236,7 @@ EitherPath<AppError, Report> report =
 |---|---|
 | `*Kind` | HKT marker + Witness |
 | `*KindHelper` | widen/narrow conversions |
-| `*Functor` | Functor instance (delegates to `mapK`) |
+| `*Functor` | Functor instance (calls `mapK` where declared) |
 | `*Ops` | Smart constructors + `Bound` inner class |
 | `*Interpreter` | Abstract interpreter skeleton |
 
@@ -499,19 +483,19 @@ int value = answer.get();
 
 ## mapK
 
-**Definition:** A method on each effect algebra record that composes the continuation function with a new transformation. The generated Functor delegates to `mapK` rather than using unsafe casts. Analogous to `Stream.map` but applied to a single instruction rather than a collection.
+**Definition:** An optional method on each effect algebra record that maps a function over the operation's result. Without it, the generated Functor maps a component that is `A`, or a `Function` that returns `A`. Declare `mapK` where a record holds `A` in another type, such as `List<A>`, and the Functor calls it. Analogous to `Stream.map`, but for a single instruction rather than a collection.
 
 **Example:**
 ```java
-record ReadLine<A>(Function<String, A> k) implements ConsoleOp<A> {
+record Choose<A>(List<A> answers) implements MenuOp<A> {
   @Override
-  public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
-    return new ReadLine<>(k.andThen(f));  // Compose continuations
+  public <B> MenuOp<B> mapK(Function<? super A, ? extends B> f) {
+    return new Choose<>(answers.stream().<B>map(f).toList());  // Map each answer
   }
 }
 ```
 
-**Why It Matters:** Enables the generated Functor to map over instructions without cast-through. Each record knows how to transform its own continuation, keeping type safety throughout the chain.
+**Why It Matters:** Most algebras need no `mapK`. Where one does, the build refuses the record until you declare it.
 
 **Related:** [Effect Algebra](#effect-algebra), [Continuation-Passing Style](#continuation-passing-style-cps)
 

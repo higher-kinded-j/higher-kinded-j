@@ -40,6 +40,8 @@ import org.higherkindedj.optics.validated.ValidatedPrism;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 @DisplayName("MappingProcessor - @GenerateMapping")
 class MappingProcessorTest {
@@ -9424,6 +9426,64 @@ class MappingProcessorTest {
       assertThat(unbound).hadErrorCount(2);
       assertThat(unbound).hadErrorContaining("type parameter 'U' of 'OddMapping' is named by");
       assertThat(unbound).hadErrorContaining("Remove 'U' from 'OddMapping'");
+    }
+
+    @ParameterizedTest(name = "{0}, nested in Outer{1}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            OddMapping extends MappingSpec<Page<In>, PageDto<In>>              | <T>
+            OddMapping<S> extends MappingSpec<Pair<S, In>, PairDto<S, In>>     | <T>
+            OddMapping extends MappingSpec<Page<List<In>>, PageDto<List<In>>>  | <T>
+            OddMapping<T> extends MappingSpec<Pair<T, In>, PairDto<T, In>>     | <T extends Number>
+            """)
+    @DisplayName("a spec cannot name a type parameter of the class it is nested in")
+    void aSpecCannotNameATypeParameterOfTheClassItIsNestedIn(String header, String variables) {
+      Compilation compilation =
+          compile(PAGE, PAGE_DTO, PAIR, PAIR_DTO, outerHolding(variables, header));
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "'OddMapping' names the type parameter 'T' of 'Outer', the class it is nested in.");
+      assertThat(compilation)
+          .hadErrorContaining("Write the inner class with a type argument for 'Outer'");
+    }
+
+    @ParameterizedTest(name = "{0}, nested in Outer{1}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            OddMapping extends MappingSpec<Page<Outer<String>.In>, PageDto<Outer<String>.In>>    | <T>
+            OddMapping<S> extends MappingSpec<Pair<S, Outer<S>.In>, PairDto<S, Outer<S>.In>>     | <T>
+            OddMapping<S extends Outer<String>.In> extends MappingSpec<Page<S>, PageDto<S>>      | <T>
+            OddMapping<T extends Integer> extends MappingSpec<Pair<T, In>, PairDto<T, In>>       | <T extends Number>
+            """)
+    @DisplayName("a spec nested in a generic class can write out that class's type argument")
+    void aSpecNestedInAGenericClassCanWriteOutItsTypeArgument(String header, String variables) {
+      assertThat(compile(PAGE, PAGE_DTO, PAIR, PAIR_DTO, outerHolding(variables, header)))
+          .succeeded();
+    }
+
+    private JavaFileObject outerHolding(String variables, String header) {
+      return JavaFileObjects.forSourceString(
+          "com.example.Outer",
+          """
+          package com.example;
+
+          import java.util.List;
+          import org.higherkindedj.optics.annotations.GenerateMapping;
+          import org.higherkindedj.optics.annotations.MappingSpec;
+
+          public class Outer%s {
+            public class In {}
+
+            @GenerateMapping
+            public interface %s {}
+          }
+          """
+              .formatted(variables, header));
     }
 
     @Test

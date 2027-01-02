@@ -62,7 +62,10 @@ public class FoldProcessor extends AbstractProcessor {
   public FoldProcessor() {}
 
   /** The records waiting for a type a later round brings (see {@link WaitingOptics}). */
-  private final WaitingOptics waiting = new WaitingOptics(GenerateFolds.class);
+  private final WaitingOptics waiting =
+      // Every component is asked whether it is an Iterable, and one that is, for its whole
+      // hierarchy; one that is not has had it all read by then.
+      new WaitingOptics(GenerateFolds.class, component -> true, Set.of());
 
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
@@ -255,7 +258,7 @@ public class FoldProcessor extends AbstractProcessor {
                     processingEnv.getElementUtils(),
                     written,
                     recordElement.getTypeParameters(),
-                    Stream.of(component.getAccessor())))
+                    Stream.of(ProcessorUtils.accessorOf(component))))
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
             .addSuperinterface(foldTypeName)
             .addMethod(foldMap.build());

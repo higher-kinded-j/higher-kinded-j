@@ -253,7 +253,7 @@ public class Tutorial07_RealWorld_Solution {
           return Either.right(user);
         };
 
-    // Solution: This code is already implemented in the tutorial file
+    // Solution: Validate eitherUser using validateUser
     Maybe<User> maybeUser = findUser.apply("user1");
     Either<String, User> eitherUser =
         maybeUser.isJust() ? Either.right(maybeUser.get()) : Either.left("User not found");

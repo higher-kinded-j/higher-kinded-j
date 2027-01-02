@@ -107,20 +107,28 @@ signature, and sorted), so repeated builds produce byte-identical sources.
 | `EitherPath<E, T>` | `Right(body)` on 2xx, `Left(decoded)` on a 4xx/5xx envelope | Eager: the call runs when the method is invoked. |
 | `VTaskPath<Either<E, T>>` | the same `Either`, deferred on a virtual thread | Lazy: layer `timeout` / `withCircuitBreaker` on the returned path before running it. For retry, see [Retrying What Is Safe to Repeat](#retrying-what-is-safe-to-repeat). |
 | `MaybePath<T>` | `Just(body)` on 2xx, `Nothing` on 404 or empty body | Other failures propagate as the original exception. |
+| `EitherPath<E, Maybe<T>>`, `VTaskPath<Either<E, Maybe<T>>>` | `Right(Just(body))` on 2xx, `Right(Nothing)` on 404 or empty body, `Left(decoded)` on any other 4xx/5xx | For a lookup that can also fail with a typed error. The 404 is not decoded, unless the method has an `@OnStatus(404)`, which makes it a `Left`. A `Maybe<Unit>` holds `Unit.INSTANCE` on 2xx, whatever the body. |
 | `EitherPath<E, Unit>`, `VTaskPath<Either<E, Unit>>` | `Right(Unit.INSTANCE)` on 2xx, whatever the body | For an endpoint that sends no body. The native method returns `ResponseEntity<Void>`; declaring `Void`, or a wildcard or type variable bounded by `Void`, is a compile error. |
 | `MaybePath<Unit>` | `Just(Unit.INSTANCE)` on 2xx, whatever the body, `Nothing` on 404 | For an endpoint that sends no body and may answer 404. |
 | `EitherPath<Unit, T>`, `VTaskPath<Either<Unit, T>>` | `Left(Unit.INSTANCE)` on a 4xx/5xx, whatever the body | For an endpoint whose errors carry nothing, with the default decoder. Declaring `Void` as the error type, or in an `@OnStatus`, is a compile error. |
 
-A `Right` always holds a value, so `EitherPath<E, T>` and `VTaskPath<Either<E, T>>` refuse a 2xx
-response with no body: it propagates as an `EmptyResponseBodyException`, a `RestClientException`
+A `Right` always holds a value, so where `T` is not a `Maybe`, `EitherPath<E, T>` and
+`VTaskPath<Either<E, T>>` refuse a 2xx response with no body: it propagates as an `EmptyResponseBodyException`, a `RestClientException`
 that carries the response's status and headers. The request has already been made by then, so
 exclude that type from a retry policy that retries every throwable.
 
-A transport failure that reports an interrupt, such as a cancelled call, is not a typed error
-either: a `VTaskPath` method fails with an `InterruptedException` whose cause is the client's
-exception, so `handleError` and the other recoveries let it through. `unsafeRun()` wraps that in a
-`VTaskExecutionException`; `runSafe()` holds the `InterruptedException` itself. A timeout's
-`InterruptedIOException` subclass stays an ordinary failure.
+Changing a method's `T` to `Maybe<T>` turns its 404 from a `Left` into `Nothing`, even where a
+variant of the error type declares 404 with `@ErrorStatus`, or `hkj.client.status-error-mappings`
+maps it. Only an `@OnStatus(404)` on the method keeps the `Left`.
+
+A cancelled call is not a typed error either: a `VTaskPath` method fails with an
+`InterruptedException` whose cause is the client's exception, so `handleError` and the other
+recoveries let it through. A call counts as cancelled when it fails with the thread's interrupt
+status set, whatever the request factory threw, or with an exception that reports an interrupt. A
+`withRetry` copy's retry that an interrupt stops counts too, and its `RetryExhaustedException` is
+then the cause. `unsafeRun()` wraps the interrupt in a `VTaskExecutionException`; `runSafe()` holds
+the `InterruptedException` itself. A timeout's `InterruptedIOException` subclass stays an ordinary
+failure.
 
 The runtime translators live in `HkjClientExchange`:
 
@@ -131,11 +139,15 @@ HkjClientExchange.maybe(Supplier<ResponseEntity<T>>) → MaybePath<T>
 HkjClientExchange.eitherUnit(Supplier<? extends ResponseEntity<?>>, ResponseErrorDecoder<E>) → EitherPath<E, Unit>
 HkjClientExchange.eitherVTaskUnit(Supplier<? extends ResponseEntity<?>>, ResponseErrorDecoder<E>) → VTaskPath<Either<E, Unit>>
 HkjClientExchange.maybeUnit(Supplier<? extends ResponseEntity<?>>) → MaybePath<Unit>
+HkjClientExchange.maybeBody(Supplier<ResponseEntity<T>>) → Supplier<ResponseEntity<Maybe<T>>>
+HkjClientExchange.maybeUnitBody(Supplier<? extends ResponseEntity<?>>) → Supplier<ResponseEntity<Maybe<Unit>>>
+HkjClientExchange.nothingOn404(Supplier<ResponseEntity<Maybe<T>>>) → Supplier<ResponseEntity<Maybe<T>>>
 HkjClientExchange.vstream(Supplier<InputStream>, Class<T>, JsonMapper) → VStreamPath<T>
 ```
 
 The generated facade calls these for you; they are also usable directly when you want a translator
-without codegen.
+without codegen. The three that return a `Supplier` read a lookup's response as a `Maybe`, for
+`either` or `eitherVTask` to fold.
 
 ## Error Decoding
 
@@ -230,12 +242,12 @@ public sealed interface AppError {
   `HkjHttpClients.withRetry` never repeats a failure to decode an error response. A breaker counts it
   too. As a `Left`, an empty 401 is no longer a thrown failure: the breaker counts a success, and a
   path's retry repeats it only if its `retryOn` selects that error. `HkjHttpClients.withRetry`
-  decides on the status before decoding, so it repeats a 401 only if its own `retryOn` selects one.
+  repeats a 401 only if its own `retryOn` selects one.
 - **An unreadable 429 is a 4xx too.** As a `Left` it no longer tells a path's own retry how long to
   wait. Return `Nothing` for it, and a policy given `delayFrom(RetryAfterHint::read)` reads the wait
   from the exception. Or copy `response.retryAfter()` into the error, and read it with the typed
-  `withRetry(retryOn, delayHint, policy)`. `HkjHttpClients.withRetry` reads the header before
-  decoding, so the same policy waits there either way.
+  `withRetry(retryOn, delayHint, policy)`. `HkjHttpClients.withRetry` reads the header from
+  the response itself, so the same policy waits there either way.
 - **It covers every decoder of the client's method.** That is the default one, each `@OnStatus` type's, one
   from `hkj.client.status-error-mappings`, and a custom decoder that throws
   `ResponseErrorDecodeException`. Any other exception propagates.
@@ -312,6 +324,10 @@ EitherPath<DomainError, UserDto> getUser(@PathVariable String id);
 A method's `@OnStatus` is built with the factory's `plain(...)` path, so it bypasses the global
 configuration map below and a variant's `@ErrorStatus`, and always wins.
 
+A status outside 100 to 999 is a compile error, since no response carries it. One from 100 to 399 or
+from 600 to 999 is a warning: Spring's `RestClient` treats only 400 to 599 as errors, so the override
+has no effect unless the application adds its own status handler.
+
 ## Global Status Mapping (config)
 
 The client-side analogue of the server's `hkj.web.error-status-mappings`: map a status to an error
@@ -327,8 +343,10 @@ hkj:
 
 For each method, a configured status whose type is **assignable** to that method's declared error
 type decodes into the subtype; a non-assignable mapping or an unmapped status decodes as it would
-with no mapping. A class that cannot be resolved, `java.lang.Void` or a primitive such as `int` fails fast at startup. Full key
-reference:
+with no mapping. A mapping of 404 does not reach a method that returns a `Maybe` inside an `Either`,
+which reads a 404 as `Nothing`. A class that cannot be resolved, `java.lang.Void` or a primitive such as `int` fails fast at startup, as does
+a status outside 100 to 999. A status from 100 to 399 or from 600 to 999 is logged as a warning, by the
+rule for `@OnStatus`. Full key reference:
 [CONFIGURATION.md](CONFIGURATION.md#hkjclientstatus-error-mappings).
 
 **Precedence (highest first):** `@OnStatus` (per-method) → `hkj.client.status-error-mappings`
@@ -366,7 +384,8 @@ users.create(body);    // a POST: sent once
 
 - **The processor reads each method's HTTP method.** It reads the method's mapping annotation, or
   else the type-level `@HttpExchange`. GET, HEAD, OPTIONS, TRACE, PUT and DELETE, idempotent by
-  RFC 9110, are repeated; any other method is sent once.
+  RFC 9110, are repeated; any other method is sent once, unless
+  [it was never sent](#repeating-a-post-that-was-never-sent) and you ask for that.
 - **`@Idempotent` and `@Idempotent(false)` correct the HTTP method.** Use them for a POST that only
   reads, or a PUT that appends.
 - **A method whose HTTP method the processor cannot read is sent once.** It may name none, take
@@ -374,15 +393,15 @@ users.create(body);    // a POST: sent once
 - **An HTTP method changed on each call is invisible to the processor.** Your own
   `HttpServiceArgumentResolver` or `HttpRequestValues.Processor` can change it, and the copy still
   goes by the annotation. Mark such a method `@Idempotent(false)`.
-- **`retryOn` decides an error response, before it is decoded.** Once the attempts run out, the
-  last one is decoded as usual. A policy given `.delayFrom(RetryAfterHint::read)` waits as its
+- **A `retryOn` predicate decides an error response, before it is decoded.** Once the attempts run
+  out, the last one is decoded as usual. A policy given `.delayFrom(RetryAfterHint::read)` waits as its
   `Retry-After` asks, whatever its body.
 - **The policy's predicate decides every failure the exchange throws.** With no `retryIf` it
   selects every one, a success body that is not valid JSON included.
   `HkjHttpClients::isTransportFailure` selects a failure to reach the server or to read its answer,
   and passes over that body.
-- **An error response's body is decoded outside the retry.** A failure to decode it is thrown as it
-  would be without the copy, and never repeated.
+- **A failure to decode an error response's body is thrown as it would be without the copy.** It is
+  not itself a reason to repeat.
 - **A failure that reports an interrupt is never repeated.** That is one with an
   `InterruptedException` in its chain, or a bare `InterruptedIOException`, as Jetty reports one
   after clearing the interrupt status. A subclass reports a timeout, and is a transport failure.
@@ -403,7 +422,63 @@ users.create(body);    // a POST: sent once
 - **A client `withRetry` cannot copy comes back as it is.** That is a mock of the client's
   interface, a fake, a decorator, or a proxy such as an aspect's. Give `withRetry` the generated
   client, then decorate the copy. For a `@Lazy` injection point, inject an `ObjectProvider` of the
-  client, and make the copy from its `getObject()` on first use.
+  client, and make the copy from its `getObject()` on first use. A client generated by 0.6.0 or
+  earlier comes back as it is too, until it is compiled again.
+
+### Retrying by the Decoded Error
+
+Where the error type says which of its errors are transient, give `withRetry` a `RetryOn` in place of
+the predicate:
+
+```java
+PayApi payments =
+    HkjHttpClients.withRetry(
+        payApi,
+        RetryOn.error(PaymentError.class, PaymentError::isTransient)
+            .otherwise(response -> response.statusValue() == 503),
+        policy);
+```
+
+- **The error rule reads every error of its type**, one of a subtype included, whatever the status.
+- **The `otherwise` rule reads the raw response where there is no such error to read.** That is a body
+  that does not decode, a method with another error type, a `MaybePath` method, or a 404 that means
+  `Nothing` to a method that returns a `Maybe` inside an `Either`. With no `otherwise`, such a
+  response is never repeated.
+- **The error an `@OnUndecodable` method gives is read like any other.**
+- **Allow for null components.** JSON of another shape can bind to a record, with nulls for what it
+  lacks.
+- **What a rule throws reaches the caller, after one request.**
+
+### Repeating a POST that was never sent
+
+Some failures show that no server read the request, such as a refused connection. Give `withRetry` a
+fourth argument, `unsentPolicy`, to repeat a call that is not safe to repeat after those alone:
+
+```java
+UserClientApi users =
+    HkjHttpClients.withRetry(
+        userClientApi,
+        response -> response.statusValue() == 503,
+        RetryPolicy.fixed(3, Duration.ofMillis(100)),   // the GET
+        RetryPolicy.fixed(3, Duration.ofMillis(100)));  // the POST, when it was never sent
+```
+
+- **It repeats a call whose connection never opened.** The connection was refused, the host did not
+  resolve, the connect timed out, or no pooled connection came free in time. A connect timeout from
+  Jetty or Spring's simple request factory, and Jetty's wait for a connection, look like a read
+  timeout, so they are not repeated.
+- **Any other failure, and any error response, still sends it once.** `unsentPolicy`'s own predicate
+  can narrow what is repeated, and never widen it.
+- **One call must send one request.** Anything that sends a second request inside one call can hide
+  that a server read the first, and the copy then sends an order twice.
+  - Set `spring.http.clients.redirects=dont-follow`, since Spring Boot's clients follow redirects by
+    default.
+  - Build HttpClient 5 with `disableAutomaticRetries()`, or it sends a POST again by itself after a
+    503.
+  - Add no interceptor that sends again, such as one that refreshes a token.
+- **A method that is safe to repeat goes by `retryOn` and `policy` alone.** `retryOn` can be a
+  `RetryOn` here too.
+- **`@Idempotent(false)` always means once.** Mark a POST with it when its body can be read only once.
 
 ## Resilience and Retry-After
 
@@ -420,8 +495,8 @@ Either<ApiError, UserDto> result =
 
 A copy from `withRetry` whose policy is given `.delayFrom(RetryAfterHint::read)` waits as any
 response it repeats asks, whatever its body.
-Write a retry around one call yourself only to decide on the decoded error, or to read a wait the
-body carries, and only around a call that is safe to repeat:
+Write a retry around one call yourself only to read a wait the body carries, and only around a call
+that is safe to repeat:
 
 - **A decoded error carries whatever the server sent.** An error such as
   `MfaThrottledError(int retryAfterSeconds)` brings its wait back as a field. Read it with the typed

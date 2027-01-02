@@ -110,9 +110,10 @@ public class ProfileService {
 A 2xx becomes `Right(body)`; a 4xx/5xx becomes `Left(decoded)`, decoded from the server's
 `{"success":false,"error":…}` envelope into `ApiError`. Transport failures and undecodable bodies
 propagate (they are not typed domain errors), an undecodable body unless the error type's
-`@OnUndecodable` method gives an error for it, as SKILL.md shows. A transport failure that reports an interrupt, such
-as a cancelled call, fails a `VTaskPath` with an `InterruptedException` whose cause is the client's
-exception, so recoveries let it through; a timeout stays a failure.
+`@OnUndecodable` method gives an error for it, as SKILL.md shows. A cancelled call, one that fails
+with the thread's interrupt status set or with an exception that reports an interrupt, fails a
+`VTaskPath` with an `InterruptedException` whose cause is the client's exception, so recoveries let
+it through; a timeout stays a failure.
 
 ---
 
@@ -153,13 +154,13 @@ hkj:
 ```
 
 Precedence: `@OnStatus` (per method) beats the global mapping beats a variant's `@ErrorStatus` beats the
-declared type.
+declared type. In either, a status outside 100 to 999 is refused, and one outside 400 to 599 draws a warning.
 
 ---
 
 ## Resilience (the VTaskPath variant)
 
-`VTaskPath` defers the call onto a virtual thread, so the resilience combinators compose. To retry a client's GETs and send its POSTs once, give it to `HkjHttpClients.withRetry`, as "Resilience, Retry-After, SSE" in the skill's SKILL.md shows. A POST is not safe to repeat, so this one gets a breaker and a timeout:
+`VTaskPath` defers the call onto a virtual thread, so the resilience combinators compose. To retry a client's GETs, and its POSTs only when they were never sent, give it to `HkjHttpClients.withRetry`, as "Resilience, Retry-After, SSE" in the skill's SKILL.md shows. A POST is not safe to repeat, so this one gets a breaker and a timeout:
 
 <!-- verify -->
 ```java

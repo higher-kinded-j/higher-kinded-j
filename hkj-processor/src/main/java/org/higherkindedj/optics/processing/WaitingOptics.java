@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -24,6 +25,7 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
@@ -82,11 +84,14 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * record components, which a navigator reads; so the element waits only until then. A hidden type
  * carrying an optics annotation is reached as a declaration in source is, so an element waits with
  * it where it waits. Such an element also waits for a declaration in source it reaches, which a
- * later round can still resolve, as a navigator into a record recompiled beside it must. A type
- * read from a class file is read through only where it carries an optics annotation, as each one
- * Gradle hands over does, so a chain of them reaches the declaration in source behind it; what such
- * a type, or a dependency's, names does not count where an element only reaches it, but for one of
- * the round's elements, which waits for what it names whichever element reaches it first.
+ * later round can still resolve, as a navigator into a record recompiled beside it must. A class
+ * file carrying an optics annotation is read for what generation needs. For a plain class file the
+ * wait follows only superclass and interface links to declarations in source, without reading the
+ * class file's members, and only once a round has brought a type in source that a class file may
+ * extend or implement and that has an unresolved name in its own superclass or interfaces. Above a
+ * component whose supertypes its generator asks javac for, it follows in every round the ones javac
+ * reads to answer. A round's own element waits for what it names whichever element reaches it
+ * first.
  *
  * <p>An element javac hides is generated from what javac shows of it where that is all its
  * generator reads (see {@link HiddenTypes#unreadableAsRecord}), and refused otherwise. javac finds
@@ -193,6 +198,31 @@ final class WaitingOptics {
    */
   private final Set<String> brought = new HashSet<>();
 
+  /**
+   * Whether a round this processor has seen brought a type in source that a class file may extend
+   * or implement, with an unresolved name in its own superclass or interfaces. Behind a plain class
+   * file a generator reads nothing but supertypes, so until a round has, none leads to a name worth
+   * waiting for, and none is crossed: crossing one makes javac read its supertypes, which can warn
+   * of an annotation the classpath lacks. A type of a round before this processor's first, or one
+   * javac finds only through the source path, is not seen. What {@link #asked} accepts is crossed
+   * whatever this says.
+   */
+  private boolean crosses;
+
+  /**
+   * The record components whose supertypes the generator asks javac for. javac reads them to
+   * answer, so crossing the same ones first warns of nothing more, and javac keeps the answer it
+   * gives before a supertype is written for the rest of the compilation.
+   */
+  private final Predicate<TypeMirror> asked;
+
+  /**
+   * The qualified names of the types the generator's question ends at: javac reads a superclass
+   * before the interfaces beside it, each to the top before the next, and no further once it meets
+   * one of these. Empty where the generator has javac read every supertype.
+   */
+  private final Set<String> sought;
+
   /** Whether a round this processor has seen brought a type javac hides. */
   private boolean broughtHidden;
 
@@ -208,7 +238,23 @@ final class WaitingOptics {
    * @param annotation the annotation the processor generates for
    */
   WaitingOptics(Class<? extends Annotation> annotation) {
+    this(annotation, component -> false, Set.of());
+  }
+
+  /**
+   * Creates the waiting elements of one processor that asks javac for the supertypes of a record
+   * component's type.
+   *
+   * @param annotation the annotation the processor generates for
+   * @param asked whether the processor asks for the supertypes of a component of this declared type
+   * @param sought the qualified names of the supertypes javac stops reading at, or none where the
+   *     processor has it read them all
+   */
+  WaitingOptics(
+      Class<? extends Annotation> annotation, Predicate<TypeMirror> asked, Set<String> sought) {
     this.annotation = annotation;
+    this.asked = asked;
+    this.sought = Set.copyOf(sought);
     this.tag = "@" + annotation.getSimpleName();
   }
 
@@ -434,7 +480,12 @@ final class WaitingOptics {
     Set<TypeElement> roots = ElementFilter.typesIn(roundEnv.getRootElements());
     roots.forEach(this::bring);
     if (roundEnv.processingOver()) {
-      Reader reader = new Reader(elements, new Exempt(companions, unplaced, brought), waited);
+      Reader reader =
+          new Reader(
+              elements,
+              new Exempt(companions, unplaced, brought),
+              waited,
+              new Crossing(crosses, asked, sought));
       if (!roundEnv.errorRaised()) {
         waited.forEach(element -> report(processingEnv, element, reader));
       }
@@ -472,7 +523,15 @@ final class WaitingOptics {
     // round, now waiting, from being met again; the distinct keeps an element from being generated
     // twice were either ever to change.
     List<Element> met = Stream.concat(annotated.stream(), nested.stream()).distinct().toList();
-    Reader reader = new Reader(elements, new Exempt(companions, unplaced, brought), met);
+    Exempt exempt = new Exempt(companions, unplaced, brought);
+    // Only the type's own parents are read here, so nothing is crossed.
+    Crossing none = new Crossing(false, asked, sought);
+    crosses =
+        crosses
+            || roots.stream()
+                .flatMap(WaitingOptics::withNested)
+                .anyMatch(type -> Scan.parentUnresolved(elements, exempt, type, none));
+    Reader reader = new Reader(elements, exempt, met, new Crossing(crosses, asked, sought));
     Set<TypeElement> walkRead = new HashSet<>(walked);
     walkRead.addAll(hiddenRoots);
     return new Round(processingEnv, met, walkRead, reader);
@@ -527,6 +586,14 @@ final class WaitingOptics {
       broughtHidden = true;
     }
     ElementFilter.typesIn(type.getEnclosedElements()).forEach(this::bring);
+  }
+
+  /** A type and every type nested in it, at any depth. */
+  private static Stream<TypeElement> withNested(TypeElement type) {
+    return Stream.concat(
+        Stream.of(type),
+        ElementFilter.typesIn(type.getEnclosedElements()).stream()
+            .flatMap(WaitingOptics::withNested));
   }
 
   private void report(ProcessingEnvironment processingEnv, Element element, Reader reader) {
@@ -689,10 +756,13 @@ final class WaitingOptics {
      */
     private final Set<Element> met;
 
-    Reader(Elements elements, Exempt exempt, Collection<? extends Element> met) {
+    private final Crossing crossing;
+
+    Reader(Elements elements, Exempt exempt, Collection<? extends Element> met, Crossing crossing) {
       this.elements = elements;
       this.exempt = exempt;
       this.met = Set.copyOf(met);
+      this.crossing = crossing;
     }
 
     /**
@@ -708,7 +778,9 @@ final class WaitingOptics {
       while (!pending.isEmpty()) {
         Element next = pending.removeFirst();
         Found found =
-            next.equals(element) ? Scan.of(elements, exempt, element, Site.OWN) : read(next);
+            next.equals(element)
+                ? Scan.of(elements, exempt, element, Site.OWN, crossing)
+                : read(next);
         if (dirty.contains(next) || !found.names().isEmpty()) {
           // Each declaration back along the way to the element reaches the name too.
           for (Element at = next; !at.equals(element); at = from.get(at)) {
@@ -732,7 +804,7 @@ final class WaitingOptics {
      * then each it reaches, nearest first, with where each was read.
      */
     List<String> awaited(Element element) {
-      Found own = Scan.of(elements, exempt, element, Site.OWN);
+      Found own = Scan.of(elements, exempt, element, Site.OWN, crossing);
       Set<String> awaited = new LinkedHashSet<>(own.names());
       Set<Element> seen = new HashSet<>(Set.of(element));
       Deque<Element> pending = new ArrayDeque<>(own.reached());
@@ -753,9 +825,23 @@ final class WaitingOptics {
           declaration,
           reachable ->
               Scan.of(
-                  elements, exempt, reachable, met.contains(reachable) ? Site.MET : Site.REACHED));
+                  elements,
+                  exempt,
+                  reachable,
+                  met.contains(reachable) ? Site.MET : Site.REACHED,
+                  crossing));
     }
   }
+
+  /**
+   * Which plain class files are crossed to the source behind them.
+   *
+   * @param every whether each one met is (see {@link WaitingOptics#crosses})
+   * @param asked the components of the round's own elements that are crossed whatever {@code every}
+   *     says (see {@link WaitingOptics#asked})
+   * @param sought where the crossing above such a component ends (see {@link WaitingOptics#sought})
+   */
+  private record Crossing(boolean every, Predicate<TypeMirror> asked, Set<String> sought) {}
 
   /** Which declaration a {@link Scan} reads, as the reading of an element sees it. */
   private enum Site {
@@ -784,21 +870,28 @@ final class WaitingOptics {
     private final boolean own;
     private final boolean counts;
     private final boolean countsTypes;
+    private final boolean ofRound;
     private final Set<String> names = new LinkedHashSet<>();
     private final Set<Element> next = new LinkedHashSet<>();
+    private final BinarySupertypes binary;
+    private final Crossing crossing;
 
-    private Scan(Elements elements, Exempt exempt, Element site, Site reading) {
+    private Scan(Elements elements, Exempt exempt, Element site, Site reading, Crossing crossing) {
+      this.binary = new BinarySupertypes(elements);
+      this.crossing = crossing;
       this.elements = elements;
       this.exempt = exempt;
       this.site = site;
       this.own = reading == Site.OWN;
       this.counts = !ProcessorUtils.readFromClassFile(elements, site);
-      this.countsTypes = counts || reading != Site.REACHED;
+      this.ofRound = reading != Site.REACHED;
+      this.countsTypes = counts || ofRound;
     }
 
     /** What {@code site} names that javac could not resolve, and the declarations it reaches. */
-    static Found of(Elements elements, Exempt exempt, Element site, Site reading) {
-      Scan scan = new Scan(elements, exempt, site, reading);
+    static Found of(
+        Elements elements, Exempt exempt, Element site, Site reading, Crossing crossing) {
+      Scan scan = new Scan(elements, exempt, site, reading, crossing);
       scan.annotations(site);
       // The optics annotations sit on a type or a method, and what is reached is a type.
       if (site instanceof ExecutableElement method) {
@@ -807,6 +900,21 @@ final class WaitingOptics {
         scan.declaration((TypeElement) site);
       }
       return new Found(List.copyOf(scan.names), List.copyOf(scan.next));
+    }
+
+    /**
+     * Whether a type is one in source that a class file may extend or implement, and its superclass
+     * or an interface of its, as it writes them, names something javac could not resolve.
+     */
+    static boolean parentUnresolved(
+        Elements elements, Exempt exempt, TypeElement type, Crossing none) {
+      if (type.getModifiers().contains(Modifier.FINAL)
+          || !ProcessorUtils.compiledFromSource(elements, type)) {
+        return false;
+      }
+      Scan scan = new Scan(elements, exempt, type, Site.REACHED, none);
+      scan.parents(type);
+      return !scan.names.isEmpty();
     }
 
     /**
@@ -825,8 +933,52 @@ final class WaitingOptics {
               component -> {
                 annotations(component);
                 written(component.asType(), component);
+                if (ofRound
+                    && component.asType().getKind() == TypeKind.DECLARED
+                    && crossing.asked().test(component.asType())) {
+                  above(
+                      (TypeElement) ((DeclaredType) component.asType()).asElement(),
+                      new HashSet<>());
+                }
               });
       type.getPermittedSubclasses().forEach(subtype -> written(subtype, type));
+      parents(type);
+    }
+
+    /**
+     * Reaches each type in source above a type that javac reads as it answers the generator,
+     * through class files and source alike, in javac's own order: the superclass before the
+     * interfaces, each to the top before the next. A parent javac never gets to is not looked up,
+     * as that alone makes javac read it.
+     *
+     * @return whether a type the generator's question ends at was met (see {@link
+     *     WaitingOptics#sought})
+     */
+    private boolean above(TypeElement type, Set<TypeElement> seen) {
+      if (crossing.sought().contains(type.getQualifiedName().toString())) {
+        return true;
+      }
+      if (!seen.add(type)) {
+        return false;
+      }
+      List<TypeMirror> parents = new ArrayList<>(List.of(type.getSuperclass()));
+      parents.addAll(type.getInterfaces());
+      for (TypeMirror named : parents) {
+        Optional<TypeElement> parent = binary.declared(named);
+        if (parent.isPresent()) {
+          if (ProcessorUtils.compiledFromSource(elements, parent.get())) {
+            next.add(parent.get());
+          }
+          if (above(parent.get(), seen)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    /** A type's superclass and its interfaces. */
+    private void parents(TypeElement type) {
       written(type.getSuperclass(), type);
       type.getInterfaces().forEach(parent -> written(parent, type));
     }
@@ -834,7 +986,9 @@ final class WaitingOptics {
     /**
      * A type as {@code member} of the site writes it: unresolved itself, or through any part of it
      * or any type-use annotation on it. A declared type in source is reached, and so is one read
-     * from a class file that carries an optics annotation.
+     * from a class file that carries an optics annotation. Through other class files only the
+     * supertypes declared in source are reached, and only where every class file is crossed (see
+     * {@link Crossing}).
      */
     private void written(TypeMirror type, Element member) {
       WrittenType.partsOf(type).forEach(part -> part(part, member));
@@ -858,9 +1012,14 @@ final class WaitingOptics {
         }
       } else if (part.getKind() == TypeKind.DECLARED) {
         Element element = ((DeclaredType) part).asElement();
-        if (ProcessorUtils.compiledFromSource(elements, element)
-            || ProcessorUtils.readFromClassFile(elements, element) && carriesOptics(element)) {
+        if (ProcessorUtils.compiledFromSource(elements, element)) {
           next.add(element);
+        } else if (ProcessorUtils.readFromClassFile(elements, element)) {
+          if (carriesOptics(element)) {
+            next.add(element);
+          } else if (crossing.every()) {
+            binary.follow((TypeElement) element, next::add);
+          }
         }
       }
     }

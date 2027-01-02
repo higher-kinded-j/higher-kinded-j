@@ -21,6 +21,7 @@ workflow with four interpretation modes: production, testing, quote, and high-ri
 - How to compose effects with `@ComposeEffects`
 - How to write and interpret Free monad programs
 - How error recovery works with `HandleError`
+- How to chain steps that give an `Either`
 - How `ProgramAnalyser` inspects programs before execution
 ~~~
 
@@ -105,7 +106,7 @@ A program is built from each set's generated constructors, bound to its side of 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/eitherf/EitherFBook.java:wiring}}
 ```
 
-`@ComposeEffects` also generates a `BoundSet` record to hold the `Bound`s as one value, and no factory for it, so construct it from the two:
+The generated `boundSet()` does this wiring for you, over the algebras' generated Functors. It gives a `BoundSet`, which holds the `Bound`s as one value:
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/foundations/eitherf/EitherFBookTest.java:bound_set}}
@@ -164,6 +165,19 @@ During interpretation:
 ~~~admonish warning title="Silent Ignore Behaviour"
 When testing with an `Id` interpreter (which is not a `MonadError`), error recovery paths are never exercised. Verify recovery logic with error-capable interpreters like `IO` or `Try`.
 ~~~
+
+`handleError` recovers from a failure of the target monad. A step that can fail with a domain error gives an `Either`, and its `Left` is an ordinary value, which `handleError` never sees. Chain such steps with `Free.bindEither`, which runs the next step only after a `Right`. Change the `Right` with `Free.mapRight`. Neither needs a `MonadError`. Here `findItem` and `reserve` are steps over a database instruction set:
+
+<!-- verify -->
+```java
+Free<DbOpKind.Witness, Either<OrderError, Receipt>> placed =
+    Free.bindEither(findItem("sku-1"), item -> reserve(item));
+
+Free<DbOpKind.Witness, Either<OrderError, String>> number =
+    Free.mapRight(placed, receipt -> receipt.number());
+```
+
+If `findItem` gives a `Left`, `reserve` never runs, and that `Left` is the program's result.
 
 ## Program Analysis
 

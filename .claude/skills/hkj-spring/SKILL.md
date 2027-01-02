@@ -400,6 +400,15 @@ class UserForms {
 }
 ```
 
+Errors from a mapper go the other way. `BindingResults.reject(result, errors)` puts each `FieldError`
+in the form's `BindingResult` and returns the errors, so it fits in
+`mapLeft(errors -> new FormRejected(BindingResults.reject(result, errors), view))`. A path is
+written as Spring writes one (`guests[0].email`, and `notes[diet]` for a `Map`). An error with an
+empty path, or at a path the form does not have, becomes a global error, its path first. Every error
+has the code `invalid`, so `messages.properties` replaces a message by path
+(`invalid.booking.email`), never by which check failed. Give a record form's lists and maps an empty
+default in its compact constructor, or `th:field` cannot read through a post that left one out.
+
 ### EitherOrBothPath: Success That Still Carries Warnings
 
 `EitherOrBoth` is the inclusive-or: `Left` (fatal), `Right` (clean success), `Both` (success **plus**
@@ -477,19 +486,18 @@ filter bound to `RequestContext.TRACE_ID` or `SecurityContext.PRINCIPAL` (both i
   registered thread-locals: read the value in an earlier step and bind or set it again inside that work
   (for the MDC, `MDC.getCopyOfContextMap()`, or `Map.of()` when it gives null, then
   `MDC.setContextMap` first and `MDC.clear()` in a `finally`).
-- A `ThreadLocal` crosses only once registered with `ContextPropagation.registerThreadLocal`: the
-  `ThreadLocal` itself, or the three functions that read, write and clear it, such as
-  `MDC::getCopyOfContextMap`, `MDC::setContextMap` and `MDC::clear`. Register it in a `@Bean` method returning
-  the `ContextPropagation.Registration`, and Spring closes it with the context. Unregistered, as the logging
-  MDC and, by default, Spring Security's `SecurityContextHolder` are, it is empty in the path: read it in
-  the controller method, before building the path. The path and each fork hold the very object `read` gives; a
-  `read` that gives the thread's own object, as `get` does, shares it with the request's thread,
-  which goes on to serve other requests while the path runs, so copy a mutable value, as
-  `getCopyOfContextMap` does. Call `registerThreadLocal` once per value: each call adds another
-  registration. `SecurityContextHolder`
-  does not suit a registration as it is: `getContext` makes an empty context when the thread holds
-  none, where `read` must give null, and the context can change. Read the user in the controller
-  method, or bind the library's `SecurityContext` keys in a filter.
+- The starter registers the logging MDC and Spring Security's `SecurityContextHolder`, when SLF4J
+  and Spring Security are on the class path, so the path and its forks log the request's MDC and a
+  `@PreAuthorize` method there admits the request's user. Each fork gets a security context of its
+  own. `hkj.propagation.mdc=false` and `hkj.propagation.security-context=false` turn each off.
+- Any other `ThreadLocal` crosses only once registered with `ContextPropagation.registerThreadLocal`:
+  the `ThreadLocal` itself, or the three functions that read, write and clear it. Register it in a
+  `@Bean` method returning the `ContextPropagation.Registration`, and Spring closes it with the
+  context. Unregistered, it is empty in the path: read it in the controller method, before building
+  the path. The path and each fork hold the very object `read` gives; a `read` that gives the
+  thread's own object, as `get` does, shares it with the request's thread, which goes on to serve
+  other requests while the path runs, so copy a mutable value. Call `registerThreadLocal` once per
+  value: each call adds another registration.
 - A returned `IOPath` or `FreePath` runs on the request's thread. Nothing is carried to a
   `CompletableFuturePath`, whose work has already started.
 
@@ -683,11 +691,14 @@ The starter bundles `spring-boot-restclient`, which binds `spring.http.servicecl
 | `EitherPath<E, T>` | eager, blocks the caller | `Left(decoded)` | a plain request/response call |
 | `VTaskPath<Either<E, T>>` | deferred on a virtual thread | `Left(decoded)` | you want `withCircuitBreaker` / `timeout` on the call |
 | `MaybePath<T>` | eager, blocks the caller | 404 -> `Nothing` (others propagate) | absence is normal and untyped |
+| `EitherPath<E, Maybe<T>>` / `VTaskPath<Either<E, Maybe<T>>>` | as above | 404 -> `Right(Nothing)`, others `Left(decoded)` | a lookup that may miss and may fail: 2xx gives `Right(Just(body))`, or `Right(Nothing)` with no body |
 | `EitherPath<E, Unit>` / `VTaskPath<Either<E, Unit>>` | as above | `Left(decoded)` | the endpoint sends no body: 2xx gives `Right(Unit.INSTANCE)` |
 | `MaybePath<Unit>` | eager, blocks the caller | 404 -> `Nothing` | no body, may be missing: 2xx gives `Just(Unit.INSTANCE)` |
 | `EitherPath<Unit, T>` / `VTaskPath<Either<Unit, T>>` | as above | `Left(Unit.INSTANCE)`, body ignored | the caller needs to know only that the call failed |
 
-Empty 2xx body: a `Right` always holds a value, so `EitherPath`/`VTaskPath` refuse it with an `EmptyResponseBodyException` (the request has already been made, so exclude it from retries); `MaybePath` yields `Nothing`. Declare `Unit`, never `Void`, for an endpoint with no body. Transport failures (connection refused, timeout) are **not** typed errors, and nor is an undecodable body unless the error type's `@OnUndecodable` method (below) gives an error for it. They propagate synchronously from the eager variants, and as a failed task from the deferred ones. A transport failure that reports an interrupt, such as a cancelled call, fails the deferred task with an `InterruptedException` whose cause is the client's exception, so recoveries let it through; a timeout stays a failure. The generated client is a stateless, thread-safe singleton.
+Empty 2xx body: a `Right` always holds a value, so `EitherPath`/`VTaskPath` refuse it with an `EmptyResponseBodyException` (the request has already been made, so exclude it from retries); `MaybePath`, and a `Maybe` inside the `Either`, yield `Nothing`. Declare `Unit`, never `Void`, for an endpoint with no body. Transport failures (connection refused, timeout) are **not** typed errors, and nor is an undecodable body unless the error type's `@OnUndecodable` method (below) gives an error for it. They propagate synchronously from the eager variants, and as a failed task from the deferred ones. A cancelled call (one that fails with the thread's interrupt status set, or with an exception that reports an interrupt) fails the deferred task with an `InterruptedException` whose cause is the client's exception, so recoveries let it through; a timeout stays a failure. The generated client is a stateless, thread-safe singleton.
+
+A `Maybe` inside an `Either` reads a 404 as `Nothing` without decoding it. Only an `@OnStatus(404)` on that method makes it a `Left`; a 404 in `hkj.client.status-error-mappings`, or a variant's `@ErrorStatus(404)`, does not. So changing a method's `T` to `Maybe<T>` turns its 404 from a `Left` into `Nothing`. `Maybe<Unit>` gives `Right(Just(Unit.INSTANCE))` for any 2xx. The processor refuses a raw `Maybe` or a `Maybe<?>` there.
 
 ### Decoding errors: concrete vs sealed
 
@@ -762,6 +773,8 @@ hkj:                                       # the client analogue of hkj.web.erro
       429: com.example.RateLimitError       # applies to a method only if assignable to its declared E
 ```
 
+A status outside 100 to 999 is refused, by the processor in an `@OnStatus` and at startup in the configuration: `@OnStatus(4004) can never match`. One from 100 to 399 or from 600 to 999 draws a warning, since Spring's `RestClient` treats only 400 to 599 as errors: it has no effect unless the application adds its own status handler. Use a status from 400 to 599.
+
 Wholesale: define a `ResponseErrorDecoder` / `ResponseErrorDecoderFactory` bean (e.g. for a non-HKJ server that does not emit the envelope). Without one, an undecodable body raises `ResponseErrorDecodeException`, unless the error type is `Unit`, whose body the default decoder never reads, or its `@OnUndecodable` method gives an error for it. A custom decoder decides for itself; the method is asked only where it throws `ResponseErrorDecodeException`.
 
 ### Resilience, Retry-After, SSE
@@ -789,13 +802,16 @@ Either<ApiError, UserDto> created = users.create(body).unsafeRun();
 - **The processor decides which methods are safe to repeat.** GET, HEAD, OPTIONS, TRACE, PUT and DELETE are. POST, PATCH, and a method whose HTTP method it cannot read are not: one naming none, taking `HttpMethod` (or an `Optional` of one), or redefining it in a composed annotation.
 - **An HTTP method changed on each call is invisible to the processor.** Your own `HttpServiceArgumentResolver` or `HttpRequestValues.Processor` can change it, and the copy still goes by the annotation, so mark such a method `@Idempotent(false)`.
 - **`@Idempotent` / `@Idempotent(false)` correct the HTTP method.** Use them on a POST that only reads, or a PUT that appends.
-- **`retryOn` decides an error response, before it is decoded.** Once the attempts run out, the last one is decoded as usual.
+- **A `retryOn` predicate decides an error response, before it is decoded.** Once the attempts run out, the last one is decoded as usual.
+- **A `RetryOn` decides it by the decoded error.** Write `RetryOn.error(PaymentError.class, PaymentError::isTransient).otherwise(response -> response.statusValue() == 503)` in place of the predicate. `otherwise` is asked only where there is no such error to read: an undecodable body, another error type, a `MaybePath` method, or a 404 that means `Nothing` to a method that returns a `Maybe` inside an `Either`. Allow for null components in the error rule. What a rule throws reaches the caller after one request.
 - **The policy's predicate decides every failure the exchange throws.** With no `retryIf` it selects every one, a success body that is not valid JSON included; `HkjHttpClients::isTransportFailure` selects a failure to reach the server or read its answer. One that outlasts the attempts comes back in a `RetryExhaustedException`.
-- **An error response's body is decoded outside the retry.** A failure to decode it is thrown as it would be without the copy, and never repeated.
+- **A failure to decode an error response's body is thrown as it would be without the copy.** It is not itself a reason to repeat.
 - **A failure that reports an interrupt is never repeated**: an `InterruptedException` in its chain, or a bare `InterruptedIOException`, as Jetty reports one after clearing the interrupt status. A subclass reports a timeout and is a transport failure.
 - **The callbacks run on the thread that runs the exchange.** Make `retryOn` and the policy's predicate, listener and hint safe on many threads at once.
 - **Each attempt sends the same arguments.** A body readable once, such as an `InputStreamResource`, needs `@Idempotent(false)`.
 - **The copy's retry sits inside the path's combinators.** A breaker counts a call once its attempts run out; a `withRetry` on a copy's `VTaskPath` multiplies the attempts.
+- **A fourth argument, `unsentPolicy`, repeats a POST whose request never left**, with either kind of `retryOn`: a refused connection, an unresolved host, a connect timeout, or no pooled connection in time. Every other failure, and any error response, still sends it once. Its own predicate can narrow that, never widen it, and `@Idempotent(false)` is always sent once.
+- **Pass `unsentPolicy` only where one call sends one request.** Anything that sends a second one can hide that a server read the first, and an order is then sent twice. Set `spring.http.clients.redirects=dont-follow`, build HttpClient 5 with `disableAutomaticRetries()`, and add no interceptor that sends again.
 - **Make the copy once, in the class that uses it.** A second bean of the client's type needs a qualifier.
 - **A client `withRetry` cannot copy comes back unchanged.** A mock of the client's interface or a fake works in tests. A decorator or a proxy comes back unchanged too, with no retry: give `withRetry` the generated client, then decorate the copy. For a `@Lazy` injection point, inject an `ObjectProvider` of the client and make the copy from its `getObject()` on first use.
 
@@ -808,7 +824,7 @@ Either<ApiError, UserDto> result =
         .unsafeRun();
 ```
 
-Write a retry by hand around one call only to decide on the decoded error, or to read a wait the body carries, and only around a call that is safe to repeat:
+Write a retry by hand around one call only to read a wait the body carries, and only around a call that is safe to repeat:
 
 - **A body that decodes** becomes a `Left` carrying what the server sent, such as `MfaThrottledError(int retryAfterSeconds)`. Read its wait with the typed retry: `EitherPath.withRetry(() -> userClientApi.getUser(id), retryOn, delayHint, policy)` for an `EitherPath` method, or `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)` for a `VTaskPath<Either<E, T>>` one.
 - **A body that leaves the wait out** needs a custom decoder copying `ClientErrorResponse.retryAfter()` into the error. A JSON object body usually decodes, so a gateway's JSON 429 needs one too. For a body that cannot be decoded, an `@OnUndecodable` method can copy it.

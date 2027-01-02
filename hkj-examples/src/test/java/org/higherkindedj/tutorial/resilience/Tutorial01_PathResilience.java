@@ -331,8 +331,8 @@ public class Tutorial01_PathResilience {
       //       starting 10ms apart, then "fallback" when they all fail.
       VTaskContext<String> ctx = answerRequired();
 
-      // VTaskContext.run() returns Try<String>
-      Try<String> result = ctx.run();
+      // VTaskContext.runSafe() returns Try<String>
+      Try<String> result = ctx.runSafe();
       assertThatTry(result).isSuccess();
       assertThat(result.orElse("oops")).isEqualTo("context-result");
     }
@@ -442,7 +442,7 @@ public class Tutorial01_PathResilience {
               .map(String::toUpperCase)
               .retry(2, Duration.ofMillis(10))
               .recover(error -> "RECOVERED")
-              .run();
+              .runSafe();
 
       assertThatTry(contextResult).isSuccess();
       assertThat(contextResult.orElse("fail")).isEqualTo("CONTEXT-VALUE");

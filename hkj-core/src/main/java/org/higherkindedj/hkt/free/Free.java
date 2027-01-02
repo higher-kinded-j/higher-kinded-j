@@ -2,9 +2,11 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.hkt.free;
 
+import static org.higherkindedj.hkt.util.validation.Operation.BIND_EITHER;
 import static org.higherkindedj.hkt.util.validation.Operation.CONSTRUCTION;
 import static org.higherkindedj.hkt.util.validation.Operation.FOLD_MAP;
 import static org.higherkindedj.hkt.util.validation.Operation.FROM_KIND;
+import static org.higherkindedj.hkt.util.validation.Operation.MAP_RIGHT;
 import static org.higherkindedj.hkt.util.validation.Operation.PURE;
 
 import java.util.ArrayDeque;
@@ -19,6 +21,7 @@ import org.higherkindedj.hkt.MonadError;
 import org.higherkindedj.hkt.Natural;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
+import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.free_ap.FreeAp;
 import org.higherkindedj.hkt.trampoline.Trampoline;
 import org.higherkindedj.hkt.util.validation.Validation;
@@ -198,6 +201,71 @@ public sealed interface Free<F extends WitnessArity<TypeArity.Unary>, A> extends
    */
   default <B> Free<F, B> flatMap(Function<? super A, ? extends Free<F, B>> f) {
     return new FlatMapped<>(this, f);
+  }
+
+  /**
+   * Runs the next step of a program only when the program gives a {@link Either.Right}. A {@link
+   * Either.Left} skips the step, so none of its instructions run, and is the result of the whole
+   * program.
+   *
+   * <p>A {@code Left} is an ordinary value of the program, so the target monad needs no {@link
+   * MonadError}. {@link #handleError} is for a failure of the target monad, and does not see a
+   * {@code Left}. To change the {@code Right} without another step, use {@link #mapRight}.
+   *
+   * <p>Example:
+   *
+   * <pre>{@code
+   * Free<StockOpKind.Witness, Either<OrderError, Receipt>> placed =
+   *     Free.bindEither(findItem("sku-1"), item -> reserve(item));
+   * }</pre>
+   *
+   * @param program The program whose {@code Right} the next step needs. Must not be null.
+   * @param next The function that gives the next step. Must not be null, or return null; a null
+   *     result fails the program with a NullPointerException when it is interpreted.
+   * @param <F> The functor type
+   * @param <E> The type of the {@code Left}, which both steps share
+   * @param <A> The type of the program's {@code Right}
+   * @param <B> The type of the next step's {@code Right}
+   * @return A program that gives the next step's result, or the first program's {@code Left}
+   * @throws NullPointerException if program or next is null
+   */
+  static <F extends WitnessArity<TypeArity.Unary>, E, A, B> Free<F, Either<E, B>> bindEither(
+      Free<F, Either<E, A>> program, Function<? super A, ? extends Free<F, Either<E, B>>> next) {
+    Validation.function().require(program, "program", BIND_EITHER);
+    Validation.function().require(next, "next", BIND_EITHER);
+    return program.flatMap(
+        either -> either.fold(error -> Free.<F, Either<E, B>>pure(Either.left(error)), next));
+  }
+
+  /**
+   * Maps a function over the {@link Either.Right} a program gives, and leaves a {@link Either.Left}
+   * as it is, without calling the function.
+   *
+   * <p>A {@code Left} is an ordinary value of the program, so the target monad needs no {@link
+   * MonadError}. Where the function gives another program, use {@link #bindEither}.
+   *
+   * <p>Example:
+   *
+   * <pre>{@code
+   * Free<StockOpKind.Witness, Either<OrderError, String>> number =
+   *     Free.mapRight(placed, receipt -> receipt.number());
+   * }</pre>
+   *
+   * @param program The program whose {@code Right} to map. Must not be null.
+   * @param f The function to apply. Must not be null, or return null; a null result fails the
+   *     program with a NullPointerException when it is interpreted.
+   * @param <F> The functor type
+   * @param <E> The type of the {@code Left}
+   * @param <A> The type of the program's {@code Right}
+   * @param <B> The result type of the function
+   * @return A program that gives the mapped {@code Right}, or the first program's {@code Left}
+   * @throws NullPointerException if program or f is null
+   */
+  static <F extends WitnessArity<TypeArity.Unary>, E, A, B> Free<F, Either<E, B>> mapRight(
+      Free<F, Either<E, A>> program, Function<? super A, ? extends B> f) {
+    Validation.function().require(program, "program", MAP_RIGHT);
+    Validation.function().require(f, "f", MAP_RIGHT);
+    return program.map(either -> either.map(f));
   }
 
   /**

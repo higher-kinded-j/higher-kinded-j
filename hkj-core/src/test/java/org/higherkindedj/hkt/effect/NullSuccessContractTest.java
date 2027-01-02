@@ -517,6 +517,9 @@ class NullSuccessContractTest {
           .isThrownBy(() -> letters.zipWith(letters, (a, b) -> null).toList())
           .withMessage(combiner);
       assertThatNullPointerException()
+          .isThrownBy(() -> letters.zipWith3(letters, letters, (a, b, c) -> null).toList())
+          .withMessage(combiner);
+      assertThatNullPointerException()
           .isThrownBy(() -> PathOps.parZip4(io, io, io, io, (a, b, c, d) -> null).unsafeRun())
           .withMessage(combiner);
     }

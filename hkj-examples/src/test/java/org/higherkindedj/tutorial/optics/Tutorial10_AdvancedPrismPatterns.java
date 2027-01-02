@@ -106,16 +106,17 @@ public class Tutorial10_AdvancedPrismPatterns {
    * matches exact values, {@code nearly} matches categories of values.
    *
    * <pre>
-   *   // Nudge:    Prisms.nearly(default, predicate); the predicate matches non-empty strings.
-   *   // Strategy: Prisms.nearly("default", s -&gt; !s.isEmpty())
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    This prism matches any string that passes a test. Its default is the string it
+   *   //           builds.
+   *   // Strategy: nearly, on Prisms, takes the default value and a predicate that is true for a
+   *   //           string that is not empty.
+   *   // Spoiler:  Prisms.nearly("default", s -&gt; !s.isEmpty())
    * </pre>
    */
   @Test
   @DisplayName("Exercise 1: Prisms.nearly for predicate-based prisms")
   void exercise1_nearlyForNonEmptyStrings() {
     // TODO: Create a nearly prism that matches non-empty strings
-    // Hint: Prisms.nearly(defaultValue, predicate)
     // The default value is used when building - use "default" as the default
     Prism<String, Unit> nonEmptyPrism = answerRequired();
 
@@ -132,10 +133,13 @@ public class Tutorial10_AdvancedPrismPatterns {
    * Exercise 2: nearly for numeric validation.
    *
    * <pre>
-   *   // Nudge:    Default 1, predicate n &gt; 0; then filter through matches.
-   *   // Strategy: Prisms.nearly(1, n -&gt; n &gt; 0)
+   *   // Nudge:    Any number above zero matches. The same prism then decides which numbers to
+   *   //           keep.
+   *   // Strategy: nearly, on Prisms, takes the default value and a predicate. filter, on the
+   *   //           stream of numbers, takes the prism's matches method, and toList collects the
+   *   //           result.
+   *   // Spoiler:  Prisms.nearly(1, n -&gt; n &gt; 0)
    *   //           numbers.stream().filter(positivePrism::matches).toList()
-   *   // Spoiler:  exactly that.
    * </pre>
    */
   @Test
@@ -148,7 +152,6 @@ public class Tutorial10_AdvancedPrismPatterns {
     List<Integer> numbers = List.of(-5, 0, 3, -2, 7, 10, -1);
 
     // TODO: Filter to get only positive numbers using the prism
-    // Hint: numbers.stream().filter(positivePrism::matches).collect(...)
     List<Integer> positives = answerRequired();
 
     assertThat(positives).containsExactly(3, 7, 10);
@@ -158,9 +161,11 @@ public class Tutorial10_AdvancedPrismPatterns {
    * Exercise 3: only vs nearly.
    *
    * <pre>
-   *   // Nudge:    nearly takes a predicate; here we want startsWith("hello").
-   *   // Strategy: Prisms.nearly("hello", s -&gt; s.startsWith("hello"))
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Many strings begin with the same word, so match by a test, not by one exact
+   *   //           value.
+   *   // Strategy: nearly, on Prisms, takes the default value and a predicate that calls
+   *   //           startsWith.
+   *   // Spoiler:  Prisms.nearly("hello", s -&gt; s.startsWith("hello"))
    * </pre>
    */
   @Test
@@ -192,9 +197,10 @@ public class Tutorial10_AdvancedPrismPatterns {
    * Exercise 4: doesNotMatch for exclusion.
    *
    * <pre>
-   *   // Nudge:    Stream filter through prism::doesNotMatch.
-   *   // Strategy: responses.stream().filter(successPrism::doesNotMatch).toList()
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Keep each response that the success prism does not recognise.
+   *   // Strategy: filter, on the stream of responses, takes the prism's doesNotMatch method, and
+   *   //           toList collects the result.
+   *   // Spoiler:  responses.stream().filter(successPrism::doesNotMatch).toList()
    * </pre>
    */
   @Test
@@ -211,7 +217,6 @@ public class Tutorial10_AdvancedPrismPatterns {
             new ClientError("Bad Request", 400));
 
     // TODO: Filter to get only non-success responses (errors)
-    // Hint: responses.stream().filter(successPrism::doesNotMatch).collect(...)
     List<ApiResponse> errors = answerRequired();
 
     assertThat(errors).hasSize(3);
@@ -222,10 +227,12 @@ public class Tutorial10_AdvancedPrismPatterns {
    * Exercise 5: matches + doesNotMatch to partition a list.
    *
    * <pre>
-   *   // Nudge:    Two filters, one with matches, one with doesNotMatch.
-   *   // Strategy: responses.stream().filter(successPrism::matches).toList()
+   *   // Nudge:    The same prism splits the list in two: what it recognises, and the rest.
+   *   // Strategy: filter, on the stream of responses, takes the prism's matches method for the
+   *   //           successes and its doesNotMatch method for the errors. toList collects each
+   *   //           result.
+   *   // Spoiler:  responses.stream().filter(successPrism::matches).toList()
    *   //           responses.stream().filter(successPrism::doesNotMatch).toList()
-   *   // Spoiler:  exactly that.
    * </pre>
    */
   @Test
@@ -259,10 +266,13 @@ public class Tutorial10_AdvancedPrismPatterns {
    * Exercise 6: Lens andThen Prism = Affine.
    *
    * <pre>
-   *   // Nudge:    databaseLens.andThen(somePrism); use getOptional to see the 0..1 result.
-   *   // Strategy: databaseLens.andThen(somePrism)
-   *   //           affine.getOptional(source)
-   *   // Spoiler:  exactly that for both placeholders.
+   *   // Nudge:    Go to the field first, then inside the Optional it holds. There may be nothing
+   *   //           there, so reading gives an Optional.
+   *   // Strategy: andThen, on the database lens, takes the prism. getOptional, on the affine,
+   *   //           takes a config.
+   *   // Spoiler:  databaseLens.andThen(somePrism)
+   *   //           databaseAffine.getOptional(withDb)
+   *   //           databaseAffine.getOptional(withoutDb)
    * </pre>
    */
   @Test
@@ -274,14 +284,12 @@ public class Tutorial10_AdvancedPrismPatterns {
     Prism<Optional<DatabaseSettings>, DatabaseSettings> somePrism = Prisms.some();
 
     // TODO: Compose the lens with the prism to get an Affine
-    // Hint: databaseLens.andThen(somePrism)
     Affine<Config, DatabaseSettings> databaseAffine = answerRequired();
 
     Config withDb = new Config("prod", Optional.of(new DatabaseSettings("localhost", 5432)));
     Config withoutDb = new Config("dev", Optional.empty());
 
     // TODO: Get the database settings from withDb (should be present)
-    // Hint: databaseAffine.getOptional(source)
     Optional<DatabaseSettings> foundDb = answerRequired();
 
     // TODO: Get the database settings from withoutDb (should be empty)
@@ -300,10 +308,12 @@ public class Tutorial10_AdvancedPrismPatterns {
    * Exercise 7: Prism andThen Lens = Affine.
    *
    * <pre>
-   *   // Nudge:    successPrism.andThen(dataLens) for the Affine; getOptional to read.
-   *   // Strategy: successPrism.andThen(dataLens)
-   *   //           affine.getOptional(source)
-   *   // Spoiler:  exactly that for both placeholders.
+   *   // Nudge:    Only a success has data, so match the variant first, then go to its field.
+   *   // Strategy: andThen, on the success prism, takes the data lens. getOptional, on the affine,
+   *   //           takes a response.
+   *   // Spoiler:  successPrism.andThen(dataLens)
+   *   //           successDataAffine.getOptional(success)
+   *   //           successDataAffine.getOptional(error)
    * </pre>
    */
   @Test
@@ -318,7 +328,6 @@ public class Tutorial10_AdvancedPrismPatterns {
         Lens.of(ResponseData::content, (rd, content) -> new ResponseData(content, rd.size()));
 
     // TODO: Compose successPrism with dataLens to get an Affine to ResponseData
-    // Hint: successPrism.andThen(dataLens)
     Affine<ApiResponse, ResponseData> successDataAffine = answerRequired();
 
     ApiResponse success = new Success(new ResponseData("Hello", 5), "2024-01-01");
@@ -339,11 +348,14 @@ public class Tutorial10_AdvancedPrismPatterns {
    * Exercise 8: Chain Prism + Lens + Lens (with asTraversal at the end).
    *
    * <pre>
-   *   // Nudge:    After Prism.andThen(Lens) we have an Affine; chain another Lens via
-   *   //           .asTraversal() to get a Traversal.
-   *   // Strategy: successPrism.andThen(dataLens).andThen(contentLens.asTraversal())
-   *   //           Traversals.modify(traversal, String::toUpperCase, source)
-   *   // Spoiler:  exactly that for all three placeholders.
+   *   // Nudge:    Go one step further than exercise 7, from the data to its content. A change
+   *   //           passes over a response that is not a success.
+   *   // Strategy: andThen, on the success prism, takes the data lens, then the content lens,
+   *   //           lifted by asTraversal. Traversals.modify takes that traversal, a function for
+   *   //           the content, and a response.
+   *   // Spoiler:  successPrism.andThen(dataLens).andThen(contentLens.asTraversal())
+   *   //           Traversals.modify(contentTraversal, String::toUpperCase, success)
+   *   //           Traversals.modify(contentTraversal, String::toUpperCase, error)
    * </pre>
    */
   @Test
@@ -358,15 +370,12 @@ public class Tutorial10_AdvancedPrismPatterns {
         Lens.of(ResponseData::content, (rd, content) -> new ResponseData(content, rd.size()));
 
     // TODO: Build a traversal from ApiResponse to content String
-    // Chain: successPrism.andThen(dataLens).andThen(contentLens.asTraversal())
-    // Note: After Prism+Lens=Traversal, use lens.asTraversal() for the next lens
     Traversal<ApiResponse, String> contentTraversal = answerRequired();
 
     ApiResponse success = new Success(new ResponseData("hello world", 11), "2024-01-01");
     ApiResponse error = new ClientError("Not Found", 404);
 
     // TODO: Modify the content to uppercase for success response
-    // Hint: Traversals.modify(traversal, String::toUpperCase, source)
     ApiResponse modifiedSuccess = answerRequired();
 
     // TODO: Try to modify error (should be unchanged)

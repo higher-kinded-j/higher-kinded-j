@@ -3,7 +3,9 @@
 package org.higherkindedj.optics.indexed;
 
 import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monoid;
@@ -54,8 +56,9 @@ record ConstForIndexedFold<M, A extends @Nullable Object>(M value)
    * Creates an {@link Applicative} for the Const functor backed by the given {@link Monoid}.
    *
    * <p>The applicative's {@code of} returns the monoid's empty value, {@code map} preserves the
-   * accumulated value (ignoring the function), and {@code ap} combines accumulated values using the
-   * monoid.
+   * accumulated value (ignoring the function), and {@code ap}, {@code map2} and {@code map2Lazy}
+   * combine accumulated values directly with the monoid without building a curried function or an
+   * intermediate {@code ConstForIndexedFold}.
    *
    * @param monoid The monoid used to combine accumulated values.
    * @param <M> The type of the accumulated monoidal value.
@@ -69,15 +72,41 @@ record ConstForIndexedFold<M, A extends @Nullable Object>(M value)
       }
 
       @Override
+      @SuppressWarnings("unchecked") // A and B are phantom; the monoidal value is unchanged
       public <A, B> Kind<Witness<M>, B> map(
           Function<? super A, ? extends B> f, Kind<Witness<M>, A> fa) {
-        return new ConstForIndexedFold<>(narrow(fa).value());
+        return (Kind<Witness<M>, B>) narrow(fa);
       }
 
       @Override
       public <A, B> Kind<Witness<M>, B> ap(
           Kind<Witness<M>, ? extends Function<A, B>> ff, Kind<Witness<M>, A> fa) {
         return new ConstForIndexedFold<>(monoid.combine(narrow(ff).value(), narrow(fa).value()));
+      }
+
+      @Override
+      public <A, B, C> Kind<Witness<M>, C> map2(
+          Kind<Witness<M>, A> fa,
+          Kind<Witness<M>, B> fb,
+          BiFunction<? super A, ? super B, ? extends C> f) {
+        Objects.requireNonNull(fa, "Kind<F, A> fa for map2 cannot be null");
+        Objects.requireNonNull(fb, "Kind<F, B> fb for map2 cannot be null");
+        Objects.requireNonNull(f, "combining function for map2 cannot be null");
+        return new ConstForIndexedFold<>(monoid.combine(narrow(fa).value(), narrow(fb).value()));
+      }
+
+      @Override
+      public <A, B, C> Kind<Witness<M>, C> map2Lazy(
+          Kind<Witness<M>, A> fa,
+          Supplier<? extends Kind<Witness<M>, ? extends B>> fb,
+          BiFunction<? super A, ? super B, ? extends C> f) {
+        Objects.requireNonNull(fa, "Kind<F, A> fa for map2Lazy cannot be null");
+        Objects.requireNonNull(fb, "supplier fb for map2Lazy cannot be null");
+        Objects.requireNonNull(f, "combining function for map2Lazy cannot be null");
+        Kind<Witness<M>, ? extends B> second =
+            Objects.requireNonNull(fb.get(), "supplier fb for map2Lazy returned null");
+        return new ConstForIndexedFold<>(
+            monoid.combine(narrow(fa).value(), narrow(second).value()));
       }
     };
   }

@@ -79,7 +79,13 @@ public class TraversalProcessor extends AbstractProcessor {
   private final List<TraversableGenerator> generators = new ArrayList<>();
 
   /** The records waiting for a type a later round brings (see {@link WaitingOptics}). */
-  private final WaitingOptics waiting = new WaitingOptics(GenerateTraversals.class);
+  private final WaitingOptics waiting =
+      // A component no generator supports is asked whether it holds elements (see holdsElements).
+      new WaitingOptics(
+          GenerateTraversals.class,
+          component ->
+              !GeneratorRegistry.of(generators, processingEnv.getMessager()).supports(component),
+          Set.of("java.util.Collection"));
 
   @Override
   public synchronized void init(ProcessingEnvironment processingEnv) {
@@ -265,17 +271,16 @@ public class TraversalProcessor extends AbstractProcessor {
    */
   private static boolean declaresNullableList(RecordComponentElement component) {
     return NullableAnnotations.declaresNullable(component)
-        || NullableAnnotations.declaresNullable(component.getAccessor());
+        || NullableAnnotations.declaresNullable(ProcessorUtils.accessorOf(component));
   }
 
   /**
    * Whether a {@code List} component declares its nodes nullable, which no tree walk takes, on the
    * component or on its accessor. The accessor may return another type, with no nodes to read:
-   * javac checks an explicit one after processing, and a class file can name a bridge method in its
-   * place, which hides the nodes an explicit accessor declares.
+   * javac checks an explicit one after processing.
    */
   private static boolean declaresNullableNodes(RecordComponentElement component) {
-    return Stream.of(component.asType(), component.getAccessor().getReturnType())
+    return Stream.of(component.asType(), ProcessorUtils.accessorOf(component).getReturnType())
         .flatMap(NullableAnnotations::inside)
         .anyMatch(NullableAnnotations::declaresNullable);
   }

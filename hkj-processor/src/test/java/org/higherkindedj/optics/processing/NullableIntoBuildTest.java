@@ -1580,6 +1580,22 @@ class NullableIntoBuildTest {
               @GenerateMapping
               public interface NumsMapping extends MappingSpec<Nums, NumsDto> {}
 
+              public record HalfBox<T extends @Nullable Object>(T item) {}
+
+              public record HalfBoxDto<T extends @Nullable Object>(T item) {}
+
+              // One bound takes the null, and the other still rules it out.
+              @GenerateMapping
+              public interface HalfMapping<T extends @Nullable Number & Comparable<T>>
+                  extends MappingSpec<HalfBox<T>, HalfBoxDto<T>> {}
+
+              public record Halves(HalfBox<@Nullable Long> box) {}
+
+              public record HalvesDto(HalfBoxDto<@Nullable Long> box) {}
+
+              @GenerateMapping
+              public interface HalvesMapping extends MappingSpec<Halves, HalvesDto> {}
+
               public record Texts(TextBox<@Nullable String> box) {}
 
               public record TextsDto(TextBoxDto<@Nullable String> box) {}
@@ -1764,6 +1780,12 @@ class NullableIntoBuildTest {
         .onLineContaining("interface NumsMapping");
     assertThat(compilation)
         .hadErrorContaining(
+            "or declare T extends @Nullable Number & @Nullable Comparable<T> on the spec"
+                + " 'HalfMapping', whose own types must then take it.")
+        .inFile(bounds)
+        .onLineContaining("interface HalvesMapping");
+    assertThat(compilation)
+        .hadErrorContaining(
             "and the type argument String of List<String> in the bound of L on the spec"
                 + " 'RowsMapping' carries no @Nullable inside @NullMarked package 'com.marked'");
     assertThat(compilation)
@@ -1807,7 +1829,7 @@ class NullableIntoBuildTest {
                 + " 'StrictRowsMapping' carries no @Nullable")
         .inFile(bounds)
         .onLineContaining("interface StrictMapping");
-    Assertions.assertThat(compilation.errors()).hasSize(11);
+    Assertions.assertThat(compilation.errors()).hasSize(12);
   }
 
   @Test
@@ -3054,6 +3076,22 @@ class NullableIntoBuildTest {
               @GenerateMapping
               public interface ItemsMapping
                   extends MappingSpec<Holed, ItemsDto<@Nullable String>> {}
+
+              public record NumBox<T extends @Nullable Object>(T item) {}
+
+              public record NumBoxDto<T extends @Nullable Object>(T item) {}
+
+              // Both bounds take the null.
+              @GenerateMapping
+              public interface NumMapping<T extends @Nullable Number & @Nullable Comparable<T>>
+                  extends MappingSpec<NumBox<T>, NumBoxDto<T>> {}
+
+              public record Nums(NumBox<@Nullable Long> box) {}
+
+              public record NumsDto(NumBoxDto<@Nullable Long> box) {}
+
+              @GenerateMapping
+              public interface NumsMapping extends MappingSpec<Nums, NumsDto> {}
 
               public record One<T extends @Nullable Object>(T value) {}
 

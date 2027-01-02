@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.each;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -10,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
@@ -252,15 +252,12 @@ public final class EachInstances {
             return app.of(source);
           }
 
-          List<Kind<F, A>> modifiedEffects = new ArrayList<>(source.length);
-          for (int i = 0; i < source.length; i++) {
-            modifiedEffects.add(f.apply(i, source[i]));
-          }
-
-          Kind<F, List<A>> sequenced = IndexedTraversals.sequenceList(modifiedEffects, app);
+          List<Integer> indices = IntStream.range(0, source.length).boxed().toList();
+          Kind<F, List<A>> traversed =
+              Traversals.traverseList(indices, i -> f.apply(i, source[i]), app);
 
           // Fill a copy of the source, which has its component type
-          return app.map(list -> list.toArray(source.clone()), sequenced);
+          return app.map(list -> list.toArray(source.clone()), traversed);
         }
       };
     }
@@ -352,12 +349,9 @@ public final class EachInstances {
         return app.of(source);
       }
 
-      List<Kind<F, Character>> modifiedEffects = new ArrayList<>(source.length());
-      for (int i = 0; i < source.length(); i++) {
-        modifiedEffects.add(f.apply(source.charAt(i)));
-      }
-
-      Kind<F, List<Character>> sequenced = IndexedTraversals.sequenceList(modifiedEffects, app);
+      List<Character> characters =
+          IntStream.range(0, source.length()).mapToObj(source::charAt).toList();
+      Kind<F, List<Character>> traversed = Traversals.traverseList(characters, f, app);
 
       return app.map(
           chars -> {
@@ -367,7 +361,7 @@ public final class EachInstances {
             }
             return sb.toString();
           },
-          sequenced);
+          traversed);
     }
   }
 
@@ -380,12 +374,9 @@ public final class EachInstances {
         return app.of(source);
       }
 
-      List<Kind<F, Character>> modifiedEffects = new ArrayList<>(source.length());
-      for (int i = 0; i < source.length(); i++) {
-        modifiedEffects.add(f.apply(i, source.charAt(i)));
-      }
-
-      Kind<F, List<Character>> sequenced = IndexedTraversals.sequenceList(modifiedEffects, app);
+      List<Integer> indices = IntStream.range(0, source.length()).boxed().toList();
+      Kind<F, List<Character>> traversed =
+          Traversals.traverseList(indices, i -> f.apply(i, source.charAt(i)), app);
 
       return app.map(
           chars -> {
@@ -395,7 +386,7 @@ public final class EachInstances {
             }
             return sb.toString();
           },
-          sequenced);
+          traversed);
     }
   }
 

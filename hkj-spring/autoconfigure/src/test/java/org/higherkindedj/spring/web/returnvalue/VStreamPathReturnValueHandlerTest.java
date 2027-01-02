@@ -3,7 +3,6 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.*;
 
@@ -12,7 +11,6 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.AsyncEvent;
 import jakarta.servlet.http.Cookie;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.UncheckedIOException;
@@ -20,11 +18,12 @@ import java.io.UnsupportedEncodingException;
 import java.nio.channels.spi.AbstractInterruptibleChannel;
 import java.time.Duration;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -39,8 +38,10 @@ import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
+import org.higherkindedj.spring.UnnameableFailure;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.http.ErrorStatus;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -100,6 +101,33 @@ class VStreamPathReturnValueHandlerTest {
 
     WebAsyncManager asyncManager = WebAsyncUtils.getAsyncManager(webRequest);
     asyncManager.setAsyncWebRequest(new StandardServletAsyncWebRequest(mockRequest, mockResponse));
+  }
+
+  /** Fails each attempt to settle the request, and gives the thread that made it. */
+  private AtomicReference<Thread> failToSettle() {
+    return failToSettle(webRequest, mockResponse);
+  }
+
+  /** Fails each attempt to settle the given request, and gives the thread that made it. */
+  private AtomicReference<Thread> failToSettle(
+      ServletWebRequest request, MockHttpServletResponse response) {
+    AtomicReference<Thread> settling = new AtomicReference<>();
+    WebAsyncUtils.getAsyncManager(request)
+        .setAsyncWebRequest(
+            new StandardServletAsyncWebRequest(mockRequest, response) {
+              @Override
+              public void dispatch() {
+                settling.set(Thread.currentThread());
+                throw new IllegalStateException("The request is already over");
+              }
+            });
+    return settling;
+  }
+
+  private void awaitEnded(AtomicReference<Thread> thread) {
+    await()
+        .atMost(Duration.ofSeconds(2))
+        .until(() -> thread.get() != null && !thread.get().isAlive());
   }
 
   private String awaitStream(VStreamPath<?> path) throws Exception {
@@ -541,12 +569,6 @@ class VStreamPathReturnValueHandlerTest {
     }
   }
 
-  public static class Unnameable extends RuntimeException {
-    public Unnameable() {
-      super("no enclosing class");
-    }
-  }
-
   @Nested
   @DisplayName("Metrics")
   class MetricsTests {
@@ -740,33 +762,10 @@ class VStreamPathReturnValueHandlerTest {
       verifyNoMoreInteractions(metricsService);
     }
 
-    /** Fails each attempt to settle the request, and gives the thread that made it. */
-    private AtomicReference<Thread> failToSettle() {
-      AtomicReference<Thread> settling = new AtomicReference<>();
-      WebAsyncUtils.getAsyncManager(webRequest)
-          .setAsyncWebRequest(
-              new StandardServletAsyncWebRequest(mockRequest, mockResponse) {
-                @Override
-                public void dispatch() {
-                  settling.set(Thread.currentThread());
-                  throw new IllegalStateException("The request is already over");
-                }
-              });
-      return settling;
-    }
-
-    private void awaitEnded(AtomicReference<Thread> thread) {
-      await()
-          .atMost(Duration.ofSeconds(2))
-          .until(() -> thread.get() != null && !thread.get().isAlive());
-    }
-
     @Test
     @DisplayName("An error whose class cannot be named still answers with the failure status")
     void unnameableErrorStillAnswers() throws Exception {
-      RuntimeException unnameable = unnameable();
-      assertThatThrownBy(() -> unnameable.getClass().getSimpleName())
-          .isInstanceOf(NoClassDefFoundError.class);
+      RuntimeException unnameable = UnnameableFailure.create();
       VStreamPathReturnValueHandler withoutDetails =
           new VStreamPathReturnValueHandler(
               JsonMapper.builder().build(),
@@ -775,36 +774,13 @@ class VStreamPathReturnValueHandlerTest {
               30000,
               metricsService);
 
-      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
-        withoutDetails.handleReturnValue(
-            Path.vstream(VStream.fail(unnameable)), returnType, mavContainer, webRequest);
+      withoutDetails.handleReturnValue(
+          Path.vstream(VStream.fail(unnameable)), returnType, mavContainer, webRequest);
 
-        awaitSettled(webRequest);
-        assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
-        assertThat(mockResponse.getContentAsString()).contains("\"success\":false");
-        assertLoggedOnce(log);
-      }
-    }
-
-    /** An exception whose enclosing class is missing, as a minimised jar can leave it. */
-    private static RuntimeException unnameable() throws Exception {
-      byte[] bytes;
-      try (InputStream in =
-          Unnameable.class.getResourceAsStream(
-              VStreamPathReturnValueHandlerTest.class.getSimpleName() + "$Unnameable.class")) {
-        bytes = Objects.requireNonNull(in).readAllBytes();
-      }
-      // It has no parent, so it finds the JDK's classes and not the one that encloses this
-      class JdkOnly extends ClassLoader {
-        JdkOnly() {
-          super(null);
-        }
-
-        Class<?> define() {
-          return defineClass(null, bytes, 0, bytes.length);
-        }
-      }
-      return (RuntimeException) new JdkOnly().define().getConstructor().newInstance();
+      awaitSettled(webRequest);
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
+      assertThat(mockResponse.getContentAsString()).contains("\"success\":false");
+      verify(metricsService).recordVStreamError(unnameable.getClass().getName());
     }
 
     private void awaitSettled(ServletWebRequest request) {
@@ -1743,6 +1719,198 @@ class VStreamPathReturnValueHandlerTest {
       assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
       assertThat(mockResponse.getContentAsString()).contains("\"success\":\"req-7\"");
       assertOpens(finalised);
+    }
+
+    @Nested
+    @DisplayName("and refuses to be settled")
+    class RefusedSettleTests {
+
+      private final BlockingQueue<Throwable> escaped = new LinkedBlockingQueue<>();
+      private Thread.UncaughtExceptionHandler previousHandler;
+
+      @BeforeEach
+      void captureUncaught() {
+        previousHandler = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> escaped.add(e));
+      }
+
+      @AfterEach
+      void restoreUncaught() {
+        Thread.setDefaultUncaughtExceptionHandler(previousHandler);
+      }
+
+      private void awaitSettledThread(AtomicReference<Thread> settling) {
+        await()
+            .dontCatchUncaughtExceptions()
+            .atMost(Duration.ofSeconds(2))
+            .until(() -> settling.get() != null && !settling.get().isAlive());
+        assertThat(escaped).isEmpty();
+      }
+
+      @Test
+      @DisplayName("a client gone between elements leaves no uncaught exception")
+      void clientGoneBetweenElements() throws Exception {
+        PrintWriter writer =
+            new PrintWriter(java.io.Writer.nullWriter()) {
+              @Override
+              public boolean checkError() {
+                return true;
+              }
+            };
+        MockHttpServletResponse response =
+            new MockHttpServletResponse() {
+              @Override
+              public PrintWriter getWriter() {
+                return writer;
+              }
+            };
+        ServletWebRequest request = new ServletWebRequest(mockRequest, response);
+        AtomicReference<Thread> settling = failToSettle(request, response);
+
+        handler.handleReturnValue(Path.vstreamOf(1, 2), returnType, mavContainer, request);
+
+        awaitSettledThread(settling);
+        verify(metricsService, timeout(2000)).recordVStreamAborted("ClientDisconnected");
+        verify(metricsService, timeout(2000)).recordVStreamElements(0);
+        verifyNoMoreInteractions(metricsService);
+      }
+
+      @Test
+      @DisplayName("a client gone while a pull waits leaves no uncaught exception")
+      void clientGoneWhilePullWaits() throws Exception {
+        QueueHeldResponse response = new QueueHeldResponse(true);
+        ServletWebRequest request = new ServletWebRequest(mockRequest, response);
+        AtomicReference<Thread> settling = failToSettle(request, response);
+
+        handler.handleReturnValue(waitingAt(1), returnType, mavContainer, request);
+        try {
+          assertOpens(waiting);
+          assertOpens(response.writing);
+          response.release.countDown();
+          assertOpens(finalised);
+          awaitSettledThread(settling);
+          verify(metricsService, timeout(2000)).recordVStreamAborted("ClientDisconnected");
+          verify(metricsService, timeout(2000)).recordVStreamElements(0);
+          verifyNoMoreInteractions(metricsService);
+        } finally {
+          response.release.countDown();
+        }
+      }
+
+      @Test
+      @DisplayName("a client gone as the error event is written leaves no uncaught exception")
+      void clientGoneAsErrorEventIsWritten() throws Exception {
+        IllegalStateException sourceFailure = new IllegalStateException("source failed");
+        CountDownLatch flushed = new CountDownLatch(1);
+        AtomicInteger flushes = new AtomicInteger();
+        PrintWriter writer =
+            new PrintWriter(java.io.Writer.nullWriter()) {
+              @Override
+              public void flush() {
+                if (flushes.incrementAndGet() >= 2) {
+                  setError();
+                } else {
+                  flushed.countDown();
+                }
+              }
+            };
+        MockHttpServletResponse response =
+            new MockHttpServletResponse() {
+              @Override
+              public PrintWriter getWriter() {
+                return writer;
+              }
+            };
+        ServletWebRequest request = new ServletWebRequest(mockRequest, response);
+        AtomicReference<Thread> settling = failToSettle(request, response);
+        VStreamPath<Integer> path =
+            Path.vstream(
+                VStream.iterate(0, i -> i + 1)
+                    .mapTask(
+                        i ->
+                            VTask.of(
+                                () -> {
+                                  if (i == 1) {
+                                    flushed.await();
+                                    throw sourceFailure;
+                                  }
+                                  return i;
+                                })));
+
+        handler.handleReturnValue(path, returnType, mavContainer, request);
+
+        awaitSettledThread(settling);
+        verify(metricsService, timeout(2000)).recordVStreamAborted("ClientDisconnected");
+        verify(metricsService, timeout(2000)).recordVStreamElements(1);
+        verifyNoMoreInteractions(metricsService);
+      }
+
+      @Test
+      @DisplayName("a writer that fails leaves no uncaught exception")
+      void writerThatFails() throws Exception {
+        PrintWriter writer =
+            new PrintWriter(java.io.Writer.nullWriter()) {
+              @Override
+              public void write(String frame) {
+                throw new IllegalArgumentException("write failed");
+              }
+            };
+        MockHttpServletResponse response =
+            new MockHttpServletResponse() {
+              @Override
+              public PrintWriter getWriter() {
+                return writer;
+              }
+            };
+        ServletWebRequest request = new ServletWebRequest(mockRequest, response);
+        AtomicReference<Thread> settling = failToSettle(request, response);
+
+        handler.handleReturnValue(Path.vstreamOf(1), returnType, mavContainer, request);
+
+        awaitSettledThread(settling);
+        verify(metricsService, timeout(2000)).recordVStreamError("IllegalArgumentException");
+        verify(metricsService, timeout(2000)).recordVStreamElements(0);
+        verifyNoMoreInteractions(metricsService);
+      }
+
+      @ParameterizedTest
+      @ValueSource(ints = {0, 1})
+      @DisplayName("a stream ended by shutdown is counted once and leaves no uncaught exception")
+      void streamEndedByShutdown(int written) throws Exception {
+        AtomicReference<Thread> settling = failToSettle();
+
+        handler.handleReturnValue(waitingAt(written), returnType, mavContainer, webRequest);
+        assertOpens(waiting);
+
+        handler.endOpenStreams();
+
+        awaitSettledThread(settling);
+        verify(metricsService, timeout(2000)).recordVStreamAborted("ApplicationShutdown");
+        verify(metricsService, timeout(2000)).recordVStreamElements(written);
+        verifyNoMoreInteractions(metricsService);
+      }
+
+      @Test
+      @DisplayName("a failure whose answer cannot be written leaves no uncaught exception")
+      void failureWithoutAnAnswer() throws Exception {
+        MockHttpServletResponse unwritable =
+            new MockHttpServletResponse() {
+              @Override
+              public PrintWriter getWriter() {
+                throw new IllegalStateException("cannot be written");
+              }
+            };
+        ServletWebRequest request = new ServletWebRequest(mockRequest, unwritable);
+        AtomicReference<Thread> settling = failToSettle(request, unwritable);
+
+        handler.handleReturnValue(
+            Path.vstream(VStream.fail(new ConflictFailure())), returnType, mavContainer, request);
+
+        awaitSettledThread(settling);
+        verify(metricsService, timeout(2000)).recordVStreamError("ConflictFailure");
+        verify(metricsService, timeout(2000)).recordVStreamElements(0);
+        verifyNoMoreInteractions(metricsService);
+      }
     }
   }
 

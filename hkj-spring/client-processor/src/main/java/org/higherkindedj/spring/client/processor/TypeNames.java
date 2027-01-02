@@ -145,7 +145,35 @@ final class TypeNames {
       String targetPackage,
       Elements elements,
       Types types) {
-    return new Naming(clausesOf(owner), targetPackage, elements, types).name(type, declared);
+    return typeNameOf(type, declared, owner, targetPackage, elements, types, Set.of());
+  }
+
+  /**
+   * Like {@link #typeNameOf(TypeMirror, TypeMirror, DeclaredType, String, Elements, Types)}, but
+   * omits the annotation types in {@code omitted} from the part of the type that an annotation
+   * written in front of the parameter already annotates (the component type of an array, the
+   * enclosing type of an inner class, or the type itself otherwise), while keeping them anywhere
+   * else in the name.
+   *
+   * @param type the type as the owner has it; must not be null
+   * @param declared the same type as the member declares it; must not be null
+   * @param owner the instantiation the member was read under; must not be null
+   * @param targetPackage the package the client is written into; must not be null
+   * @param elements the round's element utilities; must not be null
+   * @param types the round's type utilities; must not be null
+   * @param omitted annotation types already written on the parameter; must not be null
+   * @return its name, annotated without duplicating the parameter's own copy (non-null)
+   */
+  static TypeName typeNameOf(
+      TypeMirror type,
+      TypeMirror declared,
+      DeclaredType owner,
+      String targetPackage,
+      Elements elements,
+      Types types,
+      Set<TypeName> omitted) {
+    return new Naming(clausesOf(owner), targetPackage, elements, types)
+        .name(type, declared, omitted);
   }
 
   /**
@@ -207,6 +235,10 @@ final class TypeNames {
     }
 
     TypeName name(TypeMirror type, TypeMirror declared) {
+      return name(type, declared, Set.of());
+    }
+
+    TypeName name(TypeMirror type, TypeMirror declared, Set<TypeName> omitted) {
       Map<Element, AnnotationMirror> annotations = new LinkedHashMap<>();
       type.getAnnotationMirrors()
           .forEach(
@@ -230,32 +262,38 @@ final class TypeNames {
         }
         twin = bound;
       }
+      boolean handsDown =
+          type.getKind() == TypeKind.ARRAY
+              || (type.getKind() == TypeKind.DECLARED
+                  && ((DeclaredType) type).getEnclosingType().getKind() == TypeKind.DECLARED);
       List<AnnotationSpec> specs =
           annotations.values().stream()
               .filter(
                   annotation ->
                       AnnotationSpecs.writesCleanlyIn(annotation, targetPackage, elements, types))
               .map(AnnotationSpecs::copyOf)
+              .filter(spec -> handsDown || !omitted.contains(spec.type()))
               .toList();
       // Dispatch on the kind, as javapoet's own visitor does, rather than on the interface: javac's
       // intersection implements DeclaredType, so a pattern switch would send one down the declared
       // arm and ask it for a class element it does not have.
       TypeName name =
           switch (type.getKind()) {
-            case ARRAY -> arrayNameOf((ArrayType) type, twin);
+            case ARRAY -> arrayNameOf((ArrayType) type, twin, omitted);
             case WILDCARD -> wildcardNameOf((WildcardType) type, twin);
-            case DECLARED, ERROR -> declaredNameOf((DeclaredType) type, twin);
+            case DECLARED, ERROR -> declaredNameOf((DeclaredType) type, twin, omitted);
             default -> TypeName.get(type);
           };
       return specs.isEmpty() ? name : name.annotated(specs);
     }
 
-    private TypeName arrayNameOf(ArrayType array, TypeMirror declared) {
+    private TypeName arrayNameOf(ArrayType array, TypeMirror declared, Set<TypeName> omitted) {
       ArrayType twin = (ArrayType) sameKindOr(declared, array);
-      return ArrayTypeName.of(name(array.getComponentType(), twin.getComponentType()));
+      return ArrayTypeName.of(name(array.getComponentType(), twin.getComponentType(), omitted));
     }
 
-    private TypeName declaredNameOf(DeclaredType declared, TypeMirror written) {
+    private TypeName declaredNameOf(
+        DeclaredType declared, TypeMirror written, Set<TypeName> omitted) {
       // The declaration corresponds part for part only where it names the same shape: a raw read
       // of a generic type drops the arguments.
       DeclaredType sameKind = (DeclaredType) sameKindOr(written, declared);
@@ -270,7 +308,7 @@ final class TypeNames {
       TypeName enclosing =
           enclosingType.getKind() == TypeKind.NONE
               ? null
-              : name(enclosingType, twin.getEnclosingType());
+              : name(enclosingType, twin.getEnclosingType(), omitted);
       List<? extends TypeMirror> arguments = declared.getTypeArguments();
       List<? extends TypeMirror> twinArguments = twin.getTypeArguments();
       List<TypeName> argumentNames =

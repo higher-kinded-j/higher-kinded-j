@@ -23,6 +23,7 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
+import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
  * Utility class for reading what a declaration says about {@code null}.
@@ -266,7 +267,7 @@ public final class NullableAnnotations {
             Stream.of(
                     component.getAnnotationMirrors(),
                     component.asType().getAnnotationMirrors(),
-                    component.getAccessor().getAnnotationMirrors())
+                    ProcessorUtils.accessorOf(component).getAnnotationMirrors())
                 .<AnnotationMirror>flatMap(List::stream),
             field)
         .toList();
@@ -364,12 +365,13 @@ public final class NullableAnnotations {
 
   /**
    * Whether a type variable can only stand for non-null types: declared inside a {@code NullMarked}
-   * scope, where an unannotated bound is non-null, with no bound that reads as nullable.
+   * scope, where an unannotated bound is non-null, with at least one bound that does not read as
+   * nullable. An intersection takes a null only where every bound does, as JSpecify reads it.
    */
   private static boolean hasNonNullBound(TypeVariable variable) {
     TypeParameterElement parameter = (TypeParameterElement) variable.asElement();
-    return parameter.getBounds().stream()
-            .noneMatch(
+    return !parameter.getBounds().stream()
+            .allMatch(
                 bound ->
                     bound.getAnnotationMirrors().stream()
                         .anyMatch(NullableAnnotations::readsNullable))
@@ -434,7 +436,10 @@ public final class NullableAnnotations {
     return hasNullable(
         Stream.concat(
                 declaredOn(component).stream(),
-                component.getAccessor().getReturnType().getAnnotationMirrors().stream())
+                ProcessorUtils.accessorOf(component)
+                    .getReturnType()
+                    .getAnnotationMirrors()
+                    .stream())
             .toList());
   }
 

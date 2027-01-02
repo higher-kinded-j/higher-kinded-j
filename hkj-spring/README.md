@@ -201,7 +201,8 @@ EitherPath<ApiError, UserDto> path = userClientApi.getUser("42");
 path.run().fold(this::handleError, this::renderUser);   // typed error, no status-code archaeology
 ```
 
-Supported return types: `EitherPath<E, T>`, `VTaskPath<Either<E, T>>`, `MaybePath<T>`. A concrete
+Supported return types: `EitherPath<E, T>`, `VTaskPath<Either<E, T>>`, `MaybePath<T>`. In the first
+two, `T` can be a `Maybe`, for a lookup that can find nothing or fail with a typed error. A concrete
 error type decodes with no extra annotations; a sealed `DomainError` hierarchy needs
 `@JsonTypeInfo`/`@JsonSubTypes`, or variants that declare their statuses with `@ErrorStatus`. The decoder is a replaceable `ResponseErrorDecoderFactory` bean.
 
@@ -249,6 +250,9 @@ mapping. Precedence is **`@OnStatus` (per-method) → global config → a varian
 explicit `@OnStatus` always wins. A configured class that can't be resolved, `java.lang.Void` or a
 primitive such as `int` fails fast at startup.
 
+A status outside 100 to 999 is refused, by the processor in an `@OnStatus` and at startup in the
+configuration. One outside 400 to 599 draws a warning, since `RestClient` does not treat it as an error.
+
 **Generics.** A generic `@HkjHttpClient` interface is supported codegen-only — the native interface
 and facade carry the type parameters, but the `@ImportHttpServices`/`@Bean` wiring is skipped (a
 generic client can't be a singleton bean), so you instantiate the facade for a concrete type. A
@@ -257,7 +261,8 @@ bean; see [Generic Clients](HTTP_CLIENT.md#generic-clients).
 
 **Retrying what is safe to repeat.** `HkjHttpClients.withRetry(client, retryOn, policy)` gives a copy of a
 generated client that repeats its GET, HEAD, OPTIONS, TRACE, PUT and DELETE methods and sends the rest once;
-`@Idempotent` corrects a method whose HTTP method gives the wrong answer. See
+`@Idempotent` corrects a method whose HTTP method gives the wrong answer. `retryOn` reads the status, or, as a
+`RetryOn`, the decoded error. A fourth argument, `unsentPolicy`, also repeats a POST whose request never left. See
 [Retrying What Is Safe to Repeat](HTTP_CLIENT.md#retrying-what-is-safe-to-repeat).
 
 **Retry-After.** A retry can wait as long as a server's `Retry-After` asks, up to its `maxDelay`. The copy from
@@ -312,7 +317,7 @@ hkj-spring/
 │   │   └── ErrorResponseHeaders            # Internal helper that copies carrier headers
 │   ├── web/validation/
 │   │   ├── BeanValidationExceptionResolver # A failed @Valid request -> the FieldError 422
-│   │   └── BindingResults                  # BindingResult -> Validated of located FieldErrors
+│   │   └── BindingResults                  # BindingResult <-> located FieldErrors, both ways
 │   ├── effect/
 │   │   ├── EnableEffectBoundary            # Auto-wire interpreters
 │   │   ├── Interpreter                     # Interpreter stereotype
@@ -477,10 +482,12 @@ The handler:
 
 `RequestContext` and `SecurityContext`, in `org.higherkindedj.hkt.context`, register their keys, so a
 servlet filter that binds them reaches the path. Register a key of your own with
-`ContextPropagation.register`. A `ThreadLocal`, such as the logging MDC, crosses only once it is
-registered with `ContextPropagation.registerThreadLocal`. For the MDC, declare a `@Bean` that returns
-`ContextPropagation.registerThreadLocal(MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear)`,
-and Spring closes the registration with the application context.
+`ContextPropagation.register`. A `ThreadLocal` crosses once it is registered with
+`ContextPropagation.registerThreadLocal`. The starter registers the logging MDC and Spring
+Security's `SecurityContextHolder` itself, so a `@PreAuthorize` method called in the path admits the
+request's user; `hkj.propagation.mdc=false` and `hkj.propagation.security-context=false` turn each
+off. Register a `ThreadLocal` of your own in a `@Bean` method that returns the
+`ContextPropagation.Registration`, and Spring closes it with the application context.
 
 ### Virtual Thread SSE Streaming with VStreamPath
 

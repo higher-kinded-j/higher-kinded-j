@@ -2088,7 +2088,8 @@ public class SpecInterfaceAnalyser {
     if (typeElement.getKind() == ElementKind.RECORD) {
       for (var component : typeElement.getRecordComponents()) {
         if (component.getSimpleName().contentEquals(fieldName)) {
-          return ProcessorUtils.memberTypeOf(typeUtils, declaredSource, component.getAccessor());
+          return ProcessorUtils.memberTypeOf(
+              typeUtils, declaredSource, ProcessorUtils.accessorOf(component));
         }
       }
     }

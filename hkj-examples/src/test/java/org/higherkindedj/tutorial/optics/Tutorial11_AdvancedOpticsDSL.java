@@ -29,12 +29,17 @@ import org.junit.jupiter.api.Test;
  * <p>The Free Monad DSL captures the same idea, generally:
  *
  * <pre>
- *   Free&lt;OpticOp, Order&gt; program = OpticPrograms.modify(orderItems, ...)
- *       .flatMap(o -&gt; OpticPrograms.set(orderStatus, Shipped.of("ABC123"), o));
+ *   Free&lt;OpticOpKind.Witness, Order&gt; program =
+ *       OpticPrograms.modify(order, totalLens, total -&gt; total * 0.9)
+ *           .flatMap(o -&gt; OpticPrograms.set(o, statusLens, "SHIPPED"));
  *
- *   Order out = OpticInterpreters.direct.run(program, order);          // execute
- *   List&lt;String&gt; trace = OpticInterpreters.logging.run(program, ...);  // audit log
- *   Validation report = ValidationOpticInterpreter.dryRun(program);     // pre-check
+ *   Order out = OpticInterpreters.direct().run(program); // execute
+ *
+ *   LoggingOpticInterpreter logger = OpticInterpreters.logging();
+ *   logger.run(program);
+ *   List&lt;String&gt; trace = logger.getLog(); // audit log
+ *
+ *   var report = OpticInterpreters.validating().validate(program); // pre-check
  * </pre>
  *
  * <p>One program; many interpreters. This is the same trick used by the Foundations chapter's Free
@@ -68,10 +73,11 @@ public class Tutorial11_AdvancedOpticsDSL {
    * Exercise 1: Build a simple Free program with get / set.
    *
    * <pre>
-   *   // Nudge:    OpticPrograms.get(source, optic) and OpticPrograms.set(source, optic, value).
-   *   // Strategy: OpticPrograms.get(person, ageLens)
+   *   // Nudge:    Each program describes one operation, and nothing happens until it is run.
+   *   // Strategy: get, on OpticPrograms, takes the person and the age lens. set takes the person,
+   *   //           the age lens and the new age.
+   *   // Spoiler:  OpticPrograms.get(person, ageLens)
    *   //           OpticPrograms.set(person, ageLens, 31)
-   *   // Spoiler:  exactly that.
    * </pre>
    */
   @Test
@@ -96,8 +102,7 @@ public class Tutorial11_AdvancedOpticsDSL {
     Lens<Person, String> nameLens = PersonLenses.name();
     Lens<Person, Integer> ageLens = PersonLenses.age();
 
-    // TODO: Replace null with OpticPrograms.get() to create a program that reads the age
-    // Hint: OpticPrograms.get(person, ageLens)
+    // TODO: Create a program that reads the age
     Free<OpticOpKind.Witness, Integer> getProgram = answerRequired();
 
     // Execute the program
@@ -106,8 +111,7 @@ public class Tutorial11_AdvancedOpticsDSL {
 
     assertThat(age).isEqualTo(30);
 
-    // TODO: Replace null with OpticPrograms.set() to create a program that sets age to 31
-    // Hint: OpticPrograms.set(person, ageLens, 31)
+    // TODO: Create a program that sets the age to 31
     Free<OpticOpKind.Witness, Person> setProgram = answerRequired();
 
     Person updated = interpreter.run(setProgram);
@@ -118,9 +122,11 @@ public class Tutorial11_AdvancedOpticsDSL {
    * Exercise 2: Compose programs with {@code flatMap}.
    *
    * <pre>
-   *   // Nudge:    Inside the lambda, build a set program with the new value.
-   *   // Strategy: OpticPrograms.set(counter, valueLens, currentValue + 10)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    The first program has read the value for you. Describe the write that follows
+   *   //           it.
+   *   // Strategy: set, on OpticPrograms, takes the counter, the value lens and the new value,
+   *   //           which comes from currentValue.
+   *   // Spoiler:  OpticPrograms.set(counter, valueLens, currentValue + 10)
    * </pre>
    */
   @Test
@@ -140,9 +146,8 @@ public class Tutorial11_AdvancedOpticsDSL {
 
     Lens<Counter, Integer> valueLens = CounterLenses.value();
 
-    // Build a program that reads the current value, adds 10, then sets it back
-    // TODO: Replace null with a composed program using flatMap
-    // Hint: OpticPrograms.get(counter, valueLens).flatMap(v -> OpticPrograms.set(...))
+    // This program reads the current value, adds 10, then sets it back
+    // TODO: Create the program that sets the counter to the current value plus 10
     Free<OpticOpKind.Witness, Counter> program =
         OpticPrograms.get(counter, valueLens).flatMap(currentValue -> answerRequired());
 
@@ -154,10 +159,10 @@ public class Tutorial11_AdvancedOpticsDSL {
    * Exercise 3: Conditional workflow inside a Free program.
    *
    * <pre>
-   *   // Nudge:    Each branch returns a different set program; pick the new status.
-   *   // Strategy: OpticPrograms.set(account, statusLens, "APPROVED")
+   *   // Nudge:    Each branch describes the same write, with a different status.
+   *   // Strategy: set, on OpticPrograms, takes the account, the status lens and the new status.
+   *   // Spoiler:  OpticPrograms.set(account, statusLens, "APPROVED")
    *   //           OpticPrograms.set(account, statusLens, "DENIED")
-   *   // Spoiler:  exactly that.
    * </pre>
    */
   @Test
@@ -188,13 +193,12 @@ public class Tutorial11_AdvancedOpticsDSL {
     Lens<Account, Double> balanceLens = AccountLenses.balance();
     Lens<Account, String> statusLens = AccountLenses.status();
 
-    // Build a program that:
+    // This program:
     // 1. Reads the balance
-    // 2. If balance >= 1000, set status to "APPROVED"
-    // 3. If balance < 1000, set status to "DENIED"
+    // 2. If balance >= 1000, sets status to "APPROVED"
+    // 3. If balance < 1000, sets status to "DENIED"
     //
-    // TODO: Replace null with a conditional program
-    // Hint: Use OpticPrograms.get().flatMap() with if-else to choose which program to run
+    // TODO: Create the program that each branch returns
     Free<OpticOpKind.Witness, Account> program =
         OpticPrograms.get(account, balanceLens)
             .flatMap(
@@ -231,9 +235,10 @@ public class Tutorial11_AdvancedOpticsDSL {
    * Exercise 4: Three-step transformation in one Free program.
    *
    * <pre>
-   *   // Nudge:    The third step toggles the active flag.
-   *   // Strategy: OpticPrograms.set(u2, activeLens, true)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Only the last step is missing. It starts from the user that the second step
+   *   //           made.
+   *   // Strategy: set, on OpticPrograms, takes u2, the active lens and the new value.
+   *   // Spoiler:  OpticPrograms.set(u2, activeLens, true)
    * </pre>
    */
   @Test
@@ -270,13 +275,12 @@ public class Tutorial11_AdvancedOpticsDSL {
     Lens<User, String> emailLens = UserLenses.email();
     Lens<User, Boolean> activeLens = UserLenses.active();
 
-    // Build a program that:
+    // This program:
     // 1. Capitalises the name (first letter uppercase, rest lowercase)
     // 2. Lowercases the email
     // 3. Sets active to true
     //
-    // TODO: Replace null with a multi-step program using flatMap chains
-    // Hint: OpticPrograms.modify().flatMap(u1 -> OpticPrograms.modify(...).flatMap(u2 -> ...))
+    // TODO: Create the program for step 3
     Free<OpticOpKind.Witness, User> program =
         OpticPrograms.modify(user, nameLens, name -> capitalise(name))
             .flatMap(
@@ -300,10 +304,12 @@ public class Tutorial11_AdvancedOpticsDSL {
    * Exercise 5: Logging interpreter for audit trails.
    *
    * <pre>
-   *   // Nudge:    OpticInterpreters.logging() returns a LoggingOpticInterpreter; getLog reads it.
-   *   // Strategy: OpticInterpreters.logging()
+   *   // Nudge:    Pick the interpreter that writes down each operation as it runs. Then ask it
+   *   //           what it wrote.
+   *   // Strategy: logging, on OpticInterpreters, takes no arguments. getLog, on the logger, takes
+   *   //           none either.
+   *   // Spoiler:  OpticInterpreters.logging()
    *   //           logger.getLog()
-   *   // Spoiler:  exactly that.
    * </pre>
    */
   @Test
@@ -339,8 +345,7 @@ public class Tutorial11_AdvancedOpticsDSL {
         OpticPrograms.modify(doc, titleLens, title -> title + " (Revised)")
             .flatMap(d -> OpticPrograms.set(d, statusLens, "PUBLISHED"));
 
-    // TODO: Replace null with the logging interpreter
-    // Hint: OpticInterpreters.logging()
+    // TODO: Create the logging interpreter
     LoggingOpticInterpreter logger = answerRequired();
 
     Document result = logger.run(program);
@@ -349,7 +354,7 @@ public class Tutorial11_AdvancedOpticsDSL {
     assertThat(result.status()).isEqualTo("PUBLISHED");
 
     // Check the audit log
-    // TODO: Replace null with logger.getLog()
+    // TODO: Read the operations that the interpreter recorded
     List<String> log = answerRequired();
 
     assertThat(log).isNotEmpty();
@@ -361,10 +366,12 @@ public class Tutorial11_AdvancedOpticsDSL {
    * Exercise 6: Validation interpreter for dry-runs.
    *
    * <pre>
-   *   // Nudge:    OpticInterpreters.validation() / new ValidationOpticInterpreter() depending on
-   *   //           the API; check the surrounding scaffolding for the exact factory.
-   *   // Strategy: build a ValidationOpticInterpreter and call validate(program).
-   *   // Spoiler:  see assertions and the matching solution file for the exact wiring.
+   *   // Nudge:    Pick the interpreter that checks a program without running it. Then give it the
+   *   //           program.
+   *   // Strategy: validating, on OpticInterpreters, takes no arguments. validate, on the
+   *   //           validator, takes the program.
+   *   // Spoiler:  OpticInterpreters.validating()
+   *   //           validator.validate(program)
    * </pre>
    */
   @Test
@@ -409,12 +416,10 @@ public class Tutorial11_AdvancedOpticsDSL {
                   }
                 });
 
-    // TODO: Replace null with the validation interpreter
-    // Hint: OpticInterpreters.validating()
+    // TODO: Create the validation interpreter
     ValidationOpticInterpreter validator = answerRequired();
 
-    // Validate the program (dry-run)
-    // TODO: Replace null with validator.validate(program)
+    // TODO: Validate the program (dry-run)
     ValidationOpticInterpreter.ValidationResult result = answerRequired();
 
     // The validator can detect potential issues
@@ -427,9 +432,10 @@ public class Tutorial11_AdvancedOpticsDSL {
    * Exercise 7: Real-world workflow — order processing pipeline.
    *
    * <pre>
-   *   // Nudge:    Build a chain: read total -&gt; conditional set status -&gt; flip paid -&gt; flip shipped.
-   *   // Strategy: walk the assertions; each step is one OpticPrograms call.
-   *   // Spoiler:  the matching solution file has the full pipeline.
+   *   // Nudge:    Only the last step is missing. It starts from the order that has just been
+   *   //           shipped.
+   *   // Strategy: set, on OpticPrograms, takes o4, the status lens and the final status.
+   *   // Spoiler:  OpticPrograms.set(o4, statusLens, "SHIPPED")
    * </pre>
    */
   @Test
@@ -478,7 +484,7 @@ public class Tutorial11_AdvancedOpticsDSL {
     Lens<Order, Boolean> paidLens = OrderLenses.paid();
     Lens<Order, Boolean> shippedLens = OrderLenses.shipped();
 
-    // Build an order processing workflow:
+    // An order processing workflow:
     // 1. Read the total
     // 2. If total >= 100, apply 10% discount
     // 3. Mark as paid
@@ -486,7 +492,7 @@ public class Tutorial11_AdvancedOpticsDSL {
     // 5. Mark as shipped
     // 6. Update status to "SHIPPED"
     //
-    // TODO: Replace null with the complete workflow program
+    // TODO: Create the program for step 6
     Free<OpticOpKind.Witness, Order> workflow =
         OpticPrograms.get(order, totalLens)
             .flatMap(

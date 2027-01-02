@@ -380,7 +380,11 @@ public class ImportOpticsProcessor extends AbstractProcessor {
       return;
     }
 
-    SpecInterfaceAnalyser analyser = new SpecInterfaceAnalyser(processingEnv);
+    CompanionAwareTypes companionAwareTypes =
+        new CompanionAwareTypes(processingEnv.getTypeUtils(), this::generated);
+    CompanionAwareEnvironment companionAwareEnvironment =
+        new CompanionAwareEnvironment(processingEnv, companionAwareTypes);
+    SpecInterfaceAnalyser analyser = new SpecInterfaceAnalyser(companionAwareEnvironment);
 
     Optional<SpecAnalysis> analysisOpt = analyser.analyse(specInterface, targetPackage);
 
@@ -397,14 +401,18 @@ public class ImportOpticsProcessor extends AbstractProcessor {
         "@ImportOptics",
         specInterface,
         Reachability.companion(targetPackage, packageOf(specInterface)),
-        Stream.concat(
-            Stream.of(
-                Reachability.declared(specInterface),
-                Crossing.over(
-                    "source type '" + ProcessorUtils.simpleTypeName(analysis.sourceType()) + "'",
-                    analysis.sourceType())),
-            analysis.opticMethods().stream()
-                .flatMap(optic -> opticCrossings(specInterface, optic))))) {
+        Stream.of(
+                Stream.of(Reachability.declared(specInterface)),
+                Reachability.bounds(specInterface),
+                Stream.of(
+                    Crossing.over(
+                        "source type '"
+                            + ProcessorUtils.simpleTypeName(analysis.sourceType())
+                            + "'",
+                        analysis.sourceType())),
+                analysis.opticMethods().stream()
+                    .flatMap(optic -> opticCrossings(specInterface, optic)))
+            .flatMap(Function.identity()))) {
       return;
     }
 
@@ -435,7 +443,7 @@ public class ImportOpticsProcessor extends AbstractProcessor {
                     (DeclaredType) specInterface.asType(),
                     optic.method())),
             Stream.ofNullable(optic.prismHintInfo().targetType()))
-        .map(named -> Crossing.member(subject, named));
+        .map(named -> Crossing.member(subject, named).inHeaderOf(specInterface));
   }
 
   /**
@@ -828,7 +836,12 @@ public class ImportOpticsProcessor extends AbstractProcessor {
 
   /** Whether a spec reads without error as things stand, reporting nothing. */
   private boolean readsSilently(TypeElement spec, String targetPackage) {
-    return new SpecInterfaceAnalyser(new SilentEnvironment(processingEnv))
+    SilentEnvironment env = new SilentEnvironment(processingEnv);
+    CompanionAwareTypes companionAwareTypes =
+        new CompanionAwareTypes(env.getTypeUtils(), this::generated);
+    CompanionAwareEnvironment companionAwareEnvironment =
+        new CompanionAwareEnvironment(env, companionAwareTypes);
+    return new SpecInterfaceAnalyser(companionAwareEnvironment)
         .analyse(spec, targetPackage)
         .isPresent();
   }

@@ -5260,10 +5260,9 @@ public class MappingProcessor extends AbstractProcessor {
    * Record pairs may use generic records two ways: concretely instantiated ({@code
    * MappingSpec<Page<User>, PageDto<UserDto>>}) or threaded through the spec's own type parameters
    * ({@code PageMapping<T> extends MappingSpec<Page<T>, PageDto<T>>}); the two compose recursively
-   * per argument. Raw uses, wildcards and foreign type variables stay diagnosed (the
-   * foreign-variable check is defensive — a direct extends clause names another's variable only as
-   * the enclosing type of an inner class, which is not read), and so does a type parameter of the
-   * spec the pair never names ({@link #checkParametersNamed}).
+   * per argument. Raw uses, wildcards and foreign type variables stay diagnosed, and so do a type
+   * parameter of the spec the pair never names ({@link #checkParametersNamed}) and a type parameter
+   * of an enclosing class the Impl could not name ({@link #checkNamesNoOuterParameter}).
    */
   private boolean checkGenericsSupported(
       TypeElement spec,
@@ -5273,7 +5272,67 @@ public class MappingProcessor extends AbstractProcessor {
       DeclaredType wireDeclared) {
     return supportedUse(spec, domain, domainDeclared, "domain")
         && supportedUse(spec, wire, wireDeclared, "wire")
-        && checkParametersNamed(spec, domainDeclared, wireDeclared);
+        && checkParametersNamed(spec, domainDeclared, wireDeclared)
+        && checkNamesNoOuterParameter(spec, domainDeclared, wireDeclared);
+  }
+
+  /**
+   * Refuses a spec whose pair names a type parameter of the class the spec is nested in, as {@code
+   * In} alone does in an {@code Outer<T>}: it is {@code Outer<T>.In}. The Impl is a top-level
+   * class, so it reads that {@code T} as the spec's own, and has nothing to read where the spec
+   * declares none, or one that {@code Outer}'s bounds refuse. {@link Reachability#check} refuses a
+   * bound that names one, whatever the spec declares.
+   */
+  private boolean checkNamesNoOuterParameter(
+      TypeElement spec, DeclaredType domain, DeclaredType wire) {
+    List<Element> named =
+        Stream.of(domain, wire).flatMap(MappingProcessor::variablesNamed).distinct().toList();
+    Map<Element, TypeMirror> readAs = new HashMap<>();
+    for (Element variable : named) {
+      spec.getTypeParameters().stream()
+          .filter(own -> own.getSimpleName().equals(variable.getSimpleName()))
+          .forEach(own -> readAs.put(variable, own.asType()));
+    }
+    Optional<Element> outer =
+        named.stream()
+            .filter(variable -> !spec.getTypeParameters().contains(variable))
+            .filter(
+                variable ->
+                    !readAs.containsKey(variable)
+                        || !ProcessorUtils.boundsRefusing(
+                                processingEnv.getTypeUtils(),
+                                (TypeVariable) variable.asType(),
+                                readAs)
+                            .isEmpty())
+            .findFirst();
+    outer.ifPresent(
+        variable -> {
+          String enclosing =
+              ((TypeParameterElement) variable).getGenericElement().getSimpleName().toString();
+          Diagnostics.error(
+              processingEnv.getMessager(),
+              spec,
+              TAG,
+              "'"
+                  + spec.getSimpleName()
+                  + "' names the type parameter '"
+                  + variable.getSimpleName()
+                  + "' of '"
+                  + enclosing
+                  + "', the class it is nested in.",
+              "An inner class written alone takes the type arguments of the class around it. The"
+                  + " Impl is generated outside '"
+                  + enclosing
+                  + "', so it can write '"
+                  + variable.getSimpleName()
+                  + "' only where the spec declares one of that name, within the same bounds.",
+              "Write the inner class with a type argument for '"
+                  + enclosing
+                  + "' (e.g. '"
+                  + enclosing
+                  + "<User>'), either a concrete type or one of the spec's own type parameters.");
+        });
+    return outer.isEmpty();
   }
 
   /**
@@ -10783,7 +10842,7 @@ public class MappingProcessor extends AbstractProcessor {
     RecordComponentElement component = componentNamed(member.domain(), member.name());
     Written value =
         new Written(
-            component.getAccessor().getReturnType(),
+            ProcessorUtils.accessorOf(component).getReturnType(),
             domainType,
             List.of(component),
             writtenScopes(member.spec(), arguments));
@@ -11112,7 +11171,7 @@ public class MappingProcessor extends AbstractProcessor {
     }
     Written written =
         new Written(
-            component.getAccessor().getReturnType(),
+            ProcessorUtils.accessorOf(component).getReturnType(),
             domainType,
             List.of(component),
             List.of(arguments));
@@ -11732,7 +11791,7 @@ public class MappingProcessor extends AbstractProcessor {
     RecordComponentElement component = componentNamed(member.domain(), member.name());
     Written domainSide =
         new Written(
-            component.getAccessor().getReturnType(),
+            ProcessorUtils.accessorOf(component).getReturnType(),
             domainType,
             List.of(component),
             writtenScopes(member.spec(), arguments));
@@ -15052,7 +15111,10 @@ public class MappingProcessor extends AbstractProcessor {
         new Written(from.asType(), wireType, List.of(from), writtenScopes(spec, spec));
     Written readSide =
         new Written(
-            from.getAccessor().getReturnType(), wireType, List.of(from), writtenScopes(spec, spec));
+            ProcessorUtils.accessorOf(from).getReturnType(),
+            wireType,
+            List.of(from),
+            writtenScopes(spec, spec));
     Written domainSide =
         new Written(to.asType(), domainType, List.of(to), writtenScopes(spec, arguments));
     // The domain's component is read where its canonical constructor takes it, unless its
