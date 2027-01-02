@@ -202,7 +202,8 @@ path.run().fold(this::handleError, this::renderUser);   // typed error, no statu
 ```
 
 Supported return types: `EitherPath<E, T>`, `VTaskPath<Either<E, T>>`, `MaybePath<T>`. In the first
-two, `T` can be a `Maybe`, for a lookup that can find nothing or fail with a typed error. A concrete
+two, `T` can be a `Maybe`, for a lookup that can find nothing or fail with a typed error, or a
+`ResponseEntity`, for a caller that reads the response's status or headers. A concrete
 error type decodes with no extra annotations; a sealed `DomainError` hierarchy needs
 `@JsonTypeInfo`/`@JsonSubTypes`, or variants that declare their statuses with `@ErrorStatus`. The decoder is a replaceable `ResponseErrorDecoderFactory` bean.
 

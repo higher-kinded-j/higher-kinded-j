@@ -58,6 +58,10 @@ import tools.jackson.databind.json.JsonMapper;
  * Declare {@code MaybePath<T>} where the body may be missing, or give the call to {@link
  * #maybeBody} first where it may also fail with a typed error, and use {@link #eitherUnit}, {@link
  * #eitherVTaskUnit} or {@link #maybeUnit} where the endpoint sends none.
+ *
+ * <p><b>Headers.</b> The translators above keep the body alone. {@link #eitherEntity}, {@link
+ * #eitherVTaskEntity} and their {@code Unit} forms keep the response's status and headers beside
+ * it.
  */
 public final class HkjClientExchange {
 
@@ -188,6 +192,67 @@ public final class HkjClientExchange {
             throw ex;
           }
         });
+  }
+
+  /**
+   * Folds a blocking HTTP call into an {@link EitherPath} that keeps the whole response: 2xx →
+   * {@code Right(entity)}, with its status and headers, and 4xx/5xx → {@code Left(decoded error)}.
+   * The entity is the value, so a 2xx response with no body is a {@code Right} too, whose {@code
+   * getBody()} is {@code null}. For an endpoint that sends no body, use {@link #eitherEntityUnit}.
+   *
+   * @param call performs the HTTP call and returns the response entity
+   * @param decoder decodes a failed response into a typed error
+   * @param <E> the typed error
+   * @param <T> the success body type
+   * @return an {@code EitherPath} carrying the outcome
+   */
+  public static <E, T> EitherPath<E, ResponseEntity<T>> eitherEntity(
+      Supplier<ResponseEntity<T>> call, ResponseErrorDecoder<E> decoder) {
+    return either(() -> ResponseEntity.ok(call.get()), decoder);
+  }
+
+  /**
+   * Folds a blocking HTTP call to an endpoint that sends no body into an {@link EitherPath} that
+   * keeps the response's status and headers: 2xx → a {@code Right} whose body is {@code
+   * Unit.INSTANCE}, whatever the body, and 4xx/5xx → {@code Left(decoded error)}.
+   *
+   * @param call performs the HTTP call and returns the response entity
+   * @param decoder decodes a failed response into a typed error
+   * @param <E> the typed error
+   * @return an {@code EitherPath} carrying the outcome
+   */
+  public static <E> EitherPath<E, ResponseEntity<Unit>> eitherEntityUnit(
+      Supplier<? extends ResponseEntity<?>> call, ResponseErrorDecoder<E> decoder) {
+    return eitherEntity(() -> withBody(call.get(), Unit.INSTANCE), decoder);
+  }
+
+  /**
+   * Folds an HTTP call into a {@link VTaskPath} deferred on a virtual thread, as {@link
+   * #eitherVTask} does, keeping the whole response as {@link #eitherEntity} does.
+   *
+   * @param call performs the HTTP call and returns the response entity
+   * @param decoder decodes a failed response into a typed error
+   * @param <E> the typed error
+   * @param <T> the success body type
+   * @return a deferred {@code VTaskPath} carrying the {@code Either} outcome
+   */
+  public static <E, T> VTaskPath<Either<E, ResponseEntity<T>>> eitherVTaskEntity(
+      Supplier<ResponseEntity<T>> call, ResponseErrorDecoder<E> decoder) {
+    return eitherVTask(() -> ResponseEntity.ok(call.get()), decoder);
+  }
+
+  /**
+   * Folds an HTTP call to an endpoint that sends no body into a {@link VTaskPath} deferred on a
+   * virtual thread, keeping the response's status and headers as {@link #eitherEntityUnit} does.
+   *
+   * @param call performs the HTTP call and returns the response entity
+   * @param decoder decodes a failed response into a typed error
+   * @param <E> the typed error
+   * @return a deferred {@code VTaskPath} carrying the {@code Either} outcome
+   */
+  public static <E> VTaskPath<Either<E, ResponseEntity<Unit>>> eitherVTaskEntityUnit(
+      Supplier<? extends ResponseEntity<?>> call, ResponseErrorDecoder<E> decoder) {
+    return eitherVTaskEntity(() -> withBody(call.get(), Unit.INSTANCE), decoder);
   }
 
   /**

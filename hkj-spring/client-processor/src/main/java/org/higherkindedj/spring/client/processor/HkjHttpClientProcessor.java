@@ -88,7 +88,9 @@ import org.jspecify.annotations.Nullable;
  * decoder reads no error body and gives {@code Left(Unit.INSTANCE)}. {@code Void} is refused as
  * either type, and as an {@code @OnStatus} error type, since a success and an error always hold a
  * value. Where {@code E} marks a method {@code @OnUndecodable}, the client asks it for the error of
- * a response its decoder cannot decode, as {@link Fallback} says.
+ * a response its decoder cannot decode, as {@link Fallback} says. Where {@code T} is itself a
+ * {@code ResponseEntity<B>}, the success keeps the response's status and headers beside its body; a
+ * {@code MaybePath} or a {@code Maybe} refuses one.
  */
 @AutoService(Processor.class)
 @SupportedAnnotationTypes({
@@ -180,8 +182,13 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     }
   }
 
-  /** A client method's analysed return type: its path flavour and error/success type arguments. */
-  private record ReturnInfo(PathKind kind, @Nullable TypeMirror error, TypeMirror success) {
+  /**
+   * A client method's analysed return type: its path flavour, its error type argument, and the type
+   * of the body a success carries. That is the success type argument, or, where {@code entity} says
+   * the argument is a {@code ResponseEntity}, the entity's own type argument.
+   */
+  private record ReturnInfo(
+      PathKind kind, @Nullable TypeMirror error, TypeMirror success, boolean entity) {
 
     /**
      * Whether the method's success type is {@code Unit}, so the body is ignored: the native method
@@ -193,16 +200,21 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     }
 
     /**
-     * The success type's name, read out of the return type's name: the shape is the one the
-     * analysis matched, and the return type's name already carries every annotation the declaration
-     * wrote on a variable the client binds.
+     * The body type's name, read out of the return type's name: the shape is the one the analysis
+     * matched, and the return type's name already carries every annotation the declaration wrote on
+     * a variable the client binds.
      */
     TypeName successNameIn(TypeName returnName) {
       TypeName name = returnName;
       for (int index : kind.successPath) {
         name = ((ParameterizedTypeName) name).typeArguments().get(index);
       }
-      return name;
+      return entity ? ((ParameterizedTypeName) name).typeArguments().getFirst() : name;
+    }
+
+    /** The {@code HkjClientExchange} method for this return type, given its flavour's plain one. */
+    String translator(String plain) {
+      return plain + (entity ? "Entity" : "") + (ignoresBody() ? "Unit" : "");
     }
   }
 
@@ -911,14 +923,14 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
               CodeBlock.of(
                   "return $T.$L($L, this.$L)",
                   HKJ_CLIENT_EXCHANGE,
-                  info.ignoresBody() ? "eitherUnit" : "either",
+                  info.translator("either"),
                   call,
                   decoderField);
           case EITHER_VTASK ->
               CodeBlock.of(
                   "return $T.$L($L, this.$L)",
                   HKJ_CLIENT_EXCHANGE,
-                  info.ignoresBody() ? "eitherVTaskUnit" : "eitherVTask",
+                  info.translator("eitherVTask"),
                   call,
                   decoderField);
           case EITHER_MAYBE ->
@@ -928,11 +940,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
               CodeBlock.of(
                   "return $T.eitherVTask($L, this.$L)", HKJ_CLIENT_EXCHANGE, call, decoderField);
           case MAYBE ->
-              CodeBlock.of(
-                  "return $T.$L($L)",
-                  HKJ_CLIENT_EXCHANGE,
-                  info.ignoresBody() ? "maybeUnit" : "maybe",
-                  call);
+              CodeBlock.of("return $T.$L($L)", HKJ_CLIENT_EXCHANGE, info.translator("maybe"), call);
         });
     return facadeMethod.build();
   }
@@ -1979,8 +1987,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         if (args.size() == 1) {
           TypeMirror success = typeAt(returnType, PathKind.MAYBE.successPath);
           return refusesVoidSuccess(success, iface, method)
+                  || refusesEntity(PathKind.MAYBE, success, iface, method)
               ? null
-              : new ReturnInfo(PathKind.MAYBE, null, success);
+              : new ReturnInfo(PathKind.MAYBE, null, success, false);
         }
         break;
       case VTASK_PATH:
@@ -2069,7 +2078,12 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     // Both are checked, so a method that declares Void on each side hears about each.
     boolean voidError = refusesVoidError(error, iface, method);
     boolean voidSuccess = refusesVoidSuccess(success, iface, method);
-    return voidError || voidSuccess ? null : new ReturnInfo(kind, error, success);
+    if (voidError || voidSuccess || refusesEntity(kind, success, iface, method)) {
+      return null;
+    }
+    return namesEntity(success)
+        ? new ReturnInfo(kind, error, typeAt(success, List.of(0)), true)
+        : new ReturnInfo(kind, error, success, false);
   }
 
   private static boolean isMaybe(TypeMirror type) {
@@ -2118,6 +2132,66 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Reports a {@code ResponseEntity} success type the client cannot give: any on a {@code
+   * MaybePath} or in a {@code Maybe}, whose {@code Nothing} has nowhere to keep the headers, one
+   * that does not write its body type or writes a {@code Maybe}, which Jackson cannot construct,
+   * and one whose body type is {@code Void}. Any other success type passes.
+   */
+  private boolean refusesEntity(
+      PathKind kind, TypeMirror success, TypeElement iface, ExecutableElement method) {
+    TypeMirror entity =
+        switch (success) {
+          case WildcardType wildcard when wildcard.getExtendsBound() != null ->
+              wildcard.getExtendsBound();
+          case TypeVariable variable -> variable.getUpperBound();
+          default -> success;
+        };
+    if (!namesEntity(entity)) {
+      return false;
+    }
+    List<? extends TypeMirror> body = ((DeclaredType) entity).getTypeArguments();
+    if (kind == PathKind.MAYBE || kind.looksUp()) {
+      error(
+          "@HkjHttpClient success type ResponseEntity is not supported on a MaybePath or in a Maybe,"
+              + " whose Nothing has nowhere to keep the response's headers. Return EitherPath<E,"
+              + " ResponseEntity<T>> or VTaskPath<Either<E, ResponseEntity<T>>>, with"
+              + " org.higherkindedj.hkt.Unit as E where the error carries nothing.",
+          iface,
+          method);
+      return true;
+    }
+    if (entity != success
+        || body.isEmpty()
+        || body.getFirst().getKind() == TypeKind.WILDCARD
+        || isMaybe(body.getFirst())) {
+      error(
+          "@HkjHttpClient success type "
+              + success
+              + " does not say what the body is read as. Write the body's type out, as in"
+              + " ResponseEntity<UserDto>, or ResponseEntity<Unit> for an endpoint that sends none.",
+          iface,
+          method);
+      return true;
+    }
+    if (onlyVoidFits(body.getFirst())) {
+      error(
+          "@HkjHttpClient success type ResponseEntity<Void> has no body value to give. Replace Void"
+              + " with org.higherkindedj.hkt.Unit: the client then ignores the response body, and"
+              + " keeps the status and headers.",
+          iface,
+          method);
+      return true;
+    }
+    return false;
+  }
+
+  /** Whether a type is Spring's {@code ResponseEntity}, whatever its type argument. */
+  private static boolean namesEntity(TypeMirror type) {
+    return type.getKind() == TypeKind.DECLARED
+        && qualifiedName((DeclaredType) type).equals(RESPONSE_ENTITY.canonicalName());
   }
 
   /**

@@ -111,6 +111,7 @@ signature, and sorted), so repeated builds produce byte-identical sources.
 | `EitherPath<E, Unit>`, `VTaskPath<Either<E, Unit>>` | `Right(Unit.INSTANCE)` on 2xx, whatever the body | For an endpoint that sends no body. The native method returns `ResponseEntity<Void>`; declaring `Void`, or a wildcard or type variable bounded by `Void`, is a compile error. |
 | `MaybePath<Unit>` | `Just(Unit.INSTANCE)` on 2xx, whatever the body, `Nothing` on 404 | For an endpoint that sends no body and may answer 404. |
 | `EitherPath<Unit, T>`, `VTaskPath<Either<Unit, T>>` | `Left(Unit.INSTANCE)` on a 4xx/5xx, whatever the body | For an endpoint whose errors carry nothing, with the default decoder. Declaring `Void` as the error type, or in an `@OnStatus`, is a compile error. |
+| `EitherPath<E, ResponseEntity<T>>`, `VTaskPath<Either<E, ResponseEntity<T>>>` | `Right(entity)` on 2xx, with its status and headers | For a caller that reads a response header. An empty body is a `Right` whose `getBody()` is `null`; `ResponseEntity<Unit>` ignores the body. A `ResponseEntity` in a `MaybePath` or a `Maybe`, `ResponseEntity<Void>`, `ResponseEntity<Maybe<T>>` and a `ResponseEntity` that does not write its body type are compile errors. |
 
 A `Right` always holds a value, so where `T` is not a `Maybe`, `EitherPath<E, T>` and
 `VTaskPath<Either<E, T>>` refuse a 2xx response with no body: it propagates as an `EmptyResponseBodyException`, a `RestClientException`
@@ -142,6 +143,10 @@ HkjClientExchange.maybeUnit(Supplier<? extends ResponseEntity<?>>) → MaybePath
 HkjClientExchange.maybeBody(Supplier<ResponseEntity<T>>) → Supplier<ResponseEntity<Maybe<T>>>
 HkjClientExchange.maybeUnitBody(Supplier<? extends ResponseEntity<?>>) → Supplier<ResponseEntity<Maybe<Unit>>>
 HkjClientExchange.nothingOn404(Supplier<ResponseEntity<Maybe<T>>>) → Supplier<ResponseEntity<Maybe<T>>>
+HkjClientExchange.eitherEntity(Supplier<ResponseEntity<T>>, ResponseErrorDecoder<E>) → EitherPath<E, ResponseEntity<T>>
+HkjClientExchange.eitherVTaskEntity(Supplier<ResponseEntity<T>>, ResponseErrorDecoder<E>) → VTaskPath<Either<E, ResponseEntity<T>>>
+HkjClientExchange.eitherEntityUnit(Supplier<? extends ResponseEntity<?>>, ResponseErrorDecoder<E>) → EitherPath<E, ResponseEntity<Unit>>
+HkjClientExchange.eitherVTaskEntityUnit(Supplier<? extends ResponseEntity<?>>, ResponseErrorDecoder<E>) → VTaskPath<Either<E, ResponseEntity<Unit>>>
 HkjClientExchange.vstream(Supplier<InputStream>, Class<T>, JsonMapper) → VStreamPath<T>
 ```
 

@@ -478,6 +478,164 @@ class HkjHttpClientProcessorTest {
   }
 
   @Nested
+  @DisplayName("a ResponseEntity success type")
+  class EntitySuccess {
+
+    private static final String ENTITY = "org.springframework.http.ResponseEntity";
+    private static final String UNIT = "org.higherkindedj.hkt.Unit";
+
+    @Test
+    @DisplayName("the native method returns the entity as declared, not an entity in an entity")
+    void entityIsKept() {
+      Compilation compilation =
+          compile(
+              userApi(
+                  "  @GetExchange(\"/{id}\")",
+                  "  EitherPath<UserError, " + ENTITY + "<UserDto>> get(@PathVariable String id);",
+                  "  @GetExchange(\"/all\")",
+                  "  VTaskPath<Either<UserError, " + ENTITY + "<java.util.List<UserDto>>>> all();",
+                  "  @PostExchange(\"/{id}/ping\")",
+                  "  EitherPath<UserError, " + ENTITY + "<" + UNIT + ">> ping(",
+                  "      @PathVariable String id);",
+                  "  @PostExchange(\"/ping\")",
+                  "  VTaskPath<Either<UserError, " + ENTITY + "<" + UNIT + ">>> pingAll();"),
+              USER_DTO,
+              USER_ERROR);
+
+      assertThat(compilation).succeededWithoutWarnings();
+      var nativeInterface =
+          assertThat(compilation)
+              .generatedSourceFile("com.example.UserApiHttpExchange")
+              .contentsAsUtf8String();
+      nativeInterface.contains(" ResponseEntity<UserDto> get(");
+      nativeInterface.contains(" ResponseEntity<List<UserDto>> all(");
+      nativeInterface.contains(" ResponseEntity<Void> ping(");
+      nativeInterface.contains(" ResponseEntity<Void> pingAll(");
+      var facade =
+          assertThat(compilation)
+              .generatedSourceFile("com.example.UserApiClient")
+              .contentsAsUtf8String();
+      facade.contains("HkjClientExchange.eitherEntity(");
+      facade.contains("HkjClientExchange.eitherVTaskEntity(");
+      facade.contains("HkjClientExchange.eitherEntityUnit(");
+      facade.contains("HkjClientExchange.eitherVTaskEntityUnit(");
+    }
+
+    @Test
+    @DisplayName("a base's type variable the client binds to an entity is kept too")
+    void entityBoundInAGenericBase() {
+      Compilation compilation =
+          compile(
+              JavaFileObjects.forSourceLines(
+                  "com.example.Repo",
+                  "package com.example;",
+                  "import org.higherkindedj.hkt.effect.EitherPath;",
+                  "import org.springframework.web.service.annotation.GetExchange;",
+                  "public interface Repo<T> {",
+                  "  @GetExchange(\"/first\") EitherPath<UserError, T> first();",
+                  "}"),
+              JavaFileObjects.forSourceLines(
+                  "com.example.Users",
+                  "package com.example;",
+                  "@org.higherkindedj.spring.client.HkjHttpClient",
+                  "public interface Users extends Repo<" + ENTITY + "<UserDto>> {}"),
+              USER_DTO,
+              USER_ERROR);
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UsersHttpExchange")
+          .contentsAsUtf8String()
+          .contains(" ResponseEntity<UserDto> first(");
+    }
+
+    @Test
+    @DisplayName("a MaybePath of an entity is refused, naming the Paths that keep the headers")
+    void maybePathIsRefused() {
+      Compilation compilation =
+          compile(
+              userApi("  @GetExchange", "  MaybePath<" + ENTITY + "<UserDto>> find();"), USER_DTO);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation)
+          .hadErrorContaining("Return EitherPath<E, ResponseEntity<T>> or VTaskPath<Either<E,");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          ENTITY,
+          ENTITY + "<?>",
+          ENTITY + "<? extends UserDto>",
+          "? extends " + ENTITY + "<UserDto>",
+          ENTITY + "<org.higherkindedj.hkt.maybe.Maybe<UserDto>>"
+        })
+    @DisplayName("an entity that does not write its body type is refused")
+    void unwrittenBodyIsRefused(String success) {
+      Compilation compilation =
+          compile(
+              userApi("  @GetExchange", "  EitherPath<UserError, " + success + "> get();"),
+              USER_DTO,
+              USER_ERROR);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation).hadErrorContaining("does not say what the body is read as");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"EitherPath<UserError, %s>", "VTaskPath<Either<UserError, %s>>"})
+    @DisplayName("a Maybe of an entity is refused, as its Nothing has no headers either")
+    void maybeInAnEitherIsRefused(String path) {
+      Compilation compilation =
+          compile(
+              userApi(
+                  "  @GetExchange",
+                  "  "
+                      + path.formatted("org.higherkindedj.hkt.maybe.Maybe<" + ENTITY + "<UserDto>>")
+                      + " find();"),
+              USER_DTO,
+              USER_ERROR);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation).hadErrorContaining("not supported on a MaybePath or in a Maybe");
+    }
+
+    @Test
+    @DisplayName(
+        "a type variable bounded by an entity is refused, as it does not write the body type")
+    void variableBoundedByAnEntityIsRefused() {
+      Compilation compilation =
+          compile(
+              userApi(
+                  "  @GetExchange",
+                  "  <T extends " + ENTITY + "<UserDto>> EitherPath<UserError, T> get();"),
+              USER_DTO,
+              USER_ERROR);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation).hadErrorContaining("does not say what the body is read as");
+    }
+
+    @Test
+    @DisplayName("an entity of Void is refused, naming Unit")
+    void voidBodyIsRefused() {
+      Compilation compilation =
+          compile(
+              userApi("  @GetExchange", "  EitherPath<UserError, " + ENTITY + "<Void>> get();"),
+              USER_ERROR);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation)
+          .hadErrorContaining("Replace Void with org.higherkindedj.hkt.Unit: the client then");
+    }
+  }
+
+  @Nested
   @DisplayName("an endpoint whose errors carry nothing")
   class NoErrorBody {
 

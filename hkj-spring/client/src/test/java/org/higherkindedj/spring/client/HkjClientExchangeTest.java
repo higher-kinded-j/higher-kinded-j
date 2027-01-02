@@ -268,6 +268,60 @@ class HkjClientExchangeTest {
   }
 
   @Nested
+  @DisplayName("the entity translators")
+  class EntityTranslators {
+
+    private final Supplier<ResponseEntity<UserDto>> tagged =
+        () -> ResponseEntity.status(HttpStatus.CREATED).header("X-Total", "42").body(ADA);
+
+    private final Supplier<ResponseEntity<UserDto>> empty =
+        () -> ResponseEntity.noContent().header("X-Total", "0").build();
+
+    @Test
+    @DisplayName("2xx keeps the status, the headers and the body")
+    void successKeepsTheEntity() {
+      assertThatEither(HkjClientExchange.eitherEntity(tagged, DECODER).run())
+          .hasRight(tagged.get());
+      assertThatEither(HkjClientExchange.eitherVTaskEntity(tagged, DECODER).unsafeRun())
+          .hasRight(tagged.get());
+    }
+
+    @Test
+    @DisplayName("a 2xx with no body is a Right, as the entity is the value")
+    void emptyBodyIsARight() {
+      assertThatEither(HkjClientExchange.eitherEntity(empty, DECODER).run()).hasRight(empty.get());
+      assertThatEither(HkjClientExchange.eitherVTaskEntity(empty, DECODER).unsafeRun())
+          .hasRight(empty.get());
+    }
+
+    @Test
+    @DisplayName("a Unit body keeps the status and headers, and ignores the body")
+    void unitKeepsStatusAndHeaders() {
+      ResponseEntity<Unit> expected =
+          ResponseEntity.status(HttpStatus.CREATED).header("X-Total", "42").body(Unit.INSTANCE);
+
+      assertThatEither(HkjClientExchange.eitherEntityUnit(tagged, DECODER).run())
+          .hasRight(expected);
+      assertThatEither(HkjClientExchange.eitherVTaskEntityUnit(tagged, DECODER).unsafeRun())
+          .hasRight(expected);
+    }
+
+    @Test
+    @DisplayName("4xx is decoded into Left(error)")
+    void failureLeft() {
+      Supplier<ResponseEntity<UserDto>> gone = fails(HttpStatus.NOT_FOUND, "gone");
+      UserError expected = new UserError("404", "gone");
+
+      assertThatEither(HkjClientExchange.eitherEntity(gone, DECODER).run()).hasLeft(expected);
+      assertThatEither(HkjClientExchange.eitherEntityUnit(gone, DECODER).run()).hasLeft(expected);
+      assertThatEither(HkjClientExchange.eitherVTaskEntity(gone, DECODER).unsafeRun())
+          .hasLeft(expected);
+      assertThatEither(HkjClientExchange.eitherVTaskEntityUnit(gone, DECODER).unsafeRun())
+          .hasLeft(expected);
+    }
+  }
+
+  @Nested
   @DisplayName("eitherUnit and eitherVTaskUnit")
   class UnitTranslators {
 
