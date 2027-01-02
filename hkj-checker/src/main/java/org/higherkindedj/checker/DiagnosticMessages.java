@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.checker;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -32,6 +34,33 @@ public final class DiagnosticMessages {
    */
   static String withDocLink(String message, String relativePath) {
     return message + " See: " + DOCS_BASE + relativePath;
+  }
+
+  /**
+   * Formats the note for the parts of the compiler argument that the checker ignored.
+   *
+   * @param unknownIds the ids the argument names that no check has
+   * @param ignored the directives nothing was read from, as written
+   * @param knownIds the id of every check
+   * @return the note, naming whichever of the two lists is not empty
+   */
+  public static String argumentIgnored(
+      Collection<String> unknownIds, List<String> ignored, Collection<String> knownIds) {
+    StringBuilder body = new StringBuilder("HKJChecker ignored part of its argument.");
+    if (!unknownIds.isEmpty()) {
+      body.append(" No check is called ")
+          .append(String.join(", ", unknownIds))
+          .append(". The checks are: ")
+          .append(String.join(", ", knownIds))
+          .append('.');
+    }
+    if (!ignored.isEmpty()) {
+      body.append(" Not read: ")
+          .append(String.join(" ", ignored))
+          .append(". It reads disable=<id>[,<id>...], severity=error|warn")
+          .append(" and severity:<id>=error|warn.");
+    }
+    return withDocLink(body.toString(), "tooling/compile_checks.html");
   }
 
   /**
