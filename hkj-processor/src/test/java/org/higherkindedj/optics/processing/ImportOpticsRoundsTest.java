@@ -9,6 +9,10 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
+import com.sun.source.tree.ClassTree;
+import com.sun.source.util.JavacTask;
+import com.sun.source.util.TreePathScanner;
+import com.sun.source.util.Trees;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.Writer;
@@ -28,7 +32,9 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
+import javax.tools.DiagnosticCollector;
 import javax.tools.JavaFileObject;
+import javax.tools.ToolProvider;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -3196,10 +3202,14 @@ class ImportOpticsRoundsTest {
 
     @Test
     @DisplayName("Only declaration answers shared by assignment and subtyping replace javac's")
-    void leavesUncheckedConversionsToJavac() {
+    void leavesUncheckedConversionsToJavac() throws IOException {
+      cyclicInterfaces();
       var probe = new DeclarationAnswers();
       var compilation =
           javac()
+              .withClasspath(
+                  GeneratorTestHelper.classpathWith(
+                      classes.resolve("Left"), classes.resolve("Right")))
               .withProcessors(
                   probe,
                   new TypeWriter(Map.of(ROUND, "package com.gen; public interface Round {}")))
@@ -3209,7 +3219,21 @@ class ImportOpticsRoundsTest {
                       """
           import java.util.List;
           interface Pending extends com.gen.Round {}
-          class Example {
+          interface Parent<T> {}
+          interface Arrays extends Parent<String[]>, Pending {}
+          class Outer<T> { class Base<U> {} }
+          class Nested extends Outer<String>.Base<Pending> implements Pending {
+            Nested(Outer<String> owner) { owner.super(); }
+          }
+          class Example<T extends Pending> {
+            List<Pending[]> array;
+            List<? extends T> bounded;
+            List<? super com.gen.Round> lower;
+            com.gen.Round written;
+            Nested nested;
+            Arrays arrays;
+            Parent<String[]> parent;
+            Left<Pending> cycle;
             class Member implements Pending {}
             Pending pending;
             Member member;
@@ -3224,6 +3248,78 @@ class ImportOpticsRoundsTest {
           """));
       assertThat(compilation).succeededWithoutWarnings();
       Assertions.assertThat(probe.checked).isTrue();
+    }
+
+    // Local classes are absent from a round's roots. Read this one after javac attributes the
+    // method.
+    @Test
+    @DisplayName("A local class keeps a method type variable distinct from its own parameter")
+    void localClassBinding() throws IOException {
+      var source =
+          app(
+              "LocalExample",
+              """
+          interface Parent<T> {}
+          interface Pending extends Missing {}
+          class LocalExample {
+            static <T> void example() {
+              class Local<U> implements Parent<T> {
+                Local<Pending> source;
+                Parent<T> target;
+              }
+            }
+          }
+          """);
+      var compiler = ToolProvider.getSystemJavaCompiler();
+      var diagnostics = new DiagnosticCollector<JavaFileObject>();
+      try (var files = compiler.getStandardFileManager(diagnostics, null, null)) {
+        var task =
+            (JavacTask)
+                compiler.getTask(
+                    null, files, diagnostics, List.of("-proc:none"), null, List.of(source));
+        var unit = task.parse().iterator().next();
+        task.analyze();
+        var trees = Trees.instance(task);
+        var locals = new ArrayList<TypeElement>();
+        new TreePathScanner<Void, Void>() {
+          @Override
+          public Void visitClass(ClassTree node, Void unused) {
+            if (node.getSimpleName().contentEquals("Local")) {
+              locals.add((TypeElement) trees.getElement(getCurrentPath()));
+            }
+            return super.visitClass(node, unused);
+          }
+        }.scan(unit, null);
+        Assertions.assertThat(locals).hasSize(1);
+        var fields = ElementFilter.fieldsIn(locals.getFirst().getEnclosedElements());
+        Assertions.assertThat(fields).hasSize(2);
+        var elements = task.getElements();
+        var types = task.getTypes();
+        var waiting = new WaitingImporters(elements, types, Set.of(), ignored -> false);
+        var comparisons = new SpecComparisons(elements, types, waiting);
+        Assertions.assertThat(
+                comparisons.answer(fields.getFirst().asType(), fields.getLast().asType()))
+            .contains(true);
+        Assertions.assertThat(diagnostics.getDiagnostics())
+            .singleElement()
+            .satisfies(d -> Assertions.assertThat(d.getMessage(null)).contains("Missing"));
+      }
+    }
+
+    // Each library is sound on its own. Linking different versions closes the cycle.
+    private void cyclicInterfaces() throws IOException {
+      for (String side : List.of("Left", "Right")) {
+        String other = side.equals("Left") ? "Right" : "Left";
+        var library =
+            javac()
+                .withOptions("-proc:none")
+                .compile(
+                    app(side, "interface " + side + "<T> extends " + other + "<T> {}"),
+                    app(other, "interface " + other + "<T> {}"));
+        assertThat(library).succeeded();
+        GeneratorTestHelper.classDirectoryWithout(
+            library, classes.resolve(side), "com.myapp." + other);
+      }
     }
 
     // Keep these semantic queries out of the round fixtures. Even a test can spoil a later read.
@@ -3266,6 +3362,18 @@ class ImportOpticsRoundsTest {
             .isEmpty();
         Assertions.assertThat(comparisons.answer(member, pending)).isEmpty();
         Assertions.assertThat(comparisons.answer(pending, member)).isEmpty();
+        // The two sides of a wildcard comparison can be arrays, type variables or error types.
+        Assertions.assertThat(comparisons.answer(fields.get("array"), fields.get("upper")))
+            .isEmpty();
+        Assertions.assertThat(comparisons.answer(list, fields.get("bounded"))).isEmpty();
+        Assertions.assertThat(comparisons.answer(list, fields.get("lower"))).isEmpty();
+        Assertions.assertThat(comparisons.answer(pending, fields.get("written"))).isEmpty();
+        // A member superclass needs its owner. An array argument can be carried through unchanged.
+        Assertions.assertThat(comparisons.answer(fields.get("nested"), list)).isEmpty();
+        Assertions.assertThat(comparisons.answer(fields.get("arrays"), fields.get("parent")))
+            .contains(true);
+        // Re-entering Left through Right is inconclusive, not proof of an incompatible focus.
+        Assertions.assertThat(comparisons.answer(fields.get("cycle"), list)).isEmpty();
         var aware = new CompanionAwareTypes(types, ignored -> false, comparisons::answer);
         Assertions.assertThat(aware.isAssignable(raw, list)).isTrue();
         Assertions.assertThat(aware.isSubtype(raw, list)).isFalse();
