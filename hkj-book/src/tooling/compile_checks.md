@@ -171,7 +171,13 @@ Resolution order for a check: an explicit `severity:<id>=…` override;
 else the warn-default checks stay `warn`; else the global `severity`.
 
 Unknown ids and unparseable values are ignored rather than failing the
-build. A typo in a compiler argument must never break compilation.
+build. A typo in a compiler argument must never break compilation. The
+checker names them in a note, once per compilation. For
+`severity:map-nest-effect=error` it reads:
+
+```text
+Note: HKJChecker ignored part of its argument. No check is called map-nest-effect. The checks are: discarded-effect, effect-composition, error-type-mismatch, free-switch-exhaustive, kind-value-narrow, map-nests-effect, migration-nudge, path-type-mismatch, raw-kind, transformer-missing-monad, via-non-path, witness-arity. See: https://higher-kinded-j.github.io/latest/tooling/compile_checks.html
+```
 
 Setting the checker's options through a build plugin is not supported
 yet. With a plugin applied, write the argument yourself and leave the

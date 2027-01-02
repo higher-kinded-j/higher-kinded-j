@@ -2,11 +2,15 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.checker;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import javax.tools.Diagnostic;
 
 /**
@@ -34,7 +38,8 @@ import javax.tools.Diagnostic;
  * </ul>
  *
  * <p>Unknown keys and unparseable values are ignored rather than failing the build: a typo in a
- * compiler argument must not break compilation.
+ * compiler argument must not break compilation. They are kept, as are the ids the arguments name,
+ * so that {@link HKJCheckerPlugin} can say in a note what it ignored.
  */
 public final class CheckerConfig {
 
@@ -92,14 +97,20 @@ public final class CheckerConfig {
   private final Set<String> disabled;
   private final Diagnostic.Kind severity;
   private final Map<String, Diagnostic.Kind> perCheckSeverity;
+  private final List<String> ignored;
+  private final Set<String> namedChecks;
 
   private CheckerConfig(
       Set<String> disabled,
       Diagnostic.Kind severity,
-      Map<String, Diagnostic.Kind> perCheckSeverity) {
+      Map<String, Diagnostic.Kind> perCheckSeverity,
+      List<String> ignored,
+      Set<String> namedChecks) {
     this.disabled = disabled;
     this.severity = severity;
     this.perCheckSeverity = perCheckSeverity;
+    this.ignored = ignored;
+    this.namedChecks = namedChecks;
   }
 
   /**
@@ -108,7 +119,8 @@ public final class CheckerConfig {
    * @return the default configuration
    */
   public static CheckerConfig defaults() {
-    return new CheckerConfig(Set.of(), Diagnostic.Kind.ERROR, Map.of());
+    return new CheckerConfig(
+        Set.of(), Diagnostic.Kind.ERROR, Map.of(), List.of(), Collections.emptySet());
   }
 
   /**
@@ -122,6 +134,8 @@ public final class CheckerConfig {
     Set<String> disabled = new HashSet<>();
     Diagnostic.Kind severity = Diagnostic.Kind.ERROR;
     Map<String, Diagnostic.Kind> perCheck = new HashMap<>();
+    List<String> ignored = new ArrayList<>();
+    Set<String> namedChecks = new TreeSet<>();
 
     if (args != null) {
       for (String arg : args) {
@@ -134,7 +148,8 @@ public final class CheckerConfig {
           }
           int eq = directive.indexOf('=');
           if (eq <= 0) {
-            continue; // not a key=value token; ignore
+            ignored.add(directive); // not a key=value token
+            continue;
           }
           String key = directive.substring(0, eq).trim();
           String value = directive.substring(eq + 1).trim();
@@ -143,25 +158,40 @@ public final class CheckerConfig {
               String trimmed = id.trim();
               if (!trimmed.isEmpty()) {
                 disabled.add(trimmed);
+                namedChecks.add(trimmed);
               }
             }
           } else if (key.equals("severity")) {
             Diagnostic.Kind parsed = parseSeverity(value);
             if (parsed != null) {
               severity = parsed;
+            } else {
+              ignored.add(directive);
             }
           } else if (key.startsWith("severity:")) {
             String checkId = key.substring("severity:".length()).trim();
             Diagnostic.Kind parsed = parseSeverity(value);
+            if (!checkId.isEmpty()) {
+              namedChecks.add(checkId);
+            }
             if (!checkId.isEmpty() && parsed != null) {
               perCheck.put(checkId, parsed);
+            } else {
+              ignored.add(directive);
             }
+          } else {
+            // Nothing is read from it, and a typo must not break the build.
+            ignored.add(directive);
           }
-          // Anything else: ignore so a typo cannot break the build.
         }
       }
     }
-    return new CheckerConfig(Set.copyOf(disabled), severity, Map.copyOf(perCheck));
+    return new CheckerConfig(
+        Set.copyOf(disabled),
+        severity,
+        Map.copyOf(perCheck),
+        List.copyOf(ignored),
+        Collections.unmodifiableSet(namedChecks));
   }
 
   private static Diagnostic.Kind parseSeverity(String value) {
@@ -170,6 +200,25 @@ public final class CheckerConfig {
       case "warn", "warning" -> Diagnostic.Kind.WARNING;
       default -> null; // invalid: keep the existing/default severity
     };
+  }
+
+  /**
+   * Returns the directives nothing was read from, as written.
+   *
+   * @return the ignored directives, in the order given; empty if every one was read
+   */
+  public List<String> ignored() {
+    return ignored;
+  }
+
+  /**
+   * Returns every check id that {@code disable=} or {@code severity:<id>=} names, whether or not a
+   * check has that id.
+   *
+   * @return the named ids, sorted
+   */
+  public Set<String> namedChecks() {
+    return namedChecks;
   }
 
   /**

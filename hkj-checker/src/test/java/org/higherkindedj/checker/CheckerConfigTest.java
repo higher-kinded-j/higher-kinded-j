@@ -153,6 +153,44 @@ class CheckerConfigTest {
    * so renaming one would silently stop honouring every existing spelling — pin them here.
    */
   @Nested
+  @DisplayName("what was named and what was ignored")
+  class Reporting {
+
+    @Test
+    void ignored_keepsUnreadDirectivesAsWrittenInOrder() {
+      CheckerConfig config =
+          CheckerConfig.parse(
+              "verbose severity=fatal;disabled=raw-kind =x severity:=warn severity:raw-kind=off");
+
+      assertThat(config.ignored())
+          .containsExactly(
+              "verbose",
+              "severity=fatal",
+              "disabled=raw-kind",
+              "=x",
+              "severity:=warn",
+              "severity:raw-kind=off");
+    }
+
+    @Test
+    void namedChecks_holdsEveryIdSorted() {
+      CheckerConfig config =
+          CheckerConfig.parse("severity:zzz=error disable=raw-kind,nudge severity:abc=loud");
+
+      assertThat(config.namedChecks()).containsExactly("abc", "nudge", "raw-kind", "zzz");
+    }
+
+    @Test
+    void readInFull_ignoresNothing() {
+      CheckerConfig config =
+          CheckerConfig.parse("severity=warn disable=raw-kind severity:map-nests-effect=error");
+
+      assertThat(config.ignored()).isEmpty();
+      assertThat(CheckerConfig.defaults().namedChecks()).isEmpty();
+    }
+  }
+
+  @Nested
   @DisplayName("the id vocabulary")
   class IdVocabulary {
 

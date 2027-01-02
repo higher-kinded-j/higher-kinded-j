@@ -10,6 +10,8 @@ import com.sun.source.util.TreePath;
 import com.sun.source.util.Trees;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import javax.lang.model.element.TypeElement;
@@ -85,8 +87,10 @@ public class HKJCheckerPlugin implements Plugin {
     // WARNING; everything else uses the global severity. The id travels with the check so
     // the scanner can honour a @SuppressWarnings naming it.
     List<HkjCheckScanner.Check> checks = new ArrayList<>();
+    Set<String> known = new TreeSet<>(); // every check's id, as enable sees it
     BiConsumer<String, Function<Diagnostic.Kind, CheckVisitor>> enable =
         (id, checker) -> {
+          known.add(id);
           if (config.isEnabled(id)) {
             checks.add(new HkjCheckScanner.Check(id, checker.apply(config.severityFor(id))));
           }
@@ -125,8 +129,11 @@ public class HKJCheckerPlugin implements Plugin {
     enable.accept(
         CheckerConfig.MIGRATION_NUDGE, severity -> new MigrationNudgeChecker(trees, severity));
 
+    // Before the early return, so that a build with every check off hears about a typo too.
+    noteIgnored(task, trees, config, known);
+
     if (checks.isEmpty()) {
-      return; // nothing enabled: no listener, no traversal
+      return; // nothing enabled: no traversal
     }
     HkjCheckScanner scanner = new HkjCheckScanner(trees, checks);
 
@@ -160,6 +167,34 @@ public class HKJCheckerPlugin implements Plugin {
             }
             var unit = event.getCompilationUnit();
             return unit == null ? null : new TreePath(unit);
+          }
+        });
+  }
+
+  /**
+   * Says once, as a note so that {@code -Werror} still passes, which parts of the argument were
+   * ignored. The plugin API prints nothing without a tree, so the note goes against the first file
+   * javac reads.
+   */
+  private static void noteIgnored(
+      JavacTask task, Trees trees, CheckerConfig config, Set<String> known) {
+    Set<String> unknown = new TreeSet<>(config.namedChecks());
+    unknown.removeAll(known);
+    if (unknown.isEmpty() && config.ignored().isEmpty()) {
+      return;
+    }
+    String note = DiagnosticMessages.argumentIgnored(unknown, config.ignored(), known);
+    task.addTaskListener(
+        new TaskListener() {
+          private boolean said;
+
+          @Override
+          public void started(TaskEvent event) {
+            var unit = event.getCompilationUnit();
+            if (!said && unit != null) {
+              said = true;
+              trees.printMessage(Diagnostic.Kind.NOTE, note, unit, unit);
+            }
           }
         });
   }
