@@ -172,6 +172,32 @@ final class ClassFiles {
                         .contentEquals("org.higherkindedj.optics.annotations.Generated"));
   }
 
+  /**
+   * The declaration a class named {@code qualifiedName}, read from a class file, was generated for,
+   * as the {@code origin} of its {@code org.higherkindedj.optics.annotations.Generated} records it,
+   * or empty where it is not read from a class file or records none, as a hand-written class, and a
+   * class an earlier HKJ generated, do not.
+   */
+  Optional<String> recordedOrigin(String qualifiedName) {
+    TypeElement taken = elements.getTypeElement(qualifiedName);
+    if (taken == null || classFileOf(taken).isEmpty()) {
+      return Optional.empty();
+    }
+    return taken.getAnnotationMirrors().stream()
+        .filter(
+            mirror ->
+                ((TypeElement) mirror.getAnnotationType().asElement())
+                    .getQualifiedName()
+                    .contentEquals("org.higherkindedj.optics.annotations.Generated"))
+        .flatMap(mirror -> mirror.getElementValues().entrySet().stream())
+        .filter(entry -> entry.getKey().getSimpleName().contentEquals("origin"))
+        .map(entry -> entry.getValue().getValue())
+        .filter(String.class::isInstance)
+        .map(String.class::cast)
+        .filter(origin -> !origin.isEmpty())
+        .findFirst();
+  }
+
   private Optional<JavaFileObject> classFileOf(Element element) {
     return fileOf(element).filter(file -> file.getKind() == JavaFileObject.Kind.CLASS);
   }

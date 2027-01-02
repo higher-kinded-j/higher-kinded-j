@@ -206,7 +206,7 @@ final class VarargsAndRawSignatures {
         // that warning's suppression from the class alone.
         Expected.in(
             FACADE,
-            "@Generated\\s+@SuppressWarnings\\(\"overrides\"\\)\\s+"
+            "@Generated\\(\\s*origin = \"[\\w.]+\"\\s*\\)\\s+@SuppressWarnings\\(\"overrides\"\\)\\s+"
                 + "public final class ChildApiClient implements ChildApi"),
         Expected.in(
             FACADE, "@Override\\s+public EitherPath<ApiErr, String> find\\(String\\[] ids\\)"),
@@ -232,7 +232,7 @@ final class VarargsAndRawSignatures {
         // takes an array as well. The facade then overrides TakesArrayApi's method.
         Expected.in(
             FACADE,
-            "@Generated\\s+@SuppressWarnings\\(\"overrides\"\\)\\s+"
+            "@Generated\\(\\s*origin = \"[\\w.]+\"\\s*\\)\\s+@SuppressWarnings\\(\"overrides\"\\)\\s+"
                 + "public final class ChildApiClient implements ChildApi"),
         Expected.in(
             FACADE, "@Override\\s+public EitherPath<ApiErr, String> find\\(String\\.\\.\\. ids\\)"),
@@ -277,7 +277,7 @@ final class VarargsAndRawSignatures {
         Expected.in(EXCHANGE, "plain\\(@RequestParam\\(\"id\"\\) String id\\)"),
         Expected.in(
             FACADE,
-            "@Generated\\s+@SuppressWarnings\\(\"overrides\"\\)\\s+"
+            "@Generated\\(\\s*origin = \"[\\w.]+\"\\s*\\)\\s+@SuppressWarnings\\(\"overrides\"\\)\\s+"
                 + "public final class ChildApiClient implements ChildApi"),
         Expected.notIn(FACADE, "@Override\\s+@SuppressWarnings"),
         Expected.notIn(EXCHANGE, "SuppressWarnings")),
@@ -426,7 +426,7 @@ final class VarargsAndRawSignatures {
         // into the one it copies from the client.
         Expected.in(
             FACADE,
-            "@Generated\\s+@SuppressWarnings\\(\"rawtypes\"\\)\\s+"
+            "@Generated\\(\\s*origin = \"[\\w.]+\"\\s*\\)\\s+@SuppressWarnings\\(\"rawtypes\"\\)\\s+"
                 + "public final class ChildApiClient<T extends List>"),
         Expected.in(
             EXCHANGE,
