@@ -97,7 +97,7 @@ class SpecMutationKillingTest {
               "com.test.Single",
               proc -> {
                 CopyStrategyInfo info =
-                    CopyStrategyInfo.forConstructor(new String[] {"value"}, null);
+                    CopyStrategyInfo.forConstructor(new String[] {"value"}, null, null);
                 return generator
                     .generateSetterLambda(
                         CopyStrategyKind.VIA_CONSTRUCTOR, info, "value", proc.getTypeMirror(), null)
@@ -126,7 +126,7 @@ class SpecMutationKillingTest {
               proc -> {
                 CopyStrategyInfo info =
                     CopyStrategyInfo.forConstructor(
-                        new String[] {"first", "second", "third"}, null);
+                        new String[] {"first", "second", "third"}, null, null);
                 return generator
                     .generateSetterLambda(
                         CopyStrategyKind.VIA_CONSTRUCTOR,
@@ -160,7 +160,7 @@ class SpecMutationKillingTest {
               "com.test.Pair",
               proc -> {
                 CopyStrategyInfo info =
-                    CopyStrategyInfo.forConstructor(new String[] {"a", "b"}, null);
+                    CopyStrategyInfo.forConstructor(new String[] {"a", "b"}, null, null);
                 return generator
                     .generateSetterLambda(
                         CopyStrategyKind.VIA_CONSTRUCTOR, info, "a", proc.getTypeMirror(), null)

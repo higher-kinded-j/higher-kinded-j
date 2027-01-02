@@ -166,6 +166,8 @@ public record SpecAnalysis(
    * @param keepsSetterResult whether the setter is a wither that returns the source type whichever
    *     method the call binds (for &#64;ViaCopyAndSet), so that the lens hands back what it returns
    *     rather than the copy it calls it on
+   * @param wholeArrayType the variable-arity array type the constructor call casts its last
+   *     argument to, or null for no cast
    */
   public record CopyStrategyInfo(
       String getter,
@@ -177,7 +179,8 @@ public record SpecAnalysis(
       String[] parameterOrder,
       TypeMirror copyConstructorParameterType,
       TypeMirror unboxedFocusType,
-      boolean keepsSetterResult) {
+      boolean keepsSetterResult,
+      TypeMirror wholeArrayType) {
 
     /**
      * Creates an empty copy strategy info.
@@ -185,7 +188,7 @@ public record SpecAnalysis(
      * @return an empty CopyStrategyInfo
      */
     public static CopyStrategyInfo empty() {
-      return new CopyStrategyInfo("", "", "", "", "", "", new String[0], null, null, false);
+      return new CopyStrategyInfo("", "", "", "", "", "", new String[0], null, null, false, null);
     }
 
     /**
@@ -219,7 +222,8 @@ public record SpecAnalysis(
           new String[0],
           null,
           unboxedFocusType,
-          false);
+          false,
+          null);
     }
 
     /**
@@ -234,7 +238,7 @@ public record SpecAnalysis(
     public static CopyStrategyInfo forWither(
         String getter, String witherMethod, TypeMirror unboxedFocusType) {
       return new CopyStrategyInfo(
-          getter, "", "", "", "", witherMethod, new String[0], null, unboxedFocusType, false);
+          getter, "", "", "", "", witherMethod, new String[0], null, unboxedFocusType, false, null);
     }
 
     /**
@@ -243,12 +247,13 @@ public record SpecAnalysis(
      * @param parameterOrder the constructor parameter order
      * @param unboxedFocusType the primitive type the constructor takes the focus as, or null to
      *     pass the focus unchanged
+     * @param wholeArrayType the array type the call casts its last argument to, or null for no cast
      * @return a CopyStrategyInfo for constructor pattern
      */
     public static CopyStrategyInfo forConstructor(
-        String[] parameterOrder, TypeMirror unboxedFocusType) {
+        String[] parameterOrder, TypeMirror unboxedFocusType, TypeMirror wholeArrayType) {
       return new CopyStrategyInfo(
-          "", "", "", "", "", "", parameterOrder, null, unboxedFocusType, false);
+          "", "", "", "", "", "", parameterOrder, null, unboxedFocusType, false, wholeArrayType);
     }
 
     /**
@@ -278,7 +283,8 @@ public record SpecAnalysis(
           new String[0],
           copyConstructorParameterType,
           unboxedFocusType,
-          keepsSetterResult);
+          keepsSetterResult,
+          null);
     }
   }
 

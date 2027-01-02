@@ -169,6 +169,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **An edit can go through a `Lens`, and can clear a field** ([#1432](https://github.com/higher-kinded-j/higher-kinded-j/issues/1432)). `Edit.set`, `modify`, `setIfPresent`, `modifyIfPresent` and `parseIfPresent` now take a generated lens as well as a path, so a `@Nullable`, `Optional` or collection component no longer needs wrapping in `FocusPath.of`. `Edit.clear` writes `null` where the component is declared `@Nullable`.
 
 ---
+- **A `@ViaConstructor` lens casts an array it passes whole to a wider variable-arity one** ([#1087](https://github.com/higher-kinded-j/higher-kinded-j/issues/1087)). Passing a `String[]` accessor to `Object... parts` drew a `javac` warning in the generated file, which failed a `-Werror` build. The lens now writes `(Object[]) source.parts()`, and a refusal offers such an order.
 
 ## Effect Paths {#effect-paths}
 

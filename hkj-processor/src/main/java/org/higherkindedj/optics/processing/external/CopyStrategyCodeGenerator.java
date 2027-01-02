@@ -127,6 +127,9 @@ public class CopyStrategyCodeGenerator {
         constructorArgs.add(", ");
       }
       String param = parameterOrder[i];
+      if (info.wholeArrayType() != null && i == parameterOrder.length - 1) {
+        constructorArgs.add("($T) ", TypeName.get(info.wholeArrayType()));
+      }
       if (param.equals(fieldName)) {
         constructorArgs.add(focusArgument(info.unboxedFocusType()));
       } else {

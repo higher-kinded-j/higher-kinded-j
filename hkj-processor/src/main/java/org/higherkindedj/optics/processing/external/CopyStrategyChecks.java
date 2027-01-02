@@ -297,7 +297,11 @@ final class CopyStrategyChecks {
           .isPresent()) {
         return Optional.of(
             new CopyStrategyResult(
-                CopyStrategyKind.VIA_CONSTRUCTOR, CopyStrategyInfo.forConstructor(written, null)));
+                CopyStrategyKind.VIA_CONSTRUCTOR,
+                CopyStrategyInfo.forConstructor(
+                    written,
+                    null,
+                    constructorOrders.wholeArrayCast(rebuild, List.of(written)).orElse(null))));
       }
       return constructorOrders
           .order(rebuild, List.of(written))
@@ -306,7 +310,9 @@ final class CopyStrategyChecks {
                   new CopyStrategyResult(
                       CopyStrategyKind.VIA_CONSTRUCTOR,
                       CopyStrategyInfo.forConstructor(
-                          order.toArray(String[]::new), rebuild.unboxed(order))));
+                          order.toArray(String[]::new),
+                          rebuild.unboxed(order),
+                          constructorOrders.wholeArrayCast(rebuild, order).orElse(null))));
     }
 
     // Check for @ViaCopyAndSet
