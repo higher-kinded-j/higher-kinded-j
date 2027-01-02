@@ -359,6 +359,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **The Stack Archetypes page uses `TrampolinePath` for a deep tree** ([#2262](https://github.com/higher-kinded-j/higher-kinded-j/pull/2262)). Its example read a paginated API, which that Path can't recover, retry or time out. The page now sends you to a [`VStreamPath`](../effect/path_vstream.md#in-use) for that, and [counts the messages in a support ticket](../transformers/archetypes.md#the-safe-recursion-stack) instead.
 - **The `hkj-test` page and skill show the type class law checks** ([#1299](https://github.com/higher-kinded-j/higher-kinded-j/issues/1299)). [Testing With hkj-test](../tooling/test_assertions.md#type-class-laws) checks a `Functor` whose values must run to be compared, and the skill lists every check by type class.
 - **Mapping Compiler Messages lists the refusal of a build older than Java 16** ([#1617](https://github.com/higher-kinded-j/higher-kinded-j/issues/1617)). It is the message a Maven build that sets no release meets first.
+- **The glossary gains a VStream entry** ([#1240](https://github.com/higher-kinded-j/higher-kinded-j/issues/1240)). It says what a `VStream` is, and when to reach for it. See [VStream](../glossary/data-effects.md#vstream).
 
 ---
 

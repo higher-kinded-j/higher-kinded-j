@@ -530,6 +530,33 @@ Validated<String, Integer> validated =
 
 ---
 
+## VStream
+
+**Definition:** A lazy sequence of elements, each produced by a task only when you pull it. The task may block or fail. Nothing is read until a terminal operation runs the stream. You can run it as often as you like, unless it was built from an iterator or a Java `Stream`, which gives its elements only once.
+
+**Structure:** `VStream<A>` has one abstract method, `pull()`, which gives a `VTask` of a step: an element with the rest of the stream, a skip, a failed element, or the end.
+
+**Example:**
+<!-- verify -->
+```java
+// Describing a stream (nothing is read yet)
+VStream<Integer> numbers = VStream.range(0, 10);
+
+// Limiting it and reading the first three elements
+List<Integer> firstThree = numbers.take(3).toList().run();   // [0, 1, 2]
+```
+
+**When To Use:**
+- Elements that arrive one at a time from work that may block or fail, such as a paged API
+- Giving a value in place of a failed element, or keeping what was read when the source fails
+- Stopping early without reading the rest of the source
+
+**Effect Path Equivalent:** Use [VStreamPath](effect-paths.md#vstreampath) for fluent composition.
+
+**Related:** [VTask](#vtask), [VStream Documentation](../monads/vstream.md), [VStreamPath](../effect/path_vstream.md)
+
+---
+
 ## VTask
 
 **Definition:** A description of work that may block or throw a checked exception, held as a `Callable` that nothing has run yet. You compose tasks first and choose afterwards how to run them: on the calling thread, on a virtual thread of its own, or at the same time as other tasks.
