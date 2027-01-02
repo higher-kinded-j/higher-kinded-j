@@ -67,8 +67,15 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * does not count: it is written once that importer is read, so waiting for it would never end.
  * Static members are not read. To check the structure of a type the importer reads, the wait
  * follows superclass and interface links through class files to declarations in source. A class
- * file's own members do not hold the importer back. Types a spec only compares are not followed
- * through class files. A source declaration that never resolves is javac's own error.
+ * file's own members do not hold the importer back. A source declaration that never resolves is
+ * javac's own error.
+ *
+ * <p>For a type the spec only compares, the same walk looks for a missing supertype named in
+ * source. The spec still goes ahead if it reads now: its own companion may be what the writer
+ * needs. During both the silent and the reporting read, {@link SpecComparisons} answers subtype and
+ * assignment questions from declarations where asking javac early could spoil a later read. The
+ * check for hidden supertypes also leaves those comparisons alone. Unsupported questions, including
+ * raw conversions and type variables, go to javac as before.
  *
  * <p>A class literal is the exception: one an importer read from a class file lists, or sets on a
  * member, that javac could not find waits for the round that brings it, as Gradle's incremental
@@ -198,9 +205,9 @@ final class WaitingImporters {
   }
 
   /**
-   * Whether a type a spec compares, declared in source, or a supertype of it declared in source,
-   * has a supertype that does not resolve. The type may turn out to be a subtype of another only
-   * through that one, as a {@code @MatchWhen} focus has to be of the source type.
+   * Whether a type a spec compares reaches a source declaration with a missing supertype. The type
+   * may turn out to be a subtype of another only through that one, as a {@code @MatchWhen} focus
+   * has to be of the source type.
    *
    * <p>Not part of {@link #waits}: a spec that reads as things stand is not to be held for this, as
    * the supertype may be written from the class the spec generates. Ask it after both {@link
@@ -212,10 +219,14 @@ final class WaitingImporters {
   boolean comparesUnresolved(Element importer) {
     return importer instanceof TypeElement type
         && SpecHierarchy.isSpecInterface(type)
-        && comparedTypes(elements, types, type)
-            .flatMap(compared -> declaredInSource(compared).stream())
-            .flatMap(WaitingImporters::lostSupertypesOf)
-            .anyMatch(this::unresolved);
+        && comparedTypes(elements, types, type).anyMatch(this::missingSupertype);
+  }
+
+  /** Whether a source declaration above this type names a parent that a later round may bring. */
+  boolean missingSupertype(TypeMirror type) {
+    return sourceDeclarations(type).stream()
+        .flatMap(WaitingImporters::lostSupertypesOf)
+        .anyMatch(this::unresolved);
   }
 
   /**
@@ -485,16 +496,16 @@ final class WaitingImporters {
    * declared in source, names a type that does not resolve.
    */
   private boolean structureUnresolved(TypeMirror type) {
-    return structuralDeclarations(type).stream()
+    return sourceDeclarations(type).stream()
         .anyMatch(
             declaration -> declaresUnresolved(declaration, WaitingImporters::readByGeneratedCode));
   }
 
   /**
-   * Only the structural wait crosses class files. A comparison still uses {@link
-   * #declaredInSource}.
+   * Source declarations reached through either kind of parent, crossing class files without reading
+   * their members.
    */
-  private Set<TypeElement> structuralDeclarations(TypeMirror type) {
+  private Set<TypeElement> sourceDeclarations(TypeMirror type) {
     Set<TypeElement> seen = new LinkedHashSet<>();
     Deque<TypeElement> pending = new ArrayDeque<>();
     if (types.asElement(type) instanceof TypeElement start) {
@@ -511,30 +522,6 @@ final class WaitingImporters {
       } else if (ProcessorUtils.readFromClassFile(elements, declaration)) {
         binary.follow(declaration, pending::add);
       }
-    }
-    return seen;
-  }
-
-  /**
-   * The class or interface a type names, where declared in source, and its supertypes declared in
-   * source, as far as source declares them, each once. Read off the declarations, as {@link Types}
-   * leaves an interface that does not resolve out of the supertypes of a class.
-   */
-  private Set<TypeElement> declaredInSource(TypeMirror type) {
-    // comparedTypes supplies only declared types.
-    TypeElement start = (TypeElement) types.asElement(type);
-    if (!ProcessorUtils.compiledFromSource(elements, start)) {
-      return Set.of();
-    }
-    Deque<TypeElement> pending = new ArrayDeque<>(List.of(start));
-    Set<TypeElement> seen = new LinkedHashSet<>(pending);
-    while (!pending.isEmpty()) {
-      supertypesOf(pending.pop())
-          // A declared type's element is a class or interface.
-          .map(supertype -> (TypeElement) supertype.asElement())
-          .filter(supertype -> ProcessorUtils.compiledFromSource(elements, supertype))
-          .filter(seen::add)
-          .forEach(pending::add);
     }
     return seen;
   }

@@ -157,8 +157,7 @@ public class ImportOpticsProcessor extends AbstractProcessor {
     List<Element> importers = unprocessed.stream().map(key -> key.in(elements)).toList();
     companions.clear();
     companions.addAll(companionNames(importers));
-    WaitingImporters waiting =
-        new WaitingImporters(elements, processingEnv.getTypeUtils(), companions, this::hidden);
+    WaitingImporters waiting = waitingImporters();
     for (Element element : importers) {
       // ImportOptics is not @Inherited, so every element met carries it itself.
       AnnotationMirror importOptics = ProcessorUtils.findAnnotation(element, IMPORT_OPTICS_FQN);
@@ -381,7 +380,8 @@ public class ImportOpticsProcessor extends AbstractProcessor {
     }
 
     CompanionAwareTypes companionAwareTypes =
-        new CompanionAwareTypes(processingEnv.getTypeUtils(), this::generated);
+        new CompanionAwareTypes(
+            processingEnv.getTypeUtils(), this::generated, comparisons()::answer);
     CompanionAwareEnvironment companionAwareEnvironment =
         new CompanionAwareEnvironment(processingEnv, companionAwareTypes);
     SpecInterfaceAnalyser analyser = new SpecInterfaceAnalyser(companionAwareEnvironment);
@@ -838,7 +838,7 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   private boolean readsSilently(TypeElement spec, String targetPackage) {
     SilentEnvironment env = new SilentEnvironment(processingEnv);
     CompanionAwareTypes companionAwareTypes =
-        new CompanionAwareTypes(env.getTypeUtils(), this::generated);
+        new CompanionAwareTypes(env.getTypeUtils(), this::generated, comparisons()::answer);
     CompanionAwareEnvironment companionAwareEnvironment =
         new CompanionAwareEnvironment(env, companionAwareTypes);
     return new SpecInterfaceAnalyser(companionAwareEnvironment)
@@ -852,10 +852,23 @@ public class ImportOpticsProcessor extends AbstractProcessor {
         .flatMap(Function.identity());
   }
 
+  private WaitingImporters waitingImporters() {
+    return new WaitingImporters(
+        processingEnv.getElementUtils(), processingEnv.getTypeUtils(), companions, this::hidden);
+  }
+
+  private SpecComparisons comparisons() {
+    return new SpecComparisons(
+        processingEnv.getElementUtils(), processingEnv.getTypeUtils(), waitingImporters());
+  }
+
   /** The types a spec compares (see {@link WaitingImporters#comparedTypes}). */
   private Stream<TypeMirror> comparedTypes(TypeElement spec) {
+    // Walking a pending comparison for a hidden supertype spoils the later read too.
+    WaitingImporters waiting = waitingImporters();
     return WaitingImporters.comparedTypes(
-        processingEnv.getElementUtils(), processingEnv.getTypeUtils(), spec);
+            processingEnv.getElementUtils(), processingEnv.getTypeUtils(), spec)
+        .filter(type -> !waiting.missingSupertype(type));
   }
 
   /** The source type the {@code OpticsSpec} a spec reaches names, or none for a raw clause. */

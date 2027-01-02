@@ -9,6 +9,10 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
+import com.sun.source.tree.ClassTree;
+import com.sun.source.util.JavacTask;
+import com.sun.source.util.TreePathScanner;
+import com.sun.source.util.Trees;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.Writer;
@@ -21,11 +25,16 @@ import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.Processor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
+import javax.tools.DiagnosticCollector;
 import javax.tools.JavaFileObject;
+import javax.tools.ToolProvider;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -34,6 +43,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -2798,6 +2808,611 @@ class ImportOpticsRoundsTest {
                   : new TypeWriter(Map.of(name, text), "com.myapp.ShapeOptics"));
       inputs.add(source(name, text));
       sameCompanion(build(inputs, new TypeWriter(Map.of())), written, "com.myapp.ShapeOptics");
+    }
+  }
+
+  @Nested
+  @DisplayName("A spec compares a class file whose parent is in source")
+  class ComparedTypes {
+    private enum Row {
+      C1_CLASS,
+      C2_SOURCE_INTERFACE,
+      C3_TWO_LEVELS,
+      C4_SECOND_ROUND,
+      C5_MISSING,
+      C6_IN_SOURCE,
+      C7_SOURCE_CIRCLE,
+      C8_BINARY_PARENT,
+      C9_DIAMOND,
+      C10_READY_PRISM,
+      C11_WRONG_FOCUS,
+      C12_ACCESSOR,
+      C13_WRONG_ACCESSOR,
+      C14_SAME_PACKAGE,
+      C15_STATIC_METHOD,
+      C16_OTHER_CLASS,
+      C17_MIX_IN,
+      C18_WRITTEN_CIRCLE,
+      C19_WILDCARD,
+      C20_READY_WILDCARD,
+      C21_SECOND_LENS,
+      C22_SECOND_PRISM,
+      C23_WITHER,
+      C24_TWO_PRISMS,
+      C25_UNUSED_RETURN,
+      C26_FOLD,
+      C27_EARLY_QUERY,
+      C22_GENERIC,
+      BRIDGE,
+      GENERIC_BASE,
+      RAW,
+      BOUNDED,
+      LOWER_BOUND
+    }
+
+    @TempDir Path classes;
+
+    private static final String IMPORTS =
+        """
+        import org.higherkindedj.optics.*;
+        import org.higherkindedj.optics.annotations.*;
+        """;
+    private static final String PRISM =
+        """
+        @MatchWhen(predicate="isCircle", getter="asCircle") Prism<Shape, Circle> circle();
+        """;
+    private static final String SHAPE = "com.myapp.Shape";
+    private static final String CIRCLE = "com.myapp.Circle";
+    private static final String ROUND = "com.gen.Round";
+
+    // Except in C27, the observer only records roots. Asking javac about their supertypes changes
+    // the answer.
+    private final List<String> roots = new ArrayList<>();
+    private final List<JavaFileObject> inputs = new ArrayList<>();
+    private final List<String> recompiled = new ArrayList<>();
+    private final List<JavaFileObject> library = new ArrayList<>();
+    private final Map<String, String> written = new TreeMap<>();
+
+    /**
+     * Compile the library against the same declaration, then replace its class file with source.
+     */
+    private void both(String name, String body) {
+      JavaFileObject file = app(name, body);
+      inputs.add(file);
+      library.add(file);
+      recompiled.add("com.myapp." + name);
+    }
+
+    private JavaFileObject app(String name, String body) {
+      return source("com.myapp." + name, "package com.myapp;\n" + body);
+    }
+
+    private void prepare(Row row) throws IOException {
+      boolean samePackage = row == Row.C14_SAME_PACKAGE;
+      String round = samePackage ? "com.myapp.Round" : ROUND;
+      String declaration =
+          switch (row) {
+            case C11_WRONG_FOCUS, C13_WRONG_ACCESSOR -> "interface Round {}";
+            case C23_WITHER -> "class Round extends com.myapp.Holder {}";
+            default -> "interface Round extends com.myapp.Shape {}";
+          };
+      written.put(
+          round, "package " + (samePackage ? "com.myapp" : "com.gen") + "; public " + declaration);
+      library.add(source(round, written.get(round)));
+      String extra =
+          switch (row) {
+            case C24_TWO_PRISMS -> "boolean isDot(); Dot asDot();";
+            case C25_UNUSED_RETURN -> "Late unused();";
+            default -> "";
+          };
+      both("Shape", "public interface Shape {boolean isCircle(); Circle asCircle();" + extra + "}");
+      String parent =
+          switch (row) {
+            case C2_SOURCE_INTERFACE, C9_DIAMOND -> "interface Parent extends com.gen.Round";
+            case C14_SAME_PACKAGE -> "abstract class Parent implements Round";
+            case C16_OTHER_CLASS -> "abstract class Parent implements Shape";
+            case C23_WITHER -> "abstract class Parent extends com.gen.Round";
+            default -> "abstract class Parent implements com.gen.Round";
+          };
+      if (row == Row.C8_BINARY_PARENT) {
+        library.add(app("Parent", "public " + parent + " {}"));
+      } else {
+        both("Parent", "public " + parent + " {}");
+      }
+      switch (row) {
+        case C3_TWO_LEVELS ->
+            library.add(app("Mid", "public abstract class Mid extends Parent {}"));
+        case C9_DIAMOND -> {
+          for (String side : List.of("Left", "Right")) {
+            library.add(app(side, "public interface " + side + " extends Parent {}"));
+          }
+        }
+        case C16_OTHER_CLASS ->
+            library.add(
+                app("Other", "public class Other { public com.gen.Round unused(){return null;} }"));
+        case C24_TWO_PRISMS -> both("Dot", "public abstract class Dot implements Shape {}");
+        case C25_UNUSED_RETURN ->
+            library.add(app("Late", "public abstract class Late extends Parent {}"));
+        default -> {}
+      }
+      circle(row);
+      specs(row);
+      if (row != Row.C7_SOURCE_CIRCLE && row != Row.C18_WRITTEN_CIRCLE) {
+        var compiled = javac().withOptions("-proc:none").compile(library);
+        assertThat(compiled).succeeded();
+        recompiled.add(round);
+        GeneratorTestHelper.classDirectoryWithout(
+            compiled, classes, recompiled.toArray(String[]::new));
+      }
+    }
+
+    private void circle(Row row) {
+      String bases =
+          switch (row) {
+            case C2_SOURCE_INTERFACE -> "implements Parent";
+            case C3_TWO_LEVELS -> "extends Mid";
+            case C9_DIAMOND -> "implements Left, Right";
+            case C10_READY_PRISM, C15_STATIC_METHOD, C20_READY_WILDCARD, LOWER_BOUND ->
+                "extends Parent implements Shape";
+            case C22_SECOND_PRISM, RAW -> "extends Parent implements Figure";
+            case C22_GENERIC -> "extends Parent implements Figure<String>";
+            case BRIDGE -> "extends Parent implements Bridge<String>";
+            case GENERIC_BASE -> "extends Middle<String>";
+            case C25_UNUSED_RETURN -> "implements Shape";
+            default -> "extends Parent";
+          };
+      String members =
+          switch (row) {
+            case C15_STATIC_METHOD -> "public static com.gen.Round late(){return null;}";
+            case C24_TWO_PRISMS ->
+                "public boolean isDot(){return false;} public Dot asDot(){return null;}";
+            case C25_UNUSED_RETURN -> "public Late unused(){return null;}";
+            case C22_SECOND_PRISM, C22_GENERIC, BRIDGE, GENERIC_BASE, RAW ->
+                "public boolean matches(){return true;} public Circle value(){return this;}";
+            default -> "";
+          };
+      String circle =
+          "public final class Circle "
+              + bases
+              + " { public boolean isCircle(){return true;} public Circle asCircle(){return this;} "
+              + members
+              + "}";
+      if (row == Row.C18_WRITTEN_CIRCLE) {
+        written.put(CIRCLE, "package com.myapp; " + circle);
+      } else if (row == Row.C7_SOURCE_CIRCLE) {
+        inputs.add(app("Circle", circle));
+      } else {
+        library.add(app("Circle", circle));
+      }
+    }
+
+    private void specs(Row row) {
+      switch (row) {
+        case C12_ACCESSOR, C13_WRONG_ACCESSOR -> lens("Circle", "Shape", "Holder");
+        case C19_WILDCARD, C20_READY_WILDCARD ->
+            lens("java.util.List<Circle>", "java.util.List<? extends Shape>", "Holder");
+        case C23_WITHER -> lens("String", "String", "Circle");
+        case LOWER_BOUND ->
+            lens("java.util.Map<Circle,Shape>", "java.util.Map<Circle,? super Circle>", "Holder");
+        case BOUNDED ->
+            lens(
+                "<T extends CharSequence> java.util.Map<Circle,T>",
+                "java.util.Map<Circle,? extends CharSequence>",
+                "Holder");
+        default -> {
+          if (row == Row.C21_SECOND_LENS) {
+            inputs.add(
+                app(
+                    "Box",
+                    "public class Box {public Circle item(){return null;} public Box withItem(Circle v){return this;}}"));
+            inputs.add(
+                app(
+                    "BoxOpticsSpec",
+                    IMPORTS
+                        + """
+                        @ImportOptics interface BoxOpticsSpec extends OpticsSpec<Box> {
+                          @Wither("withItem") Lens<Box,Circle> item();
+                        }
+                        """));
+          }
+          if (Set.of(Row.C22_SECOND_PRISM, Row.C22_GENERIC, Row.BRIDGE, Row.GENERIC_BASE, Row.RAW)
+              .contains(row)) {
+            String figure = row == Row.C22_SECOND_PRISM ? "Figure" : "Figure<String>";
+            both(
+                "Figure",
+                "public interface "
+                    + (row == Row.C22_SECOND_PRISM ? "Figure" : "Figure<T>")
+                    + " {boolean matches(); Circle value();}");
+            if (row == Row.GENERIC_BASE) {
+              library.add(
+                  app(
+                      "Middle",
+                      "public abstract class Middle<T> extends Parent implements Figure<T> {}"));
+            }
+            if (row == Row.BRIDGE) {
+              library.add(app("Bridge", "public interface Bridge<T> extends Figure<T> {}"));
+            }
+            inputs.add(
+                app(
+                    "FigureOpticsSpec",
+                    IMPORTS
+                        + """
+                        @ImportOptics interface FigureOpticsSpec extends OpticsSpec<%1$s> {
+                          @MatchWhen(predicate="matches", getter="value") Prism<%1$s,Circle> circle();
+                        }
+                        """
+                            .formatted(figure)));
+            if (row == Row.RAW) {
+              return;
+            }
+          }
+          if (row == Row.C26_FOLD) {
+            inputs.add(
+                app("Basket", IMPORTS + "@GenerateFolds public record Basket(Circle value) {}"));
+          }
+          String optic =
+              switch (row) {
+                case C17_MIX_IN -> ", Part {} interface Part {" + PRISM + "}";
+                case C24_TWO_PRISMS ->
+                    "{"
+                        + PRISM
+                        + """
+                        @MatchWhen(predicate="isDot", getter="asDot") Prism<Shape,Dot> dot();
+                        }
+                        """;
+                default -> "{" + PRISM + "}";
+              };
+          inputs.add(
+              app(
+                  "ShapeOpticsSpec",
+                  IMPORTS
+                      + "@ImportOptics interface ShapeOpticsSpec extends OpticsSpec<Shape>"
+                      + optic));
+        }
+      }
+    }
+
+    private void lens(String read, String focus, String copy) {
+      both(
+          "Holder",
+          "public class Holder {public "
+              + read
+              + " shape(){return null;} public "
+              + copy
+              + " withShape("
+              + focus
+              + " v){return null;}}");
+      inputs.add(
+          app(
+              "HolderOpticsSpec",
+              IMPORTS
+                  + """
+                        @ImportOptics interface HolderOpticsSpec extends OpticsSpec<Holder> {
+                          @Wither("withShape") Lens<Holder,%s> shape();
+                        }
+                        """
+                      .formatted(focus)));
+    }
+
+    private Compilation build(Row row, boolean hand, String lint) {
+      var files = new ArrayList<>(inputs);
+      var processors = new ArrayList<Processor>();
+      if (hand || row == Row.C6_IN_SOURCE) {
+        written.forEach((name, text) -> files.add(source(name, text)));
+      } else {
+        processors.add(new RoundObserver(row == Row.C27_EARLY_QUERY));
+        if (row == Row.C4_SECOND_ROUND) {
+          processors.add(
+              new TypeWriter(Map.of("com.gen.Tick", "package com.gen; public class Tick {}")));
+        }
+        if (row != Row.C5_MISSING) {
+          processors.add(
+              switch (row) {
+                case C4_SECOND_ROUND -> new TypeWriter(written, "com.gen.Tick");
+                case C10_READY_PRISM, C25_UNUSED_RETURN ->
+                    new TypeWriter(written, "com.myapp.ShapeOptics");
+                case C20_READY_WILDCARD, BOUNDED, LOWER_BOUND ->
+                    new TypeWriter(written, "com.myapp.HolderOptics");
+                case RAW, BRIDGE, GENERIC_BASE -> new TypeWriter(written, "com.myapp.FigureOptics");
+                default -> new TypeWriter(written);
+              });
+        }
+      }
+      if (row == Row.C26_FOLD) {
+        processors.add(new FoldProcessor());
+      }
+      processors.add(new ImportOpticsProcessor());
+      return javac()
+          .withClasspath(GeneratorTestHelper.classpathWith(classes))
+          .withProcessors(processors)
+          .withOptions(lint, "-Werror")
+          .compile(files);
+    }
+
+    private Map<String, String> companions(Compilation compilation) throws IOException {
+      var result = new TreeMap<String, String>();
+      for (var file : compilation.generatedSourceFiles()) {
+        if (file.getName().endsWith("Optics.java") || file.getName().endsWith("Folds.java")) {
+          result.put(file.getName(), file.getCharContent(true).toString());
+        }
+      }
+      return result;
+    }
+
+    @ParameterizedTest
+    @EnumSource(Row.class)
+    @DisplayName("Compared types across rounds (#2316)")
+    void comparedTypes(Row row) throws IOException {
+      prepare(row);
+      // A raw Figure needs an unchecked conversion in the generated Prism.of call even by hand.
+      // Check that lint separately, so it cannot mask a writer waiting on its own output.
+      String lint = row == Row.RAW ? "-Xlint:rawtypes" : "-Xlint:unchecked,rawtypes";
+      Compilation hand = build(row, true, lint);
+      Compilation actual = build(row, false, lint);
+      if (row == Row.C11_WRONG_FOCUS || row == Row.C13_WRONG_ACCESSOR) {
+        assertThat(hand).hadErrorCount(1);
+        assertThat(actual).hadErrorCount(1);
+        Assertions.assertThat(actual.errors().getFirst().getMessage(null))
+            .isEqualTo(hand.errors().getFirst().getMessage(null));
+        return;
+      }
+      assertThat(hand).succeededWithoutWarnings();
+      if (row == Row.C5_MISSING) {
+        assertThat(actual).hadErrorCount(1);
+        assertThat(actual).hadErrorContaining("package com.gen does not exist");
+      } else if (row == Row.C8_BINARY_PARENT || row == Row.C27_EARLY_QUERY) {
+        assertThat(actual).hadErrorCount(1);
+        assertThat(actual)
+            .hadErrorContaining(
+                "none of the supertypes 'com.myapp.Circle' has through 'com.gen.Round'");
+      } else {
+        assertThat(actual).succeededWithoutWarnings();
+        Assertions.assertThat(companions(actual)).isNotEmpty().isEqualTo(companions(hand));
+        if (Set.of(Row.C22_GENERIC, Row.BRIDGE, Row.GENERIC_BASE, Row.RAW).contains(row)) {
+          assertGeneratedCodeContains(
+              actual, "com.myapp.FigureOptics", "Prism<Figure<String>, Circle>");
+        }
+        switch (row) {
+          case BRIDGE, GENERIC_BASE ->
+              Assertions.assertThat(roots)
+                  .containsSubsequence("com.myapp.FigureOptics", ROUND, "com.myapp.ShapeOptics");
+          case RAW ->
+              Assertions.assertThat(roots).containsSubsequence("com.myapp.FigureOptics", ROUND);
+          case BOUNDED, LOWER_BOUND ->
+              Assertions.assertThat(roots).containsSubsequence("com.myapp.HolderOptics", ROUND);
+          case C4_SECOND_ROUND ->
+              Assertions.assertThat(roots)
+                  .containsSubsequence("com.gen.Tick", ROUND, "com.myapp.ShapeOptics");
+          default -> {}
+        }
+      }
+    }
+
+    @Test
+    @DisplayName("Raw Figure draws the same unchecked warnings as the hand build")
+    void rawConversion() throws IOException {
+      prepare(Row.RAW);
+      Compilation hand = build(Row.RAW, true, "-Xlint:unchecked,rawtypes");
+      Compilation actual = build(Row.RAW, false, "-Xlint:unchecked,rawtypes");
+      assertThat(hand).hadWarningContaining("unchecked conversion");
+      assertThat(actual).hadErrorCount(1);
+      Assertions.assertThat(actual.diagnostics().stream().map(d -> d.getMessage(null)).toList())
+          .isEqualTo(hand.diagnostics().stream().map(d -> d.getMessage(null)).toList());
+    }
+
+    @Test
+    @DisplayName("Only declaration answers shared by assignment and subtyping replace javac's")
+    void leavesUncheckedConversionsToJavac() throws IOException {
+      cyclicInterfaces();
+      var probe = new DeclarationAnswers();
+      var compilation =
+          javac()
+              .withClasspath(
+                  GeneratorTestHelper.classpathWith(
+                      classes.resolve("Left"), classes.resolve("Right")))
+              .withProcessors(
+                  probe,
+                  new TypeWriter(Map.of(ROUND, "package com.gen; public interface Round {}")))
+              .compile(
+                  app(
+                      "Example",
+                      """
+          import java.util.List;
+          interface Pending extends com.gen.Round {}
+          interface Parent<T> {}
+          interface Arrays extends Parent<String[]>, Pending {}
+          class Outer<T> { class Base<U> {} }
+          class Nested extends Outer<String>.Base<Pending> implements Pending {
+            Nested(Outer<String> owner) { owner.super(); }
+          }
+          class Example<T extends Pending> {
+            List<Pending[]> array;
+            List<? extends T> bounded;
+            List<? super com.gen.Round> lower;
+            com.gen.Round written;
+            Nested nested;
+            Arrays arrays;
+            Parent<String[]> parent;
+            Left<Pending> cycle;
+            class Member implements Pending {}
+            Pending pending;
+            Member member;
+            List<Pending> list;
+            List<?> any;
+            List<Object> objects;
+            List<? extends Pending> captured;
+            List<? extends Object> upper;
+
+            @SuppressWarnings("rawtypes") List raw;
+          }
+          """));
+      assertThat(compilation).succeededWithoutWarnings();
+      Assertions.assertThat(probe.checked).isTrue();
+    }
+
+    // Local classes are absent from a round's roots. Read this one after javac attributes the
+    // method.
+    @Test
+    @DisplayName("A local class keeps a method type variable distinct from its own parameter")
+    void localClassBinding() throws IOException {
+      var source =
+          app(
+              "LocalExample",
+              """
+          interface Parent<T> {}
+          interface Pending extends Missing {}
+          class LocalExample {
+            static <T> void example() {
+              class Local<U> implements Parent<T> {
+                Local<Pending> source;
+                Parent<T> target;
+              }
+            }
+          }
+          """);
+      var compiler = ToolProvider.getSystemJavaCompiler();
+      var diagnostics = new DiagnosticCollector<JavaFileObject>();
+      try (var files = compiler.getStandardFileManager(diagnostics, null, null)) {
+        var task =
+            (JavacTask)
+                compiler.getTask(
+                    null, files, diagnostics, List.of("-proc:none"), null, List.of(source));
+        var unit = task.parse().iterator().next();
+        task.analyze();
+        var trees = Trees.instance(task);
+        var locals = new ArrayList<TypeElement>();
+        new TreePathScanner<Void, Void>() {
+          @Override
+          public Void visitClass(ClassTree node, Void unused) {
+            if (node.getSimpleName().contentEquals("Local")) {
+              locals.add((TypeElement) trees.getElement(getCurrentPath()));
+            }
+            return super.visitClass(node, unused);
+          }
+        }.scan(unit, null);
+        Assertions.assertThat(locals).hasSize(1);
+        var fields = ElementFilter.fieldsIn(locals.getFirst().getEnclosedElements());
+        Assertions.assertThat(fields).hasSize(2);
+        var elements = task.getElements();
+        var types = task.getTypes();
+        var waiting = new WaitingImporters(elements, types, Set.of(), ignored -> false);
+        var comparisons = new SpecComparisons(elements, types, waiting);
+        Assertions.assertThat(
+                comparisons.answer(fields.getFirst().asType(), fields.getLast().asType()))
+            .contains(true);
+        Assertions.assertThat(diagnostics.getDiagnostics())
+            .singleElement()
+            .satisfies(d -> Assertions.assertThat(d.getMessage(null)).contains("Missing"));
+      }
+    }
+
+    // Each library is sound on its own. Linking different versions closes the cycle.
+    private void cyclicInterfaces() throws IOException {
+      for (String side : List.of("Left", "Right")) {
+        String other = side.equals("Left") ? "Right" : "Left";
+        var library =
+            javac()
+                .withOptions("-proc:none")
+                .compile(
+                    app(side, "interface " + side + "<T> extends " + other + "<T> {}"),
+                    app(other, "interface " + other + "<T> {}"));
+        assertThat(library).succeeded();
+        GeneratorTestHelper.classDirectoryWithout(
+            library, classes.resolve(side), "com.myapp." + other);
+      }
+    }
+
+    // Keep these semantic queries out of the round fixtures. Even a test can spoil a later read.
+    private static final class DeclarationAnswers extends AbstractProcessor {
+      private boolean checked;
+
+      @Override
+      public Set<String> getSupportedAnnotationTypes() {
+        return Set.of("*");
+      }
+
+      @Override
+      public SourceVersion getSupportedSourceVersion() {
+        return SourceVersion.latestSupported();
+      }
+
+      @Override
+      public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
+        if (checked || round.processingOver()) {
+          return false;
+        }
+        var elements = processingEnv.getElementUtils();
+        var types = processingEnv.getTypeUtils();
+        var waiting = new WaitingImporters(elements, types, Set.of(), ignored -> false);
+        var comparisons = new SpecComparisons(elements, types, waiting);
+        var fields = new TreeMap<String, TypeMirror>();
+        ElementFilter.fieldsIn(elements.getTypeElement("com.myapp.Example").getEnclosedElements())
+            .forEach(field -> fields.put(field.getSimpleName().toString(), field.asType()));
+        var list = fields.get("list");
+        var raw = fields.get("raw");
+        var pending = fields.get("pending");
+        var member = fields.get("member");
+        Assertions.assertThat(
+                comparisons.answer(pending, elements.getTypeElement("java.lang.Object").asType()))
+            .contains(true);
+        Assertions.assertThat(comparisons.answer(list, raw)).contains(true);
+        Assertions.assertThat(comparisons.answer(list, fields.get("any"))).contains(true);
+        Assertions.assertThat(comparisons.answer(list, fields.get("objects"))).isEmpty();
+        Assertions.assertThat(comparisons.answer(fields.get("captured"), fields.get("upper")))
+            .isEmpty();
+        Assertions.assertThat(comparisons.answer(member, pending)).isEmpty();
+        Assertions.assertThat(comparisons.answer(pending, member)).isEmpty();
+        // The two sides of a wildcard comparison can be arrays, type variables or error types.
+        Assertions.assertThat(comparisons.answer(fields.get("array"), fields.get("upper")))
+            .isEmpty();
+        Assertions.assertThat(comparisons.answer(list, fields.get("bounded"))).isEmpty();
+        Assertions.assertThat(comparisons.answer(list, fields.get("lower"))).isEmpty();
+        Assertions.assertThat(comparisons.answer(pending, fields.get("written"))).isEmpty();
+        // A member superclass needs its owner. An array argument can be carried through unchanged.
+        Assertions.assertThat(comparisons.answer(fields.get("nested"), list)).isEmpty();
+        Assertions.assertThat(comparisons.answer(fields.get("arrays"), fields.get("parent")))
+            .contains(true);
+        // Re-entering Left through Right is inconclusive, not proof of an incompatible focus.
+        Assertions.assertThat(comparisons.answer(fields.get("cycle"), list)).isEmpty();
+        var aware = new CompanionAwareTypes(types, ignored -> false, comparisons::answer);
+        Assertions.assertThat(aware.isAssignable(raw, list)).isTrue();
+        Assertions.assertThat(aware.isSubtype(raw, list)).isFalse();
+        checked = true;
+        return false;
+      }
+    }
+
+    private final class RoundObserver extends AbstractProcessor {
+      private final boolean askEarly;
+
+      RoundObserver(boolean askEarly) {
+        this.askEarly = askEarly;
+      }
+
+      @Override
+      public Set<String> getSupportedAnnotationTypes() {
+        return Set.of("*");
+      }
+
+      @Override
+      public SourceVersion getSupportedSourceVersion() {
+        return SourceVersion.latestSupported();
+      }
+
+      @Override
+      public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment env) {
+        boolean first = roots.isEmpty();
+        env.getRootElements().forEach(root -> roots.add(root.toString()));
+        if (first && askEarly) {
+          Elements elements = processingEnv.getElementUtils();
+          processingEnv
+              .getTypeUtils()
+              .isAssignable(
+                  elements.getTypeElement(CIRCLE).asType(),
+                  elements.getTypeElement(SHAPE).asType());
+        }
+        return false;
+      }
     }
   }
 }

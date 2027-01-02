@@ -31,8 +31,8 @@ final class BinarySupertypes {
       if (!crossed.add(type)) {
         continue;
       }
-      Stream.concat(Stream.of(type.getSuperclass()), type.getInterfaces().stream())
-          .flatMap(parent -> declared(parent).stream())
+      parents(type)
+          .map(parent -> (TypeElement) parent.asElement())
           .forEach(
               parent -> {
                 if (ProcessorUtils.compiledFromSource(elements, parent)) {
@@ -43,6 +43,13 @@ final class BinarySupertypes {
                 }
               });
     }
+  }
+
+  /** Resolved links, retaining arguments for a spec that compares parameterised types. */
+  Stream<DeclaredType> parents(TypeElement type) {
+    return Stream.concat(Stream.of(type.getSuperclass()), type.getInterfaces().stream())
+        .filter(parent -> declared(parent).isPresent())
+        .map(DeclaredType.class::cast);
   }
 
   /**
