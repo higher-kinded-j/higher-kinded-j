@@ -891,9 +891,8 @@ class NullScanTest {
             "rows.0.[s, null]: must not contain a null element",
             "optionals.Optional[[o, null]].1: must not be null",
             "index.{null=x}: must not contain a null key");
-    // An array renders by its identity, so only the path's ends are fixed.
     FieldError arrayKey = probe("arrayKeyed").getError().head();
-    Assertions.assertThat(arrayKey.path()).hasSize(3).startsWith("arrays").endsWith("1");
+    Assertions.assertThat(arrayKey.path()).containsExactly("arrays", "[r, null]", "1");
     Assertions.assertThat(arrayKey.message()).isEqualTo("must not be null");
     Assertions.assertThat(generated("FixturesPathsMappingImpl"))
         .contains(

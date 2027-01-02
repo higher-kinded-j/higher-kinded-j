@@ -119,6 +119,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **Mapping a compiled record that holds a `Map` no longer crashes `javac`** ([#2064](https://github.com/higher-kinded-j/higher-kinded-j/issues/2064)). It took a leaf or spec for the map's values, and an accessor implementing an interface method that returns a wider type. A `List` or `Set` whose accessor there declares `@Nullable` elements is now refused, which can [stop the build](#build-changes).
 
 ---
+- **An array key locates a failure by its contents** ([#1541](https://github.com/higher-kinded-j/higher-kinded-j/issues/1541)). A failure under a `Map<String[], …>` key, or in a set of arrays, was located by the array's identity, as in `[Ljava.lang.String;@1b6d3586`, which changed on every run. It now reads `[r, s]`, in a generated mapping and in the bulk forms of `ValidatedParse`. `FieldError.segmentOf` gives your own errors the same location.
 
 ## Optics {#optics}
 

@@ -2,9 +2,11 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.hkt.validated;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A located validation error: a message plus a composable path saying <b>where</b> the problem is.
@@ -64,6 +66,23 @@ public record FieldError(List<String> path, String message) {
   public FieldError at(String segment) {
     Objects.requireNonNull(segment, "segment must not be null");
     return new FieldError(Stream.concat(Stream.of(segment), path.stream()).toList(), message);
+  }
+
+  /**
+   * The path segment that names a map key or a set element: its {@code toString()}, or, for an
+   * array, its contents as {@link Arrays#deepToString} writes them. An array's own {@code
+   * toString()} is its type and an identity hash, which names nothing the caller sent.
+   *
+   * <p>The bulk forms of {@code ValidatedParse} and the generated mappings locate a failure under a
+   * key with it. Use it with {@link #at} to locate one of your own the same way.
+   *
+   * @param key the key or element, or {@code null}, which renders as {@code "null"}
+   * @return the segment (non-null)
+   */
+  public static String segmentOf(@Nullable Object key) {
+    // deepToString takes an array of any depth and any element type, but only inside another
+    String rendered = Arrays.deepToString(new @Nullable Object[] {key});
+    return rendered.substring(1, rendered.length() - 1);
   }
 
   /**

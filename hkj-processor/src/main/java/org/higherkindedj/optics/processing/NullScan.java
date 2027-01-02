@@ -676,8 +676,18 @@ record NullScan(
         .build();
   }
 
+  /** The segment for a position in a list or an array. */
+  private static CodeBlock position(String index) {
+    return CodeBlock.of("String.valueOf($L)", index);
+  }
+
+  /** The segment for a map's key or a set's element, rendered as the bulk parses render it. */
+  private static CodeBlock keySegment(String key) {
+    return CodeBlock.of("$T.segmentOf($L)", FIELD_ERROR, key);
+  }
+
   /** A null element's failure: unlocated in a set, located at {@code index} anywhere else. */
-  private static CodeBlock nullElement(String index) {
+  private static CodeBlock nullElement(CodeBlock index) {
     return CodeBlock.of(
         "$T.of(set ? $T.of($S) : $T.of($S).at($L))",
         NEL,
@@ -696,7 +706,7 @@ record NullScan(
     return CodeBlock.of("$T.of($S)", FIELD_ERROR, "must not contain a null key");
   }
 
-  private static CodeBlock nullAt(String location) {
+  private static CodeBlock nullAt(CodeBlock location) {
     return CodeBlock.of("$T.of($T.of($S).at($L))", NEL, FIELD_ERROR, "must not be null", location);
   }
 
@@ -705,7 +715,7 @@ record NullScan(
    * continue}s past an element whose scan passes. The location is rendered only for an element that
    * fails, and once however many failures it holds, as the bulk forms render theirs.
    */
-  private static CodeBlock scannedElement(String element, String location) {
+  private static CodeBlock scannedElement(String element, CodeBlock location) {
     return CodeBlock.builder()
         .addStatement("$T<$T, ?> scanned = each.apply($L)", VALIDATED, FAILURES, element)
         .beginControlFlow("if (scanned.isValid())")
@@ -757,7 +767,7 @@ record NullScan(
         .addStatement("int i = 0")
         .beginControlFlow("for ($T element : values)", Object.class)
         .beginControlFlow("if (element == null)")
-        .addStatement("$T located = $L", FAILURES, nullElement("String.valueOf(i)"))
+        .addStatement("$T located = $L", FAILURES, nullElement(position("i")))
         .addStatement("$L", accumulate())
         .endControlFlow()
         .addStatement("i++")
@@ -790,9 +800,11 @@ record NullScan(
         .addStatement("int index = i++")
         .addStatement("$T located", FAILURES)
         .beginControlFlow("if (element == null)")
-        .addStatement("located = $L", nullElement("String.valueOf(index)"))
+        .addStatement("located = $L", nullElement(position("index")))
         .nextControlFlow("else")
-        .addCode(scannedElement("element", "set ? element.toString() : String.valueOf(index)"))
+        .addCode(
+            scannedElement(
+                "element", CodeBlock.of("set ? $L : $L", keySegment("element"), position("index"))))
         .endControlFlow()
         .addStatement("$L", accumulate())
         .endControlFlow()
@@ -816,7 +828,7 @@ record NullScan(
         .addStatement("$L", declareFailures())
         .beginControlFlow("for (int i = 0; i < values.length; i++)")
         .beginControlFlow("if (values[i] == null)")
-        .addStatement("$T located = $L", FAILURES, nullAt("String.valueOf(i)"))
+        .addStatement("$T located = $L", FAILURES, nullAt(position("i")))
         .addStatement("$L", accumulate())
         .endControlFlow()
         .endControlFlow()
@@ -842,9 +854,9 @@ record NullScan(
         .addStatement("$T element = values[i]", e)
         .addStatement("$T located", FAILURES)
         .beginControlFlow("if (element == null)")
-        .addStatement("located = $L", nullAt("String.valueOf(i)"))
+        .addStatement("located = $L", nullAt(position("i")))
         .nextControlFlow("else")
-        .addCode(scannedElement("element", "String.valueOf(i)"))
+        .addCode(scannedElement("element", position("i")))
         .endControlFlow()
         .addStatement("$L", accumulate())
         .endControlFlow()
@@ -870,7 +882,7 @@ record NullScan(
         .beginControlFlow("if (entry.getKey() == null)")
         .addStatement("failures.add($L)", nullKey())
         .nextControlFlow("else if (entry.getValue() == null)")
-        .addStatement("$T located = $L", FAILURES, nullAt("String.valueOf(entry.getKey())"))
+        .addStatement("$T located = $L", FAILURES, nullAt(keySegment("entry.getKey()")))
         .addStatement("$L", accumulate())
         .endControlFlow()
         .endControlFlow()
@@ -907,9 +919,9 @@ record NullScan(
         .addStatement("$T value = entry.getValue()", v)
         .addStatement("$T located", FAILURES)
         .beginControlFlow("if (value == null)")
-        .addStatement("located = $L", nullAt("String.valueOf(key)"))
+        .addStatement("located = $L", nullAt(keySegment("key")))
         .nextControlFlow("else")
-        .addCode(scannedElement("value", "String.valueOf(key)"))
+        .addCode(scannedElement("value", keySegment("key")))
         .endControlFlow()
         .addStatement("$L", accumulate())
         .endControlFlow()
@@ -926,7 +938,7 @@ record NullScan(
     return CodeBlock.builder()
         .addStatement("$T<$T, ?> scannedKey = keys.apply($L)", VALIDATED, FAILURES, key)
         .beginControlFlow("if (!scannedKey.isValid())")
-        .addStatement("String keyAt = String.valueOf($L)", key)
+        .addStatement("String keyAt = $L", keySegment(key))
         .addStatement(
             "failures.addAll(scannedKey.getError().map(error -> error.at(keyAt)).toJavaList())")
         .endControlFlow()
@@ -979,15 +991,15 @@ record NullScan(
           .addStatement("$T value = entry.getValue()", v)
           .addStatement("$T located", FAILURES)
           .beginControlFlow("if (value == null)")
-          .addStatement("located = $L", nullAt("String.valueOf(key)"))
+          .addStatement("located = $L", nullAt(keySegment("key")))
           .nextControlFlow("else")
-          .addCode(scannedElement("value", "String.valueOf(key)"))
+          .addCode(scannedElement("value", keySegment("key")))
           .endControlFlow()
           .addStatement("$L", accumulate());
     } else {
       helper
           .beginControlFlow("if (entry.getValue() == null)")
-          .addStatement("$T located = $L", FAILURES, nullAt("String.valueOf(key)"))
+          .addStatement("$T located = $L", FAILURES, nullAt(keySegment("key")))
           .addStatement("$L", accumulate())
           .endControlFlow();
     }
