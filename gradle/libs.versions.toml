@@ -33,6 +33,9 @@ hibernate-validator = "9.1.3.Final"  # as the Spring Boot BOM pins it
 
 # Spring Boot (requires Java 17+, Jakarta EE 11, Servlet 6.1)
 spring-boot = "4.1.1"
+# checkBootFloorLinkage guards binary compatibility with the minimum runtime. Keep in sync with
+# README Requirements, hkj-spring/README.md, the hkj-spring skill and the book's Spring Quickstart.
+boot-floor = "4.1.0"
 spring-dependency-management = "1.1.7"
 
 # Jackson 3.x (group ID changed from com.fasterxml.jackson to tools.jackson in Spring Boot 4)
