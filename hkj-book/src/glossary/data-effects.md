@@ -532,9 +532,9 @@ Validated<String, Integer> validated =
 
 ## VStream
 
-**Definition:** A lazy sequence of elements, each produced by a task only when you pull it. The task may block or fail. Nothing is read until a terminal operation runs the stream, and you can run it as often as you like.
+**Definition:** A lazy sequence of elements, each produced by a task only when you pull it. The task may block or fail. Nothing is read until a terminal operation runs the stream. You can run it as often as you like, unless it was built from an iterator or a Java `Stream`, which gives its elements only once.
 
-**Structure:** `VStream<A>` has one method, `pull()`, which gives a `VTask` of a step: an element with the rest of the stream, a skip, a failed element, or the end.
+**Structure:** `VStream<A>` has one abstract method, `pull()`, which gives a `VTask` of a step: an element with the rest of the stream, a skip, a failed element, or the end.
 
 **Example:**
 <!-- verify -->
