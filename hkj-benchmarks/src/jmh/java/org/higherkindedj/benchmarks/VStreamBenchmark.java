@@ -457,6 +457,20 @@ public class VStreamBenchmark {
     return VStreamPar.merge(prebuiltStream, prebuiltStream).toList().run();
   }
 
+  @State(Scope.Thread)
+  public static class MergeLimit {
+    @Param({"1", "2", "16"})
+    public int maxBufferedPerSource;
+  }
+
+  /** Merge of the same two streams with a read-ahead limit per source. */
+  @Benchmark
+  public List<Integer> mergeTwoBoundedExecution(MergeLimit limit) {
+    return VStreamPar.merge(List.of(prebuiltStream, prebuiltStream), limit.maxBufferedPerSource)
+        .toList()
+        .run();
+  }
+
   // ========== Reactive Streams ==========
 
   /**

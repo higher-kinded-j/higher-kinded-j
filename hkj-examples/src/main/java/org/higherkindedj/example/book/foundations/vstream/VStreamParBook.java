@@ -224,7 +224,7 @@ public final class VStreamParBook {
     VStream<String> edinburgh =
         orders(new PagedFeed(ORDERS.subList(3, 6))).map(VStreamBook::customer);
 
-    List<String> everyCustomer = VStreamPar.merge(london, edinburgh).toList().run();
+    List<String> everyCustomer = VStreamPar.merge(List.of(london, edinburgh), 16).toList().run();
     List<String> alphabetical = everyCustomer.stream().sorted().toList();
     // [Ada, Alan, Barbara, Edsger, Grace, Ken]
     // ANCHOR_END: merged
