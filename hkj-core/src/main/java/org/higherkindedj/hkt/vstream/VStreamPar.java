@@ -351,8 +351,8 @@ public final class VStreamPar {
   /**
    * Merges multiple streams concurrently with a read-ahead limit for each source.
    *
-   * <p>With more than one source, each source reserves one of its own slots before a pull. The slot
-   * is released when the consumer takes the element or when the pull produces no element. Across
+   * <p>With more than one source, each source reserves one of its own slots before pulling and
+   * keeps it across skipped steps. The consumer releases the slot when it takes the element. Across
    * all sources, at most {@code maxBufferedPerSource * sources.size()} elements and in-progress
    * pulls can occupy slots. A source waiting for an element occupies only its own slots and leaves
    * other sources free to read. A merge of one stream returns that stream, with no read-ahead added
@@ -534,7 +534,10 @@ public final class VStreamPar {
     }
   }
 
-  /** Reads a source only when it has a slot to hold the next result. */
+  /**
+   * Reserves a slot before reading each element. Skipped steps keep the slot, so the next pull can
+   * report a normal end even if a skipped step left the source thread interrupted.
+   */
   private static <A> boolean consumeBufferedSource(
       int index,
       AtomicReferenceArray<@Nullable VStream<A>> positions,
@@ -542,37 +545,28 @@ public final class VStreamPar {
       AtomicBoolean cancelled,
       Semaphore room) {
     try {
-      while (true) {
-        room.acquire();
-        boolean published = false;
-        try {
-          if (cancelled.get()) {
-            return false;
+      room.acquire();
+      while (!cancelled.get()) {
+        VStream<A> current = Objects.requireNonNull(positions.get(index));
+        switch (Executing.pulled(current)) {
+          case VStream.Step.Emit<A> e -> {
+            positions.set(index, e.tail());
+            // The buffered element owns the slot until the consumer takes it.
+            queue.put(new MergeSignal.BufferedElement<>(e.value(), room));
+            room.acquire();
           }
-          VStream<A> current = Objects.requireNonNull(positions.get(index));
-          switch (Executing.pulled(current)) {
-            case VStream.Step.Emit<A> e -> {
-              positions.set(index, e.tail());
-              queue.put(new MergeSignal.BufferedElement<>(e.value(), room));
-              published = true;
-            }
-            case VStream.Step.Skip<A> s -> positions.set(index, s.tail());
-            case VStream.Step.Fail<A> failed -> {
-              positions.set(index, failed.tail());
-              throw failed.error();
-            }
-            case VStream.Step.Done<A> _ -> {
-              positions.set(index, null);
-              return true;
-            }
+          case VStream.Step.Skip<A> s -> positions.set(index, s.tail());
+          case VStream.Step.Fail<A> failed -> {
+            positions.set(index, failed.tail());
+            throw failed.error();
           }
-        } finally {
-          // Once enqueued, the element owns the slot until the consumer takes it.
-          if (!published) {
-            room.release();
+          case VStream.Step.Done<A> _ -> {
+            positions.set(index, null);
+            return true;
           }
         }
       }
+      return false;
     } catch (Throwable t) {
       if (t instanceof InterruptedException) {
         Thread.currentThread().interrupt();

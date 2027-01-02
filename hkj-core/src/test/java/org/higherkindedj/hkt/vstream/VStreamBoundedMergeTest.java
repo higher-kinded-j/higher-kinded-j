@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
+import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -143,6 +144,45 @@ class VStreamBoundedMergeTest {
   }
 
   @Test
+  void closesTheTailOfAFailedElement() {
+    var original = new IllegalStateException("source failed");
+    var finalised = new AtomicInteger();
+    VStream<Integer> tail =
+        VStream.<Integer>empty().onFinalize(VTask.exec(finalised::incrementAndGet));
+    VStream<Integer> failing = () -> VTask.succeed(new VStream.Step.Fail<>(original, tail));
+
+    assertThatThrownBy(
+            () -> VStreamPar.merge(List.of(failing, VStream.of(2)), 1).toList().execute())
+        .isSameAs(original);
+    assertThat(finalised).hasValue(1);
+  }
+
+  @Test
+  void doesNotCloseAFinishedSource() throws Throwable {
+    var closes = new AtomicInteger();
+    VStream<Integer> finished =
+        new VStream<>() {
+          @Override
+          public VTask<Step<Integer>> pull() {
+            return VTask.succeed(new Step.Done<>());
+          }
+
+          @Override
+          public VTask<Unit> close() {
+            return VTask.exec(closes::incrementAndGet);
+          }
+        };
+    VStream<Integer> silent = after(new CountDownLatch(1), VStream.empty());
+
+    // The only signal is the finished source's end. Closing the tail waits for cleanup.
+    var end = VStreamPar.merge(List.of(finished, silent), 1).pull().execute();
+    assertThat(end).isInstanceOf(VStream.Step.Skip.class);
+    ((VStream.Step.Skip<Integer>) end).tail().close().run();
+
+    assertThat(closes).hasValue(0);
+  }
+
+  @Test
   void closingWhenFullFinalisesEverySourceAndEndsTheTail() throws Throwable {
     int sourceCount = 4;
     // Each source holds one element, and the one consumed is replaced.
@@ -208,6 +248,22 @@ class VStreamBoundedMergeTest {
 
     assertThat(VStreamPar.merge(List.of(endsInterrupted, VStream.of(2)), 1).toList().run())
         .containsExactly(2);
+  }
+
+  @Test
+  void aSourceThatDropsItsInterruptedLastElementStillCompletes() {
+    VStream<Integer> lastIsDropped =
+        VStream.of(1, 2)
+            .peek(
+                n -> {
+                  if (n == 2) {
+                    Thread.currentThread().interrupt();
+                  }
+                })
+            .filter(n -> n < 2);
+
+    assertThat(VStreamPar.merge(List.of(lastIsDropped, VStream.of(3)), 1).toList().run())
+        .containsExactlyInAnyOrder(1, 3);
   }
 
   @Test
