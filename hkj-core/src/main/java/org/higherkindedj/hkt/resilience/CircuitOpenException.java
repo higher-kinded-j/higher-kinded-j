@@ -25,6 +25,12 @@ import java.util.Optional;
  * rather than a {@link RetryExhaustedException}. A retry matches the class thrown, not a cause: a
  * rejection wrapped in another exception is retried as that exception is.
  *
+ * <p>The exception a breaker throws records no stack trace. A breaker turns calls away at the rate
+ * they arrive, which is when the service behind it can least afford the cost, and a trace would
+ * cost more than the call it stands for. Its message names the breaker, where it was created with
+ * {@link CircuitBreaker#create(String, CircuitBreakerConfig)}. One made with the public constructor
+ * records its trace, as any exception does.
+ *
  * @see CircuitBreaker
  */
 public class CircuitOpenException extends RuntimeException implements RetryAfterHint {
@@ -48,6 +54,30 @@ public class CircuitOpenException extends RuntimeException implements RetryAfter
     Objects.requireNonNull(status, "status must not be null");
     Objects.requireNonNull(retryAfter, "retryAfter must not be null");
     super("Circuit breaker is " + status + ", retry after " + retryAfter);
+    this.status = status;
+    this.retryAfter = retryAfter;
+  }
+
+  /**
+   * Creates the exception a breaker turns a call away with, which records no stack trace.
+   *
+   * @param status the status of the circuit breaker when it rejected the call; must not be null
+   * @param retryAfter as for the public constructor; must not be null
+   * @param breakerName the breaker's name, or empty for a breaker created without one
+   */
+  CircuitOpenException(CircuitBreaker.Status status, Duration retryAfter, String breakerName) {
+    Objects.requireNonNull(status, "status must not be null");
+    Objects.requireNonNull(retryAfter, "retryAfter must not be null");
+    super(
+        "Circuit breaker "
+            + (breakerName.isEmpty() ? "" : "'" + breakerName + "' ")
+            + "is "
+            + status
+            + ", retry after "
+            + retryAfter,
+        null,
+        true,
+        false);
     this.status = status;
     this.retryAfter = retryAfter;
   }

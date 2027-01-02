@@ -189,6 +189,17 @@ VTask<Result> resilient = dbBulkhead.protect(
 
 A guarded fork of a guarded call can be turned away too, while it waits for the permit its own call holds. [One Call, One Permit](#one-call-one-permit) shows how to avoid that.
 
+The `BulkheadFullException` a full bulkhead throws records no stack trace, since a trace would cost more than the call it stands for, and a bulkhead turns callers away when the work behind it is busiest. Give each bulkhead a name, and its rejections carry it in their message:
+
+<!-- verify -->
+```java
+Bulkhead reportsBulkhead = Bulkhead.create("reports", BulkheadConfig.builder().maxConcurrent(4).build());
+
+// A rejection's message: Bulkhead 'reports' full: maxConcurrent=4, waiting=0
+```
+
+One thrown because the waiting thread was interrupted keeps its trace: it reports a cancellation, not a full bulkhead.
+
 ## The fine print {#the-fine-print}
 
 ### One Call, One Permit {#one-call-one-permit}

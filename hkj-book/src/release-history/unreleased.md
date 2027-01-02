@@ -239,6 +239,8 @@ An element out of order still lands in its own window, up to a lateness you choo
 
 ---
 
+- **A circuit breaker or a bulkhead turns a call away without building a stack trace** ([#1888](https://github.com/higher-kinded-j/higher-kinded-j/issues/1888)). A rejection costs a fifth or less of what it did, and its bytes no longer grow with the caller's stack. `CircuitBreaker.create(name, config)` and `Bulkhead.create(name, config)` put a name in each rejection's message, so a log still says which guard refused.
+
 ## Spring {#spring}
 
 - **An adapter created too early now triggers a warning** ([#2182](https://github.com/higher-kinded-j/higher-kinded-j/issues/2182)). Under `@EnableWebMvc`, a post-processor that requests the adapter early can leave it without the starter's Effect Path handlers. The warning names the post-processor to investigate. Lazy adapters are left uncreated.
@@ -465,6 +467,8 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **An exception of an anonymous class has a name in `hkj.vtask.errors` and `hkj.vstream.errors`** ([#2214](https://github.com/higher-kinded-j/higher-kinded-j/issues/2214)). Its `error_type` was empty, and is now its full class name.
 - **A `VStreamPath` stream ends when the application starts to shut down** ([#2139](https://github.com/higher-kinded-j/higher-kinded-j/issues/2139)), where it ran on until it ended or the shutdown's time limit came. It ends with an `error` event, or with 503 if it had sent nothing yet. To let a stream that ends by itself finish, set `hkj.virtual-threads.end-streams-on-shutdown` to `false`.
 - **`TraversalPath.asFold()` reports a null from its function or monoid with the same message as `Traversal.asFold()`** ([#1815](https://github.com/higher-kinded-j/higher-kinded-j/issues/1815)). It now delegates to `toTraversal().asFold()` rather than wrapping `Const`, so the `NullPointerException` says `a fold's function and monoid must not give null` instead of naming `Const`. Only code that reads the exception message can notice.
+
+- **A rejection by a circuit breaker or a bulkhead has no stack trace** ([#1888](https://github.com/higher-kinded-j/higher-kinded-j/issues/1888)). The `CircuitOpenException` or `BulkheadFullException` a guard throws records none, so a log shows its message alone. Name the guard to tell its rejections apart. A bulkhead wait cut short by an interrupt keeps its trace.
 
 #### Effect Paths {#runtime-effect-paths}
 
