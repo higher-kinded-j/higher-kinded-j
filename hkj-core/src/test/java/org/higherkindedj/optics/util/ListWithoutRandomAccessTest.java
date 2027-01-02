@@ -48,7 +48,10 @@ class ListWithoutRandomAccessTest {
             "ListPrisms.zipWithTrampoline",
             list -> ListPrisms.zipWithTrampoline(list, list, Integer::sum)),
         operation("ListPrisms.takeTrampoline", list -> ListPrisms.takeTrampoline(list, 50)),
-        operation("ListPrisms.dropTrampoline", list -> ListPrisms.dropTrampoline(list, 50)));
+        operation("ListPrisms.dropTrampoline", list -> ListPrisms.dropTrampoline(list, 50)),
+        operation(
+            "Traversals.partsOf",
+            list -> Traversals.partsOf(Traversals.<Integer>forList()).set(list, NUMBERS)));
   }
 
   static Arguments operation(String name, Function<List<Integer>, Object> operation) {

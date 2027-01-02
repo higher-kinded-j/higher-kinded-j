@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -15,7 +16,6 @@ import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -1210,14 +1210,9 @@ public final class Traversals {
         source -> getAll(traversal, source),
         // Setter: distribute list elements back to original positions
         (source, newList) -> {
-          final AtomicInteger index = new AtomicInteger(0);
+          final Iterator<A> iterator = newList.iterator();
           return modify(
-              traversal,
-              oldValue -> {
-                int i = index.getAndIncrement();
-                return i < newList.size() ? newList.get(i) : oldValue;
-              },
-              source);
+              traversal, oldValue -> iterator.hasNext() ? iterator.next() : oldValue, source);
         });
   }
 
