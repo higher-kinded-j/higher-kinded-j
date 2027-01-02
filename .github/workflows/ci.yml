@@ -71,6 +71,10 @@ jobs:
           -x :hkj-processor:check
           -x :hkj-examples:bookVerify
 
+      - name: Check Spring Boot minimum runtime linkage
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: ./gradlew :hkj-spring:checkBootFloorLinkage $BUILD_CACHE
+
       # Upload the JaCoCo XML reports to Codecov, whenever the build passed, even if the spelling
       # check failed. The processor job uploads hkj-processor's, and codecov.yml makes Codecov
       # wait for both uploads. A failed upload fails its job, so that re-running the failed jobs
