@@ -8626,6 +8626,113 @@ class SpecCopyStrategyChecksTest {
   @Nested
   @DisplayName("@ViaConstructor Variable Arity")
   class ViaConstructorVariableArity {
+    @Test
+    @DisplayName("a whole array narrower than the constructor's is cast to the constructor's")
+    void wholeArrayNarrowerThanTheConstructorsIsCast() {
+      // javac warns of a String[] passed as it is to an Object..., which it takes whole or as one
+      // element. Rows and Things pass the array the constructor takes, which needs no cast.
+      var compilation =
+          compile(
+              external(
+                  "Strings",
+                  """
+                  public final class Strings {
+                      private final String label;
+                      private final Object[] parts;
+                      public Strings(String label, Object... parts) {
+                          this.label = label;
+                          this.parts = parts.clone();
+                      }
+                      public String label() { return label; }
+                      public String x() { return ""; }
+                      public String[] parts() { return new String[0]; }
+                  }
+                  """),
+              external(
+                  "Rows",
+                  """
+                  import java.util.List;
+
+                  public final class Rows {
+                      private final String label;
+                      private final List<String>[] rows;
+                      @SafeVarargs
+                      public Rows(String label, List<String>... rows) { this.label = label; this.rows = rows; }
+                      public String label() { return label; }
+                      public List<String>[] rows() { return rows; }
+                  }
+                  """),
+              external(
+                  "Things",
+                  """
+                  public final class Things {
+                      private final String label;
+                      private final Object[] parts;
+                      public Things(String label, Object... parts) { this.label = label; this.parts = parts; }
+                      public String label() { return label; }
+                      public Object[] parts() { return parts; }
+                  }
+                  """),
+              spec(
+                  "WrittenOpticsSpec",
+                  """
+                  @ImportOptics
+                  public interface WrittenOpticsSpec extends OpticsSpec<Strings> {
+                      @ViaConstructor(parameterOrder = {"label", "parts"})
+                      Lens<Strings, String> label();
+                  }
+                  """),
+              spec(
+                  "NamedOpticsSpec",
+                  """
+                  @ImportOptics
+                  public interface NamedOpticsSpec extends OpticsSpec<Strings> {
+                      @ViaConstructor
+                      Lens<Strings, String> label();
+                  }
+                  """),
+              spec(
+                  "FocusOpticsSpec",
+                  """
+                  @ImportOptics
+                  public interface FocusOpticsSpec extends OpticsSpec<Strings> {
+                      @ViaConstructor(parameterOrder = {"label", "parts"})
+                      Lens<Strings, String[]> parts();
+                  }
+                  """),
+              spec(
+                  "RowsOpticsSpec",
+                  """
+                  @ImportOptics
+                  public interface RowsOpticsSpec extends OpticsSpec<Rows> {
+                      @ViaConstructor(parameterOrder = {"label", "rows"})
+                      Lens<Rows, String> label();
+                  }
+                  """),
+              spec(
+                  "ThingsOpticsSpec",
+                  """
+                  @ImportOptics
+                  public interface ThingsOpticsSpec extends OpticsSpec<Things> {
+                      @ViaConstructor(parameterOrder = {"label", "parts"})
+                      Lens<Things, String> label();
+                  }
+                  """));
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertGeneratedCodeContains(
+          compilation,
+          "com.myapp.WrittenOptics",
+          "new Strings(newValue, (Object[]) source.parts())");
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.NamedOptics", "new Strings(newValue, (Object[]) source.parts())");
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.FocusOptics", "new Strings(source.label(), (Object[]) newValue)");
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.RowsOptics", "new Rows(newValue, source.rows())");
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.ThingsOptics", "new Things(newValue, source.parts())");
+    }
 
     @Test
     @DisplayName("a variable-arity constructor's fixed parameters are held to their names")
@@ -9043,10 +9150,10 @@ class SpecCopyStrategyChecksTest {
     }
 
     @Test
-    @DisplayName("an array javac would warn of passing whole is not offered")
-    void arrayJavacWouldWarnOfPassingWholeIsNotOffered() {
-      // A String[] passed to an Object... is a single element too, so javac warns of it in the
-      // generated file, and no order offered may draw that.
+    @DisplayName("an order that passes a narrower array whole is offered, since the call casts it")
+    void orderThatPassesANarrowerArrayWholeIsOffered() {
+      // A String[] passed to an Object... is a single element too, and the call says which is
+      // meant.
       var compilation =
           compile(
               external(
@@ -9076,8 +9183,8 @@ class SpecCopyStrategyChecksTest {
 
       assertThat(compilation)
           .hadErrorContaining(
-              "which breaks the lens laws. Rebuild 'Strings' with @Wither, @ViaBuilder or"
-                  + " @ViaCopyAndSet.");
+              "Pass the arguments where the constructor's parameter names place them:"
+                  + " @ViaConstructor(parameterOrder = {\"label\", \"parts\"}).");
       assertThat(compilation).hadErrorCount(1);
     }
 

@@ -256,7 +256,8 @@ class CopyStrategyCodeGeneratorTest {
     @Test
     @DisplayName("should generate constructor setter with parameter order")
     void shouldGenerateConstructorSetterWithOrder() {
-      CopyStrategyInfo info = CopyStrategyInfo.forConstructor(new String[] {"name", "age"}, null);
+      CopyStrategyInfo info =
+          CopyStrategyInfo.forConstructor(new String[] {"name", "age"}, null, null);
 
       GeneratedCode code =
           generateCode(CopyStrategyKind.VIA_CONSTRUCTOR, info, "name", PERSON_SOURCE);

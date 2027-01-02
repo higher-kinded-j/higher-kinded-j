@@ -1125,25 +1125,28 @@ final class ConstructorOrderChecks {
   private boolean holds(Rebuild rebuild, List<String> order) {
     return boundBy(rebuild, order)
         .filter(constructor -> crossingIn(rebuild, constructor, order).isEmpty())
-        .filter(constructor -> !passesInexactArray(rebuild, constructor, order))
         .isPresent();
   }
 
   /**
-   * Whether the call for an order passes a variable-arity constructor a whole array javac warns of
-   * in the generated file: one its array's element type also takes as a single element, such as a
-   * {@code String[]} for an {@code Object...}, whose type differs from the array the constructor
-   * takes. Such an order is not offered, since pasting it would draw that warning.
+   * The array type the call for an order casts its last argument to, where it passes a
+   * variable-arity constructor a whole array javac warns of as it is: one its array's element type
+   * also takes as a single element, such as a {@code String[]} for an {@code Object...}, whose type
+   * differs from the array the constructor takes. Empty where the call needs no cast.
    */
-  private boolean passesInexactArray(
-      Rebuild rebuild, ExecutableElement constructor, List<String> order) {
-    if (!constructor.isVarArgs() || passesIntoArray(rebuild, constructor, order)) {
-      return false;
-    }
-    TypeMirror array = parametersRead(rebuild, constructor).getLast();
-    TypeMirror passed = argumentsOf(rebuild, order).getLast();
-    return typeUtils.isAssignable(passed, ((ArrayType) array).getComponentType())
-        && !typeUtils.isSameType(typeUtils.erasure(passed), typeUtils.erasure(array));
+  Optional<TypeMirror> wholeArrayCast(Rebuild rebuild, List<String> order) {
+    return boundBy(rebuild, order)
+        .filter(ExecutableElement::isVarArgs)
+        .filter(constructor -> !passesIntoArray(rebuild, constructor, order))
+        .flatMap(
+            constructor -> {
+              TypeMirror array = parametersRead(rebuild, constructor).getLast();
+              TypeMirror passed = argumentsOf(rebuild, order).getLast();
+              boolean inexact =
+                  typeUtils.isAssignable(passed, ((ArrayType) array).getComponentType())
+                      && !typeUtils.isSameType(typeUtils.erasure(passed), typeUtils.erasure(array));
+              return inexact ? Optional.of(array) : Optional.empty();
+            });
   }
 
   /** The constructor the generated call for an order binds, where that can be said. */
